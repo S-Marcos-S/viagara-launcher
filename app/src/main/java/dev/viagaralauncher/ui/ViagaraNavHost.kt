@@ -47,12 +47,14 @@ import dev.viagaralauncher.data.AppFont
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.ClockStyle
 import dev.viagaralauncher.data.EdgeSide
+import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.CustomClockStyle
 import dev.viagaralauncher.data.HomePaddings
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.data.TextColorMode
 import dev.viagaralauncher.data.folderIdFromToken
+import dev.viagaralauncher.data.folderToken
 import dev.viagaralauncher.media.isListenerEnabled
 import dev.viagaralauncher.service.SystemUi
 import dev.viagaralauncher.ui.common.IconPickerScreen
@@ -197,6 +199,7 @@ fun ViagaraNavHost(
     val dimHomeAlpha by app.prefs.dimHomeAlpha.collectAsState(initial = 0f)
     val showFavoriteLabels by app.prefs.showFavoriteLabels.collectAsState(initial = true)
     val textColorMode by app.prefs.textColorMode.collectAsState(initial = TextColorMode.AUTO)
+    val appInspectorEnabled by app.prefs.appInspectorEnabled.collectAsState(initial = false)
     val doubleTapToLock by app.prefs.doubleTapToLock.collectAsState(initial = false)
     val widgetId by app.prefs.widgetId.collectAsState(initial = -1)
     val widgetIds by app.prefs.widgetIds.collectAsState(initial = emptyList())
@@ -328,6 +331,7 @@ fun ViagaraNavHost(
         dynamicButtonSwipeUpApp = dynamicButtonSwipeUpApp,
         dynamicButtonSwipeDownApp = dynamicButtonSwipeDownApp,
         searchButtonEnabled = searchButtonEnabled,
+        appInspectorEnabled = appInspectorEnabled,
     )
 
     var pendingIconTarget by remember { mutableStateOf<String?>(null) }
@@ -573,10 +577,46 @@ fun ViagaraNavHost(
             SearchScreen(
                 allApps = allApps,
                 nameOverrides = nameOverrides,
+                favoriteKeys = remember(favoriteKeys) { favoriteKeys.toSet() },
+                hiddenApps = hiddenApps,
+                folders = folders,
                 config = searchConfig,
                 onLaunchApp = { appInfo, bounds ->
                     app.appRepository.launch(appInfo.componentName, sourceBounds = bounds, sourceView = view)
                     navController.popBackStack()
+                },
+                onSetFavorite = { appInfo, add ->
+                    scope.launch {
+                        if (add) app.prefs.addFavorite(appInfo.key) else app.prefs.removeFavorite(appInfo.key)
+                    }
+                },
+                onSetName = { appInfo, name ->
+                    scope.launch { app.prefs.setNameOverride(appInfo.key, name) }
+                },
+                onChangeIcon = { appInfo ->
+                    navController.navigate("iconpicker/" + Uri.encode(appInfo.key))
+                },
+                onAppInfo = { appInfo ->
+                    app.appRepository.openAppInfo(appInfo.packageName, sourceView = view)
+                },
+                onHideApp = { appInfo ->
+                    scope.launch { app.prefs.setHidden(appInfo.key, true) }
+                },
+                onAddAppToFolder = { folder, appInfo ->
+                    scope.launch { app.prefs.addAppToFolder(folder.id, appInfo.key) }
+                },
+                onCreateFolderWithApp = { name, appInfo ->
+                    scope.launch {
+                        val folder = Folder(
+                            id = System.currentTimeMillis().toString(36),
+                            name = name,
+                            apps = listOf(appInfo.key),
+                        )
+                        app.prefs.upsertFolder(folder)
+                        // Drop the app's own row and give the folder one in its place.
+                        app.prefs.removeFavorite(appInfo.key)
+                        app.prefs.addFavorite(folderToken(folder.id))
+                    }
                 },
                 onBack = { navController.popBackStack() },
             )

@@ -86,6 +86,8 @@ import dev.viagaralauncher.data.IconPackRepository
 import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.TextColorMode
 import dev.viagaralauncher.data.ThemedIconStyle
+import dev.viagaralauncher.data.Prefs
+import androidx.compose.runtime.collectAsState
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.theme.toFontFamily
 import dev.viagaralauncher.R
@@ -181,6 +183,8 @@ fun SettingsScreen(
     }
     val topBarColor = if (isGlassActive) Color.Transparent else surface
     val isRootAvailable = remember { RootInstaller.isRootAvailable() }
+    val settingsContext = LocalContext.current
+    val prefs = remember(settingsContext) { Prefs(settingsContext) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -321,6 +325,19 @@ fun SettingsScreen(
                     RowDivider()
                     EdgeSideRow(edgeSide, onSetEdgeSide)
                     RowDivider()
+                    // App Inspector toggle (root only)
+                    if (isRootAvailable) {
+                        val inspectorEnabled by prefs.appInspectorEnabled.collectAsState(initial = false)
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_app_inspector_title),
+                            detail = stringResource(R.string.settings_app_inspector_summary),
+                            checked = inspectorEnabled,
+                            onCheckedChange = { enabled ->
+                                prefs.setAppInspectorEnabled(enabled)
+                            },
+                        )
+                        RowDivider()
+                    }
                     val canLockScreen = remember(shadeGestureReady, isRootAvailable) {
                         shadeGestureReady || isRootAvailable
                     }

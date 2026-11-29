@@ -146,6 +146,7 @@ fun HomeRoute(
     }
 
     var appListVisible by remember { mutableStateOf(false) }
+    var appInspectorOpen by remember { mutableStateOf(false) }
     val scrub = remember { ScrubState() }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var homeEditMode by remember { mutableStateOf(false) }
@@ -285,7 +286,7 @@ fun HomeRoute(
 
     LaunchedEffect(settings.edgeSide) { scrub.syncRestingSide(settings.edgeSide) }
 
-    BackHandler(enabled = appListVisible || showAgendaSheet) {
+    BackHandler(enabled = (appListVisible && !appInspectorOpen) || showAgendaSheet) {
         if (showAgendaSheet) {
             showAgendaSheet = false
         } else {
@@ -560,10 +561,16 @@ fun HomeRoute(
                 alphabetSidePaddingDp = settings.alphabetSidePaddingDp,
                 searchButtonEnabled = settings.searchButtonEnabled,
                 hapticsEnabled = settings.hapticsEnabled,
+                appInspectorEnabled = settings.appInspectorEnabled,
                 onOpenSearch = {
                     closeAppList()
                     onNavigate("search")
                 },
+                onOpenNetworkMonitor = {
+                    closeAppList()
+                    onNavigate("network_monitor")
+                },
+                onInspectorVisibilityChange = { appInspectorOpen = it },
             )
         }
 
@@ -609,7 +616,7 @@ fun HomeRoute(
 
         // Edge zones sit on top of everything, so one unbroken touch opens the list and then
         // scrubs it as the finger moves.
-        if (!homeEditMode && !showHomeOptions && !showAgendaSheet) {
+        if (!homeEditMode && !showHomeOptions && !showAgendaSheet && !appInspectorOpen) {
             val sides = remember(settings.edgeSide) {
                 when (settings.edgeSide) {
                     EdgeSide.LEFT -> listOf(EdgeSide.LEFT)
@@ -799,4 +806,5 @@ data class HomeSettings(
     val dynamicButtonSwipeUpApp: String? = null,
     val dynamicButtonSwipeDownApp: String? = null,
     val searchButtonEnabled: Boolean = true,
+    val appInspectorEnabled: Boolean = false,
 )

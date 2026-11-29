@@ -17,6 +17,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+
+
+
+
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -49,22 +53,14 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VisibilityOff
 import android.widget.Toast
-import dev.viagaralauncher.util.AppUninstallManager
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -122,6 +118,7 @@ import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -188,10 +185,17 @@ fun AppListScreen(
     alphabetSidePaddingDp: Int = 20,
     searchButtonEnabled: Boolean = true,
     hapticsEnabled: Boolean = true,
+    appInspectorEnabled: Boolean = false,
     onOpenSearch: () -> Unit = {},
+    onOpenNetworkMonitor: () -> Unit = {},
+    onInspectorVisibilityChange: (Boolean) -> Unit = {},
 ) {
     var activeDialogNotification by remember { mutableStateOf<Pair<dev.viagaralauncher.notification.AppNotificationItem, AppInfo>?>(null) }
     var appMenuFor by remember { mutableStateOf<AppInfo?>(null) }
+    var inspectorTarget by remember { mutableStateOf<AppInspectionTarget?>(null) }
+    LaunchedEffect(inspectorTarget != null) {
+        onInspectorVisibilityChange(inspectorTarget != null)
+    }
     val context = LocalContext.current
     fun displayName(app: AppInfo) = nameOverrides[app.key] ?: app.label
 
@@ -274,6 +278,7 @@ fun AppListScreen(
         if (!visible) {
             pendingDismiss?.cancel()
             pendingDismiss = null
+            inspectorTarget = null
             highlightRange = IntRange.EMPTY
             overPull = 0f
             stretchPx = 0f
@@ -544,12 +549,13 @@ fun AppListScreen(
             y < last.offset + last.size - info.viewportStartOffset
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(listConnection)
-            .pointerInput(doubleTapToLock, listState, scrub.active) {
-                if (scrub.active) return@pointerInput
+            .pointerInput(doubleTapToLock, listState, scrub.active, inspectorTarget != null) {
+                if (scrub.active || inspectorTarget != null) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val start = down.position
@@ -669,12 +675,13 @@ fun AppListScreen(
                             notificationsByPackage[row.app.packageName].orEmpty()
                         } else emptyList()
                         val latestNotification = appNotifications.firstOrNull()
+                        val appDisplayName = displayName(row.app)
 
                         AppRow(
                             contentColor = contentColor,
                             alignRight = alignRight,
                             app = row.app,
-                            label = displayName(row.app),
+                            label = appDisplayName,
                             iconSizeDp = iconSizeDp,
                             labelSizeSp = labelSizeSp,
                             isFavorite = favoriteKeys.contains(row.app.key),
@@ -685,9 +692,18 @@ fun AppListScreen(
                             touchPosition = touchPosition,
                             onLaunch = { bounds -> onLaunch(row.app, bounds) },
                             onLongPress = { _ -> appMenuFor = row.app },
+                            appInspectorEnabled = appInspectorEnabled,
+                            hapticsEnabled = hapticsEnabled,
+                            onInspect = { bounds ->
+                                inspectorTarget = AppInspectionTarget(
+                                    app = row.app,
+                                    displayName = appDisplayName,
+                                    anchorBounds = bounds,
+                                )
+                            },
                             startPadding = rowStart,
                             endPadding = rowEnd,
-                            enabled = !scrub.active,
+                            enabled = !scrub.active && inspectorTarget == null,
                         )
                     }
                 }
@@ -779,57 +795,15 @@ fun AppListScreen(
       }
 
         appMenuFor?.let { app ->
-            val isFavorite = favoriteKeys.contains(app.key)
-            val menuItems = buildList {
-                add(
-                    dev.viagaralauncher.ui.common.AppMenuItem(
-                        title = stringResource(if (isFavorite) R.string.applist_remove_favorite else R.string.applist_add_favorite),
-                        icon = if (isFavorite) Icons.Filled.StarBorder else Icons.Filled.Star,
-                        onClick = { onSetFavorite(app, !isFavorite) },
-                    )
-                )
-                add(
-                    dev.viagaralauncher.ui.common.AppMenuItem(
-                        title = stringResource(R.string.action_edit_icon_and_name),
-                        icon = Icons.Filled.Tune,
-                        onClick = { editDialogFor = app },
-                    )
-                )
-                add(
-                    dev.viagaralauncher.ui.common.AppMenuItem(
-                        title = stringResource(R.string.action_app_info),
-                        icon = Icons.Filled.Info,
-                        onClick = { onAppInfo(app) },
-                    )
-                )
-                add(
-                    dev.viagaralauncher.ui.common.AppMenuItem(
-                        title = stringResource(R.string.action_move_to_folder),
-                        icon = Icons.Filled.Folder,
-                        onClick = { onMoveToFolder(app) },
-                    )
-                )
-                add(
-                    dev.viagaralauncher.ui.common.AppMenuItem(
-                        title = stringResource(R.string.applist_hide),
-                        icon = Icons.Filled.VisibilityOff,
-                        onClick = { onHideApp(app) },
-                        isDestructive = true,
-                    )
-                )
-                if (app.packageName != context.packageName) {
-                    add(
-                        dev.viagaralauncher.ui.common.AppMenuItem(
-                            title = stringResource(R.string.action_uninstall),
-                            icon = Icons.Filled.DeleteForever,
-                            onClick = {
-                                AppUninstallManager.uninstallStandard(context, app.packageName)
-                            },
-                            isDestructive = true,
-                        )
-                    )
-                }
-            }
+            val menuItems = dev.viagaralauncher.ui.common.appListMenuItems(
+                app = app,
+                isFavorite = favoriteKeys.contains(app.key),
+                onSetFavorite = { add -> onSetFavorite(app, add) },
+                onEdit = { editDialogFor = app },
+                onAppInfo = { onAppInfo(app) },
+                onMoveToFolder = { onMoveToFolder(app) },
+                onHideApp = { onHideApp(app) },
+            )
 
             dev.viagaralauncher.ui.common.AppMenuDialog(
                 app = app,
@@ -930,6 +904,13 @@ fun AppListScreen(
                 )
             }
         }
+    }
+
+        AppRootInspectorOverlay(
+            target = inspectorTarget,
+            onDismiss = { inspectorTarget = null },
+            onOpenNetworkMonitor = onOpenNetworkMonitor,
+        )
     }
 }
 
@@ -1058,6 +1039,9 @@ private fun AppRow(
     isFavorite: Boolean,
     onLaunch: (Rect?) -> Unit,
     onLongPress: (DpOffset) -> Unit,
+    appInspectorEnabled: Boolean = false,
+    hapticsEnabled: Boolean = true,
+    onInspect: (Rect?) -> Unit = {},
     notification: dev.viagaralauncher.notification.AppNotificationItem? = null,
     onNotificationClick: (dev.viagaralauncher.notification.AppNotificationItem) -> Unit = {},
     startPadding: Dp = 20.dp,
@@ -1067,17 +1051,36 @@ private fun AppRow(
     // Same press treatment as the home screen: the stock ripple all but vanishes against a
     // wallpaper, and without any feedback a tap that did register reads as one that didn't.
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val combinedPressed by interaction.collectIsPressedAsState()
+    var holdDragPressed by remember { mutableStateOf(false) }
+    var holdArmed by remember { mutableStateOf(false) }
+    var pullDownOffsetPx by remember { mutableFloatStateOf(0f) }
+    val pressed = combinedPressed || holdDragPressed
+
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.95f else 1.0f,
+        targetValue = when {
+            holdArmed && enabled -> 0.97f
+            pressed && enabled -> 0.95f
+            else -> 1.0f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessLow,
         ),
         label = "appRowPressScale",
     )
+    val animatedPullY by animateFloatAsState(
+        targetValue = if (holdArmed) pullDownOffsetPx else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "appRowInspectPullY",
+    )
     val density = LocalDensity.current
+    val view = LocalView.current
     val iconBounds = remember { Rect() }
+    val rowBounds = remember { Rect() }
     var isBoundsRegistered by remember { mutableStateOf(false) }
 
     val iconModifier = if (isBoundsRegistered) Modifier else Modifier.onGloballyPositioned { coords ->
@@ -1094,12 +1097,117 @@ private fun AppRow(
         }
     }
 
+    val gestureModifier = if (!appInspectorEnabled) {
+        Modifier.combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            onClick = { onLaunch(iconBounds) },
+            onLongClick = {
+                onLongPress(
+                    with(density) {
+                        DpOffset(touchPosition.value.x.toDp(), touchPosition.value.y.toDp())
+                    },
+                )
+            },
+        )
+    } else {
+        val currentEnabled by rememberUpdatedState(enabled)
+        Modifier.pointerInput(app.key, hapticsEnabled) {
+            val holdTimeoutMs = 280L
+            val triggerPx = with(density) { 46.dp.toPx() }
+            val maxVisualPullPx = with(density) { 58.dp.toPx() }
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!currentEnabled) return@awaitEachGesture
+                touchPosition.value = down.position
+                holdDragPressed = true
+                var triggeredInspector = false
+                try {
+                    // Wait for hold duration while yielding immediately if the user taps or scrolls.
+                    val holdOutcome = withTimeoutOrNull(holdTimeoutMs) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull "cancelled"
+                            if (!change.pressed) {
+                                return@withTimeoutOrNull if (change.isConsumed) "consumed_up" else "tap"
+                            }
+                            if ((change.position - down.position).getDistance() > slop) {
+                                return@withTimeoutOrNull "moved"
+                            }
+                        }
+                    }
+
+                    when (holdOutcome) {
+                        "tap" -> {
+                            onLaunch(iconBounds)
+                            return@awaitEachGesture
+                        }
+                        "moved", "consumed_up", "cancelled" -> {
+                            return@awaitEachGesture
+                        }
+                        null -> {
+                            holdArmed = true
+                            HapticUtil.tick(view, hapticsEnabled)
+                        }
+                    }
+
+                    // Hold armed: consume moves so LazyColumn stays locked while dragging down to inspect.
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (!triggeredInspector) {
+                                onLongPress(
+                                    with(density) {
+                                        DpOffset(touchPosition.value.x.toDp(), touchPosition.value.y.toDp())
+                                    },
+                                )
+                            }
+                            break
+                        }
+                        change.consume()
+                        val dy = (change.position.y - down.position.y).coerceAtLeast(0f)
+                        pullDownOffsetPx = (dy * 0.55f).coerceIn(0f, maxVisualPullPx)
+                        if (dy >= triggerPx && !triggeredInspector) {
+                            triggeredInspector = true
+                            HapticUtil.tick(view, hapticsEnabled)
+                            onInspect(Rect(rowBounds))
+                            break
+                        }
+                    }
+
+                    if (triggeredInspector) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (!change.pressed) break
+                        }
+                    }
+                } finally {
+                    holdDragPressed = false
+                    holdArmed = false
+                    pullDownOffsetPx = 0f
+                }
+            }
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    val b = coords.boundsInWindow()
+                    rowBounds.set(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                }
+            }
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                translationY = animatedPullY
             }
             // Ahead of the inset, so the long-press menu is still placed against the
             // whole row rather than 20dp to the left of the finger.
@@ -1109,22 +1217,14 @@ private fun AppRow(
                 end = (endPadding - 8.dp).coerceAtLeast(0.dp),
             )
             .background(
-                color = if (pressed) contentColor.copy(alpha = 0.15f) else Color.Transparent,
+                color = when {
+                    holdArmed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    pressed -> contentColor.copy(alpha = 0.15f)
+                    else -> Color.Transparent
+                },
                 shape = RoundedCornerShape(18.dp),
             )
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                onClick = { onLaunch(iconBounds) },
-                onLongClick = {
-                    onLongPress(
-                        with(density) {
-                            DpOffset(touchPosition.value.x.toDp(), touchPosition.value.y.toDp())
-                        }
-                    )
-                },
-            )
+            .then(gestureModifier)
             // The whole row is the target, not the label: at small icon sizes the strip
             // left to tap was thinner than a fingertip.
             .heightIn(min = MIN_ROW_HEIGHT)

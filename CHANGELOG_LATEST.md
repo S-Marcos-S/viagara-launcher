@@ -1,3 +1,3 @@
-### 🚀 Novidades da Versão v0.60.103
+### 🚀 Novidades da Versão v0.60.111
 
-- **Download de Papéis de Parede:** Adicionado botão de download no preview para salvar imagens e vídeos diretamente na galeria com notificações de progresso.
+- **Correção no Inspetor de Aplicativos:** Ao fechar a janela do inspetor, a lista de aplicativos permanece aberta exatamente na mesma posição de rolagem.

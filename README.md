@@ -27,6 +27,7 @@
   <a href="#personalizacao">Personalização</a> •
   <a href="#pesquisa">Pesquisa</a> •
   <a href="#papeis-de-parede">Wallpapers</a> •
+  <a href="monitor-de-apps">Monitor</a> •
   <a href="#recursos">Recursos</a> •
   <a href="#download">Download</a> •
   <a href="#documentacao">Documentação</a>
@@ -76,6 +77,18 @@
 
 ---
 
+<a id="monitor-de-apps"></a>
+##  Monitor de Aplicativos
+<p align="center">
+  <img src="docs\screenshots\screenshot_inspection_center.png" width="75%" alt="Monitor de Aplicativos"/>
+</p>
+
+- **Inspecione o que seus apps fazem** Veja consumo de CPU, RAM, Bateria e muito mais.
+- **Consumo de Internet ao Vivo** Acompanhe o consumo de internet ao vivo via comandos de superusuário.
+- **Visualização de Permissões** Monitore o que seus apps podem fazer
+
+---
+
 <a id="recursos"></a>
 ##  Outros Recursos
 
@@ -83,8 +96,6 @@
 - **Superusuário (Opcional):** Instalação silenciosa de atualizações e visualizador de áudio nativo via root.
 - **Backup & Restauração:** Salve e recupere suas configurações facilmente em arquivo JSON.
 - **Atualizador Embutido:** Notificação de novidades e atualização direta pelo app via GitHub Releases.
-
->  **Monitoramento Avançado:** Para monitorar processos, RAM e terminal de logs, utilize o app irmão [**MAY Task Manager**](https://github.com/S-Marcos-S/MAY---Task-Manager).
 
 ---
 
@@ -101,5 +112,5 @@ Baixe o APK da versão mais recente na aba **[Releases](https://github.com/S-Mar
 ##  Documentação & Créditos
 
 - **Documentação:** [Arquitetura](docs/ARCHITECTURE.md) • [Funcionalidades](docs/FEATURES_GUIDE.md) • [Theming](docs/THEMING_AND_UI.md) • [Contribuição](docs/CONTRIBUTING.md)
-- **Créditos:** Inspirado nos conceitos de lista do [Niagara Launcher](https://niagaralauncher.app), [LogFox](https://github.com/F0x1d/LogFox), [BatStats](https://github.com/mlm-games/BatStats) e [Grace Launcher](https://github.com/Galaxy-rio/GraceLauncher).
+- **Créditos:** Tela de edição do relógio inspirado no app [Grace Launcher](https://github.com/Galaxy-rio/GraceLauncher).
 - **Licença:** Distribuído sob a licença [GPL-3.0-or-later](LICENSE).
