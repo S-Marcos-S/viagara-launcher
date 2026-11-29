@@ -43,7 +43,7 @@
 </p>
 
 - **Relógio & Data:** Fontes artísticas, 3D ou minimalistas com controle de tamanho e alinhamento.
-- **Widgets Integrados:** Clima detalhado por hora, livros e leituras recentes, citações diárias e Now Playing.
+- **Widgets Integrados:** Coloque quantos widgets quiser, com personalização flexível de tamanho.
 - **Ícones Adaptativos:** Suporte a pacotes de terceiros (*Icon Packs*), efeito vidro translúcido (*Squircle Glass*) e cores dinâmicas Material You.
 - **Layout Flexível:** Defina seus apps favoritos e organize pastas mantendo a tela limpa e fluida.
 
