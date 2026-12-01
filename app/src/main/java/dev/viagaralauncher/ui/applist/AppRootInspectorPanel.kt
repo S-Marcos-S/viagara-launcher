@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
@@ -106,6 +107,7 @@ import dev.viagaralauncher.root.AppBatteryInspectionData
 import dev.viagaralauncher.root.AppInspectionData
 import dev.viagaralauncher.root.AppProcessStatus
 import dev.viagaralauncher.root.AppRootInspector
+import dev.viagaralauncher.root.AppRootInspectorOverlayService
 import dev.viagaralauncher.root.PowerImpactLevel
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
@@ -239,11 +241,13 @@ fun AppRootInspectorOverlay(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AppRootInspectorPanelContent(
+internal fun AppRootInspectorPanelContent(
     app: AppInfo,
     displayName: String,
     onDismissRequest: () -> Unit,
     onOpenNetworkMonitor: () -> Unit,
+    onMinimizeRequest: (() -> Unit)? = null,
+    isFloatingOverlay: Boolean = false,
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
@@ -305,8 +309,15 @@ private fun AppRootInspectorPanelContent(
 
     Surface(
         modifier = Modifier
-            .fillMaxWidth(0.94f)
-            .fillMaxHeight(0.86f)
+            .then(
+                if (isFloatingOverlay) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxWidth(0.94f)
+                        .fillMaxHeight(0.86f)
+                },
+            )
             .offset { IntOffset(0, dragOffsetY.roundToInt()) }
             .clip(RoundedCornerShape(24.dp))
             .border(1.dp, dynamicBorderColor(), RoundedCornerShape(24.dp))
@@ -334,7 +345,12 @@ private fun AppRootInspectorPanelContent(
                             detectDragGestures(
                                 onDragEnd = {
                                     if (dragOffsetY > dismissThresholdPx) {
-                                        onDismissRequest()
+                                        if (isFloatingOverlay) {
+                                            dragOffsetY = 0f
+                                            onMinimizeRequest?.invoke()
+                                        } else {
+                                            onDismissRequest()
+                                        }
                                     } else {
                                         dragOffsetY = 0f
                                     }
@@ -425,6 +441,44 @@ private fun AppRootInspectorPanelContent(
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        IconButton(
+                            onClick = {
+                                if (isFloatingOverlay) {
+                                    onMinimizeRequest?.invoke()
+                                } else if (Settings.canDrawOverlays(context)) {
+                                    AppRootInspectorOverlayService.start(
+                                        context = context,
+                                        componentFlatten = app.componentName.flattenToString(),
+                                        packageName = app.packageName,
+                                        displayName = displayName,
+                                    )
+                                    onDismissRequest()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.root_inspector_overlay_permission_needed),
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}"),
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PictureInPictureAlt,
+                                contentDescription = stringResource(R.string.root_inspector_minimize_bubble),
+                                tint = colorScheme.onSurface.copy(alpha = 0.75f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+
                         IconButton(
                             onClick = { refreshData(showIndicator = true) },
                             enabled = !isRefreshing,
@@ -644,7 +698,13 @@ private fun AppRootInspectorPanelContent(
                                         ActionsTabContent(
                                             app = app,
                                             onRefreshData = { refreshData(showIndicator = true) },
-                                            onDismissRequest = onDismissRequest,
+                                            onDismissRequest = {
+                                                if (isFloatingOverlay) {
+                                                    onMinimizeRequest?.invoke()
+                                                } else {
+                                                    onDismissRequest()
+                                                }
+                                            },
                                             onShowFeedback = onShowFeedback,
                                         )
                                     }

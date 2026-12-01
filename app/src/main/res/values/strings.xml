@@ -1268,4 +1268,11 @@
     <string name="settings_beta_tester_title">Beta Tester</string>
     <string name="settings_beta_tester_detail">Receive early test updates from the test branch</string>
     <string name="wallpaper_columns_desc">Toggle wallpaper columns (currently %1$d)</string>
+
+    <!-- Root Inspector Floating Bubble Overlay -->
+    <string name="root_inspector_minimize_bubble">Minimize to floating bubble</string>
+    <string name="root_inspector_overlay_permission_needed">Allow display over other apps to use the floating bubble</string>
+    <string name="root_inspector_overlay_notif_title">Root Monitor Active</string>
+    <string name="root_inspector_overlay_notif_text">Monitoring %1$s in floating bubble</string>
+    <string name="root_inspector_overlay_stop">Close</string>
 </resources>
