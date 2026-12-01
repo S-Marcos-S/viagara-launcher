@@ -1250,4 +1250,10 @@
     <string name="root_inspector_overlay_notif_title">Monitor Root Ativo</string>
     <string name="root_inspector_overlay_notif_text">Monitorando %1$s na bolha flutuante</string>
     <string name="root_inspector_overlay_stop">Fechar</string>
+
+    <!-- New Clock Styles -->
+    <string name="clock_style_flip_clock">Relógio Flip</string>
+    <string name="clock_style_binary_matrix">Binário LED</string>
+    <string name="clock_style_radial_arc">Arcos Radiais</string>
+    <string name="clock_style_swiss_railway">Estação Suíça</string>
 </resources>

@@ -1275,4 +1275,10 @@
     <string name="root_inspector_overlay_notif_title">Root Monitor Active</string>
     <string name="root_inspector_overlay_notif_text">Monitoring %1$s in floating bubble</string>
     <string name="root_inspector_overlay_stop">Close</string>
+
+    <!-- New Clock Styles -->
+    <string name="clock_style_flip_clock">Flip Clock</string>
+    <string name="clock_style_binary_matrix">Binary LED</string>
+    <string name="clock_style_radial_arc">Radial Rings</string>
+    <string name="clock_style_swiss_railway">Swiss Railway</string>
 </resources>
