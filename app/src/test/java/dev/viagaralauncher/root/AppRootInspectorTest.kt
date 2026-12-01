@@ -664,4 +664,72 @@ class AppRootInspectorTest {
         assertEquals(-1, partialData.uid)
         assertEquals("unknown", partialData.processes[0].user)
     }
+
+    @Test
+    fun `parseMeminfo avoids double-counting Graphics mtrack and sums multiple process blocks`() {
+        val sampleMultiBlock = """
+            Native Heap   20000    18000
+            Dalvik Heap   10000     9000
+             EGL mtrack    4000     4000
+              GL mtrack    6000     6000
+              TOTAL PSS:   50000
+              Java Heap:    9000
+            Native Heap:   18000
+               Graphics:   10000
+                  TOTAL:   50000
+            Native Heap    5000     4000
+            Dalvik Heap    3000     2500
+             EGL mtrack    2000     2000
+                  TOTAL:   15000
+        """.trimIndent()
+
+        val (totalPss, dalvik, native, graphics) = AppRootInspector.parseMeminfo(sampleMultiBlock)
+
+        assertEquals(65000L, totalPss)
+        assertEquals(12000L, dalvik)
+        assertEquals(23000L, native)
+        assertEquals(12000L, graphics)
+    }
+
+    @Test
+    fun `parseSmaps does not mix RssAnon and RssFile into PSS breakdown when Pss is present`() {
+        val sampleSmapsWithoutPssBreakdown = """
+            ---PID:12345---
+            Rss:              200000 kB
+            Pss:               80000 kB
+            VmRSS:            200000 kB
+            RssAnon:           95000 kB
+            RssFile:           70000 kB
+        """.trimIndent()
+
+        val (totalPss, dalvik, native, totalRss) = AppRootInspector.parseSmaps(sampleSmapsWithoutPssBreakdown)
+
+        assertEquals(80000L, totalPss)
+        assertEquals(0L, dalvik)
+        assertEquals(0L, native)
+        assertEquals(400000L, totalRss)
+    }
+
+    @Test
+    fun `parseNetstatsOutput keeps today at zero when timestamps exist only in older buckets`() {
+        val sampleBuckets = """
+            uid=10185 set=DEFAULT tag=0x0
+              st=1000 rb=4000 tb=2000
+              st=5000 rb=3000 tb=1000
+        """.trimIndent()
+
+        val breakdown = AppRootInspector.parseNetstatsOutput(
+            text = sampleBuckets,
+            targetUid = 10185,
+            todayStartSec = 9000L,
+            sevenDaysAgoSec = 4000L,
+        )
+
+        assertEquals(7000L, breakdown.rxTotal)
+        assertEquals(3000L, breakdown.txTotal)
+        assertEquals(0L, breakdown.rxToday)
+        assertEquals(0L, breakdown.txToday)
+        assertEquals(3000L, breakdown.rx7Days)
+        assertEquals(1000L, breakdown.tx7Days)
+    }
 }

@@ -217,7 +217,7 @@ object AppRootInspector {
                 echo "===NET_BPF_DLM==="
                 dumpsys netstats 2>/dev/null | grep -E '^ *$dlManagerUid '
                 echo "===NET_STATS_DLM==="
-                dumpsys netstats detail 2>/dev/null | grep -A 2 "uid=$dlManagerUid" || dumpsys netstats 2>/dev/null | grep -A 2 "uid=$dlManagerUid"
+                dumpsys netstats detail 2>/dev/null | grep -A 64 "uid=$dlManagerUid" || dumpsys netstats 2>/dev/null | grep -A 64 "uid=$dlManagerUid"
                 cat /proc/net/xt_qtaguid/stats 2>/dev/null | grep " $dlManagerUid "
                 echo "===UID_STAT_DLM==="
                 cat /proc/uid_stat/$dlManagerUid/tcp_rcv 2>/dev/null
@@ -258,7 +258,7 @@ object AppRootInspector {
                 echo "===NET_BPF==="
                 dumpsys netstats 2>/dev/null | grep -E '^ *$effectiveUid '
                 echo "===NET_STATS==="
-                dumpsys netstats detail 2>/dev/null | grep -A 2 "uid=$effectiveUid" || dumpsys netstats 2>/dev/null | grep -A 2 "uid=$effectiveUid"
+                dumpsys netstats detail 2>/dev/null | grep -A 64 "uid=$effectiveUid" || dumpsys netstats 2>/dev/null | grep -A 64 "uid=$effectiveUid"
                 cat /proc/net/xt_qtaguid/stats 2>/dev/null | grep " $effectiveUid "
                 echo "===UID_STAT==="
                 cat /proc/uid_stat/$effectiveUid/tcp_rcv 2>/dev/null
@@ -367,16 +367,18 @@ object AppRootInspector {
 
             val topActivity = extractTopActivity(activitiesText, basePackageName)
 
-            // 3. Memory breakdown from smaps_rollup & dumpsys meminfo
+            // 3. Memory breakdown from dumpsys meminfo (authoritative Android PSS incl. Graphics) & smaps_rollup fallback
             val smapsText = sections["SMAPS"] ?: ""
             val (smapsPss, smapsDalvik, smapsNative, _) = parseSmaps(smapsText)
 
             val meminfoText = sections["MEMINFO"] ?: ""
             val (meminfoPss, meminfoDalvik, meminfoNative, graphicsKb) = parseMeminfo(meminfoText)
 
-            val totalPssKb = if (smapsPss > 0L) smapsPss else meminfoPss
-            val dalvikKb = if (smapsDalvik > 0L) smapsDalvik else meminfoDalvik
-            val nativeKb = if (smapsNative > 0L) smapsNative else meminfoNative
+            val dalvikKb = if (meminfoDalvik > 0L) meminfoDalvik else smapsDalvik
+            val nativeKb = if (meminfoNative > 0L) meminfoNative else smapsNative
+            // smaps_rollup only covers CPU-mapped memory (excludes GPU/mtrack Graphics); include graphicsKb when falling back to smapsPss
+            val basePssKb = if (meminfoPss > 0L) meminfoPss else if (smapsPss > 0L) smapsPss + graphicsKb else 0L
+            val totalPssKb = maxOf(basePssKb, dalvikKb + nativeKb + graphicsKb)
 
             // 4. Native Android Network Stats (Today & Last 7 Days) + Real-Time Telemetry
             val now = System.currentTimeMillis()
@@ -430,16 +432,19 @@ object AppRootInspector {
                 else -> 0L
             }
 
-            val appNetRx = maxOf(if (tsRx > 0L) tsRx else 0L, bpfRx, nsBreakdown.rxTotal, qtagRx, uidStatRx)
-            val appNetTx = maxOf(if (tsTx > 0L) tsTx else 0L, bpfTx, nsBreakdown.txTotal, qtagTx, uidStatTx)
-
-            // Native Android NetworkStatsManager query for exact system accounting
+            // Native Android NetworkStatsManager query for exact persistent accounting (today, 7d, and all-time retained total)
             val (nsmTodayRx, nsmTodayTx) = if (effectiveUid != null && effectiveUid > 0) {
                 getNativeAppUsage(context, effectiveUid, todayStartMs, now)
             } else Pair(0L, 0L)
             val (nsm7DaysRx, nsm7DaysTx) = if (effectiveUid != null && effectiveUid > 0) {
                 getNativeAppUsage(context, effectiveUid, sevenDaysAgoMs, now)
             } else Pair(0L, 0L)
+            val (nsmTotalRx, nsmTotalTx) = if (effectiveUid != null && effectiveUid > 0) {
+                getNativeAppUsage(context, effectiveUid, 0L, now)
+            } else Pair(0L, 0L)
+
+            val appNetRx = maxOf(if (tsRx > 0L) tsRx else 0L, bpfRx, nsBreakdown.rxTotal, nsmTotalRx, qtagRx, uidStatRx)
+            val appNetTx = maxOf(if (tsTx > 0L) tsTx else 0L, bpfTx, nsBreakdown.txTotal, nsmTotalTx, qtagTx, uidStatTx)
 
             val appRxToday = maxOf(nsBreakdown.rxToday, nsmTodayRx)
             val appTxToday = maxOf(nsBreakdown.txToday, nsmTodayTx)
@@ -485,11 +490,12 @@ object AppRootInspector {
                     else -> 0L
                 }
 
-                dlmNetRx = maxOf(if (tsDlmRx > 0L) tsDlmRx else 0L, dlmBpfRx, dlmNsBreakdown.rxTotal, dlmQtagRx, dlmUidRx)
-                dlmNetTx = maxOf(if (tsDlmTx > 0L) tsDlmTx else 0L, dlmBpfTx, dlmNsBreakdown.txTotal, dlmQtagTx, dlmUidTx)
-
                 val (nsmDlmTodayRx, nsmDlmTodayTx) = getNativeAppUsage(context, dlManagerUid, todayStartMs, now)
                 val (nsmDlm7DaysRx, nsmDlm7DaysTx) = getNativeAppUsage(context, dlManagerUid, sevenDaysAgoMs, now)
+                val (nsmDlmTotalRx, nsmDlmTotalTx) = getNativeAppUsage(context, dlManagerUid, 0L, now)
+
+                dlmNetRx = maxOf(if (tsDlmRx > 0L) tsDlmRx else 0L, dlmBpfRx, dlmNsBreakdown.rxTotal, nsmDlmTotalRx, dlmQtagRx, dlmUidRx)
+                dlmNetTx = maxOf(if (tsDlmTx > 0L) tsDlmTx else 0L, dlmBpfTx, dlmNsBreakdown.txTotal, nsmDlmTotalTx, dlmQtagTx, dlmUidTx)
 
                 dlmRxToday = maxOf(dlmNsBreakdown.rxToday, nsmDlmTodayRx)
                 dlmTxToday = maxOf(dlmNsBreakdown.txToday, nsmDlmTodayTx)
@@ -509,8 +515,8 @@ object AppRootInspector {
             val combinedNetTx = appNetTx + dlmNetTx
             val combinedRxToday = appRxToday + dlmRxToday
             val combinedTxToday = appTxToday + dlmTxToday
-            val combinedRx7Days = appRx7Days + dlmRx7Days
-            val combinedTx7Days = appTx7Days + dlmTx7Days
+            val combinedRx7Days = maxOf(appRx7Days + dlmRx7Days, combinedRxToday)
+            val combinedTx7Days = maxOf(appTx7Days + dlmTx7Days, combinedTxToday)
 
             // Real-time transfer speed calculation strictly from monotonic network counters
             val prevSample = lastExtendedSnapshots[packageName]
@@ -540,20 +546,23 @@ object AppRootInspector {
                 realtimeTx = currentRealtimeTx,
             )
 
-            // Total Bytes to display (strictly network traffic, never disk I/O)
-            val rxBytes = when {
+            // Total Bytes to display (strictly network traffic, never disk I/O; Total >= 7d >= Today)
+            val rawRxBytes = when {
                 combinedNetRx > 0L -> combinedNetRx
                 currentRealtimeRx > 0L -> currentRealtimeRx
                 sockRx > 0L -> sockRx
                 else -> 0L
             }
 
-            val txBytes = when {
+            val rawTxBytes = when {
                 combinedNetTx > 0L -> combinedNetTx
                 currentRealtimeTx > 0L -> currentRealtimeTx
                 sockTx > 0L -> sockTx
                 else -> 0L
             }
+
+            val rxBytes = maxOf(rawRxBytes, combinedRx7Days, combinedRxToday)
+            val txBytes = maxOf(rawTxBytes, combinedTx7Days, combinedTxToday)
 
             // 5. Active connections
             val activeConnections = parseConnections(connText)
@@ -1130,8 +1139,10 @@ object AppRootInspector {
 
     fun parseSmaps(text: String): LongArray {
         var totalPss = 0L
-        var dalvik = 0L
-        var native = 0L
+        var pssAnon = 0L
+        var pssFile = 0L
+        var rssAnon = 0L
+        var rssFile = 0L
         var totalRss = 0L
 
         text.lineSequence().forEach { line ->
@@ -1139,72 +1150,149 @@ object AppRootInspector {
             val lower = trimmed.lowercase(Locale.ROOT)
             when {
                 lower.startsWith("pss:") -> {
-                    val num = Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
-                    totalPss += num
+                    totalPss += Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
                 }
-                lower.startsWith("pss_anon:") || lower.startsWith("rssanon:") -> {
-                    val num = Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
-                    dalvik += num
+                lower.startsWith("pss_anon:") -> {
+                    pssAnon += Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
                 }
-                lower.startsWith("pss_file:") || lower.startsWith("rssfile:") -> {
-                    val num = Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
-                    native += num
+                lower.startsWith("pss_file:") -> {
+                    pssFile += Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
+                }
+                lower.startsWith("rssanon:") -> {
+                    rssAnon += Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
+                }
+                lower.startsWith("rssfile:") -> {
+                    rssFile += Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
                 }
                 lower.startsWith("rss:") || lower.startsWith("vmrss:") -> {
-                    val num = Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
-                    totalRss += num
+                    totalRss += Regex("\\d+").find(trimmed)?.value?.toLongOrNull() ?: 0L
                 }
             }
         }
-        if (totalPss == 0L && totalRss > 0L) {
+        // Only use RssAnon/RssFile when falling back to RSS (mixing RSS into PSS makes components exceed total PSS)
+        val dalvik: Long
+        val native: Long
+        if (totalPss > 0L) {
+            dalvik = pssAnon
+            native = pssFile
+        } else {
             totalPss = totalRss
+            dalvik = rssAnon
+            native = rssFile
         }
         return longArrayOf(totalPss, dalvik, native, totalRss)
     }
 
     fun parseMeminfo(text: String): LongArray {
-        val result = LongArray(4) { 0L }
+        var sumTotal = 0L
+        var sumDalvik = 0L
+        var sumNative = 0L
+        var sumGraphics = 0L
         var multiProcessSum = 0L
+
+        var curDetailTotal = 0L
+        var curSummaryTotal = 0L
+        var curDalvik = 0L
+        var curNative = 0L
+        var curGraphicsSummary = 0L
+        var curMtrackSum = 0L
+
+        fun hasPendingData(): Boolean =
+            curDetailTotal > 0L || curSummaryTotal > 0L ||
+                curDalvik > 0L || curNative > 0L ||
+                curGraphicsSummary > 0L || curMtrackSum > 0L
+
+        fun commitBlock() {
+            if (!hasPendingData()) return
+            sumTotal += maxOf(curDetailTotal, curSummaryTotal)
+            sumDalvik += curDalvik
+            sumNative += curNative
+            sumGraphics += if (curGraphicsSummary > 0L) curGraphicsSummary else curMtrackSum
+            curDetailTotal = 0L
+            curSummaryTotal = 0L
+            curDalvik = 0L
+            curNative = 0L
+            curGraphicsSummary = 0L
+            curMtrackSum = 0L
+        }
+
+        val procLineRegex = Regex("^([0-9,]+)\\s*k:\\s+", RegexOption.IGNORE_CASE)
+        val numRegex = Regex("\\d+")
 
         text.lineSequence().forEach { line ->
             val trimmed = line.trim()
             val lower = trimmed.lowercase(Locale.ROOT)
             when {
-                Regex("^([0-9,]+)\\s*k:\\s+", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) -> {
-                    val match = Regex("^([0-9,]+)\\s*k:\\s+", RegexOption.IGNORE_CASE).find(trimmed)
+                procLineRegex.containsMatchIn(trimmed) -> {
+                    val match = procLineRegex.find(trimmed)
                     val rawNum = match?.groupValues?.get(1)?.replace(",", "")?.toLongOrNull() ?: 0L
                     multiProcessSum += rawNum
                 }
-                lower.startsWith("total pss:") || lower.startsWith("total:") || (lower.startsWith("total") && lower.contains("pss")) -> {
-                    val numbers = Regex("\\d+").findAll(trimmed).map { it.value.toLong() }.toList()
-                    if (numbers.isNotEmpty()) {
-                        result[0] = numbers[0]
+                lower.startsWith("total pss:") || (lower.startsWith("total") && lower.contains("pss")) -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        // A new TOTAL PSS means any previous finished process block should be committed first
+                        if (curDetailTotal > 0L || curSummaryTotal > 0L) commitBlock()
+                        curDetailTotal = first
                     }
                 }
-                lower.contains("dalvik heap") || lower.contains("java heap") -> {
-                    val numbers = Regex("\\d+").findAll(trimmed).map { it.value.toLong() }.toList()
-                    if (numbers.isNotEmpty()) {
-                        result[1] = numbers[0]
+                lower.startsWith("total:") -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curSummaryTotal > 0L) commitBlock()
+                        curSummaryTotal = first
+                    }
+                }
+                lower.contains("java heap:") -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curSummaryTotal > 0L) commitBlock()
+                        curDalvik = first
+                    }
+                }
+                lower.contains("dalvik heap") -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curDetailTotal > 0L || curSummaryTotal > 0L) commitBlock()
+                        curDalvik = first
+                    }
+                }
+                lower.contains("native heap:") -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curSummaryTotal > 0L) commitBlock()
+                        curNative = first
                     }
                 }
                 lower.contains("native heap") -> {
-                    val numbers = Regex("\\d+").findAll(trimmed).map { it.value.toLong() }.toList()
-                    if (numbers.isNotEmpty()) {
-                        result[2] = numbers[0]
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curDetailTotal > 0L || curSummaryTotal > 0L) commitBlock()
+                        curNative = first
                     }
                 }
-                lower.contains("egl mtrack") || lower.contains("gl mtrack") || lower.contains("graphics") -> {
-                    val numbers = Regex("\\d+").findAll(trimmed).map { it.value.toLong() }.toList()
-                    if (numbers.isNotEmpty()) {
-                        result[3] = (result[3] + numbers[0])
+                lower.contains("graphics") -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curSummaryTotal > 0L) commitBlock()
+                        curGraphicsSummary = first
+                    }
+                }
+                lower.contains("egl mtrack") || lower.contains("gl mtrack") -> {
+                    val first = numRegex.find(trimmed)?.value?.toLongOrNull()
+                    if (first != null) {
+                        if (curDetailTotal > 0L || curSummaryTotal > 0L) commitBlock()
+                        curMtrackSum += first
                     }
                 }
             }
         }
-        if (result[0] == 0L && multiProcessSum > 0L) {
-            result[0] = multiProcessSum
+
+        commitBlock()
+        if (sumTotal == 0L && multiProcessSum > 0L) {
+            sumTotal = multiProcessSum
         }
-        return result
+        return longArrayOf(sumTotal, sumDalvik, sumNative, sumGraphics)
     }
 
     fun parseProcIo(text: String): Pair<Long, Long> {
@@ -1294,6 +1382,7 @@ object AppRootInspector {
         var txToday = 0L
         var rx7Days = 0L
         var tx7Days = 0L
+        var hasTimestamps = false
         var insideTargetUid = false
         val uidRegex = Regex("\\buid=$targetUid\\b")
 
@@ -1316,6 +1405,7 @@ object AppRootInspector {
                     txTotal += tx
 
                     if (st != null) {
+                        hasTimestamps = true
                         if (todayStartSec > 0L && st >= todayStartSec) {
                             rxToday += rx
                             txToday += tx
@@ -1338,10 +1428,10 @@ object AppRootInspector {
         return NetBreakdown(
             rxTotal = rxTotal,
             txTotal = txTotal,
-            rxToday = if (rxToday > 0L) rxToday else rxTotal,
-            txToday = if (txToday > 0L) txToday else txTotal,
-            rx7Days = if (rx7Days > 0L) rx7Days else rxTotal,
-            tx7Days = if (tx7Days > 0L) tx7Days else txTotal,
+            rxToday = if (hasTimestamps) rxToday else rxTotal,
+            txToday = if (hasTimestamps) txToday else txTotal,
+            rx7Days = if (hasTimestamps) rx7Days else rxTotal,
+            tx7Days = if (hasTimestamps) tx7Days else txTotal,
         )
     }
 
