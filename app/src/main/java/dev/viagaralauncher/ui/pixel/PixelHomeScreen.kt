@@ -10,7 +10,9 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -89,6 +91,8 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -131,6 +135,7 @@ import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.util.AppUninstallManager
 import dev.viagaralauncher.widget.LongPressFrameLayout
 import dev.viagaralauncher.widget.WidgetSlotActions
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -230,8 +235,29 @@ fun PixelHomeScreen(
     val foldersById = remember(folders) { folders.associateBy { it.id } }
 
     var drawerVisible by remember { mutableStateOf(false) }
-    var drawerDragOffsetY by remember { mutableFloatStateOf(0f) }
+    val drawerClosedFraction = remember { Animatable(1f) }
     var viewportSize by remember { mutableStateOf(IntSize(1, 1)) }
+
+    fun snapDrawerByPx(deltaPx: Float) {
+        val vh = viewportSize.height.toFloat().coerceAtLeast(1f)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            drawerClosedFraction.snapTo((drawerClosedFraction.value + deltaPx / vh).coerceIn(0f, 1f))
+        }
+    }
+
+    fun settleDrawer(open: Boolean, initialVelFraction: Float = 0f) {
+        drawerVisible = open
+        scope.launch {
+            drawerClosedFraction.animateTo(
+                targetValue = if (open) 0f else 1f,
+                animationSpec = spring(
+                    dampingRatio = if (open) 0.90f else 0.94f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                initialVelocity = initialVelFraction,
+            )
+        }
+    }
 
     var activeFolderId by remember { mutableStateOf<String?>(null) }
     var menuForItem by remember { mutableStateOf<PixelGridItem?>(null) }
@@ -288,8 +314,7 @@ fun PixelHomeScreen(
     // Pressing Home key closes drawer/popups/edit overlays and snaps smoothly to Page 0
     LaunchedEffect(homeIntentTick) {
         if (homeIntentTick > 0) {
-            drawerVisible = false
-            drawerDragOffsetY = 0f
+            settleDrawer(false)
             activeFolderId = null
             menuForItem = null
             widgetMenuForItem = null
@@ -531,6 +556,9 @@ fun PixelHomeScreen(
                 if (drawerVisible || resizingWidgetId != null || dragState?.isDraggingActive == true) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    val velocityTracker = VelocityTracker().apply {
+                        addPointerInputChange(down)
+                    }
                     var totalDx = 0f
                     var totalDy = 0f
                     var trackingUp = false
@@ -541,16 +569,21 @@ fun PixelHomeScreen(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             if (trackingUp) {
-                                if (-drawerDragOffsetY >= swipeTriggerPx) {
-                                    drawerVisible = true
+                                val vh = viewportSize.height.toFloat().coerceAtLeast(1f)
+                                val vy = velocityTracker.calculateVelocity().y
+                                val velFrac = vy / vh
+                                val shouldOpen = when {
+                                    vy > 550f -> false
+                                    vy < -550f -> true
+                                    else -> drawerClosedFraction.value < 0.78f
                                 }
-                                drawerDragOffsetY = 0f
+                                settleDrawer(shouldOpen, velFrac)
                             }
                             break
                         }
                         if (change.isConsumed) {
                             if (trackingUp) {
-                                drawerDragOffsetY = 0f
+                                settleDrawer(false)
                                 trackingUp = false
                             }
                             continue
@@ -571,18 +604,15 @@ fun PixelHomeScreen(
                         }
 
                         if (trackingUp) {
+                            velocityTracker.addPointerInputChange(change)
                             change.consume()
-                            drawerDragOffsetY = (drawerDragOffsetY + delta.y).coerceAtMost(0f)
+                            snapDrawerByPx(delta.y)
                         }
                     }
                 }
             },
     ) {
-        val homeAlpha by animateFloatAsState(
-            targetValue = if (drawerVisible) 0f else 1f,
-            animationSpec = tween(durationMillis = 190),
-            label = "pixelHomeAlpha",
-        )
+        val homeAlpha = drawerClosedFraction.value.coerceIn(0f, 1f)
 
         // Keep workspace composed underneath drawer so AppWidgetHostViews never lose layout
         Box(
@@ -1136,7 +1166,7 @@ fun PixelHomeScreen(
                                     modifier = Modifier.size(19.dp),
                                 )
                             }
-                            IconButton(onClick = { drawerVisible = true }) {
+                            IconButton(onClick = { settleDrawer(true) }) {
                                 Icon(
                                     imageVector = Icons.Filled.KeyboardArrowUp,
                                     contentDescription = stringResource(R.string.pixel_open_drawer),
@@ -1332,12 +1362,10 @@ fun PixelHomeScreen(
             hapticsEnabled = hapticsEnabled,
             appInspectorEnabled = appInspectorEnabled,
             dimWallpaperAlpha = dimWallpaperAlpha,
-            openProgressOffsetY = if (drawerDragOffsetY < 0f) {
-                (viewportSize.height.toFloat() + drawerDragOffsetY).coerceAtLeast(0f)
-            } else {
-                0f
-            },
-            onDismiss = { drawerVisible = false },
+            closedFraction = drawerClosedFraction.value,
+            onDragFractionDeltaPx = ::snapDrawerByPx,
+            onSettleDrawer = ::settleDrawer,
+            onDismiss = { settleDrawer(false) },
             onLaunch = { appInfo, bounds -> onLaunch(appInfo, bounds) },
             onAddToHome = { appInfo ->
                 val updated = PixelLayoutEngine.addAppToWorkspace(
@@ -1349,30 +1377,30 @@ fun PixelHomeScreen(
                     preferredPage = pagerState.currentPage,
                 )
                 onUpdateLayout(updated)
-                drawerVisible = false
+                settleDrawer(false)
             },
             onToggleFavorite = onToggleFavorite,
             onHideApp = onHideApp,
             onRenameApp = onRenameApp,
             onChangeAppIcon = onChangeAppIcon,
             onOpenSettings = {
-                drawerVisible = false
+                settleDrawer(false)
                 onOpenSettings()
             },
             onOpenPixelSettings = {
-                drawerVisible = false
+                settleDrawer(false)
                 onOpenPixelSettings()
             },
             onOpenSearch = {
-                drawerVisible = false
+                settleDrawer(false)
                 onOpenSearch()
             },
             onOpenNetworkMonitor = {
-                drawerVisible = false
+                settleDrawer(false)
                 onOpenNetworkMonitor()
             },
             onOpenWallpapers = {
-                drawerVisible = false
+                settleDrawer(false)
                 onOpenWallpapers()
             },
             modifier = Modifier.zIndex(30f),

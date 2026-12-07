@@ -7,9 +7,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -22,7 +21,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,6 +89,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,10 +101,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -160,7 +165,9 @@ fun PixelAppDrawer(
     hapticsEnabled: Boolean,
     appInspectorEnabled: Boolean,
     dimWallpaperAlpha: Float,
-    openProgressOffsetY: Float,
+    closedFraction: Float,
+    onDragFractionDeltaPx: (Float) -> Unit,
+    onSettleDrawer: (open: Boolean, initialVelFraction: Float) -> Unit,
     onDismiss: () -> Unit,
     onLaunch: (AppInfo, Rect?) -> Unit,
     onAddToHome: (AppInfo) -> Unit,
@@ -196,43 +203,36 @@ fun PixelAppDrawer(
 
     val gridState = rememberLazyGridState()
     var viewportHeightPx by remember { mutableIntStateOf(1) }
-    var pullDownPx by remember { mutableFloatStateOf(0f) }
-    val slideAnim = remember { Animatable(0f) }
-    val dismissThresholdPx = with(density) { 120.dp.toPx() }
+    var pullingDrawerDown by remember { mutableStateOf(false) }
+    var gestureStartedAtTop by remember { mutableStateOf(false) }
+    val currentClosedFraction by rememberUpdatedState(closedFraction)
 
     val pagerState = rememberPagerState(pageCount = { if (processesAvailable) 2 else 1 })
 
     LaunchedEffect(visible) {
-        if (visible) {
-            pullDownPx = 0f
-            slideAnim.snapTo(1f)
-            slideAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.92f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            )
-        } else {
+        if (!visible) {
             searchQuery = ""
             focusManager.clearFocus()
-            gridState.scrollToItem(0)
             overflowMenuOpen = false
             menuForApp = null
             editAppTarget = null
             inspectorTarget = null
-            pullDownPx = 0f
+            pullingDrawerDown = false
         }
     }
 
-    val nestedScrollConnection = remember(dismissThresholdPx) {
+    LaunchedEffect(closedFraction) {
+        if (closedFraction >= 0.995f && !visible) {
+            gridState.scrollToItem(0)
+        }
+    }
+
+    val nestedScrollConnection = remember(viewportHeightPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (pullDownPx > 0f) {
-                    val next = (pullDownPx + available.y).coerceAtLeast(0f)
-                    val consumed = next - pullDownPx
-                    pullDownPx = next
-                    return Offset(0f, consumed)
+                if (source == NestedScrollSource.UserInput && pullingDrawerDown) {
+                    onDragFractionDeltaPx(available.y)
+                    return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
@@ -242,24 +242,36 @@ fun PixelAppDrawer(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (available.y > 0f &&
+                // Once the list itself scrolls during this gesture, require lifting and starting
+                // a second swipe at the top before closing the drawer.
+                if (consumed.y != 0f) {
+                    gestureStartedAtTop = false
+                }
+                if (gestureStartedAtTop &&
+                    available.y > 0f &&
+                    source == NestedScrollSource.UserInput &&
                     gridState.firstVisibleItemIndex == 0 &&
                     gridState.firstVisibleItemScrollOffset == 0
                 ) {
-                    pullDownPx += available.y * 0.8f
+                    pullingDrawerDown = true
+                    onDragFractionDeltaPx(available.y)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pullDownPx > 0f) {
-                    val flingDown = available.y > 900f
-                    if (pullDownPx >= dismissThresholdPx || (flingDown && pullDownPx > 24f)) {
-                        onDismiss()
-                    } else {
-                        pullDownPx = 0f
+                gestureStartedAtTop = false
+                if (pullingDrawerDown || currentClosedFraction > 0.001f) {
+                    pullingDrawerDown = false
+                    val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                    val velFrac = available.y / vh
+                    val shouldClose = when {
+                        available.y > 550f -> true
+                        available.y < -550f -> false
+                        else -> currentClosedFraction > 0.22f
                     }
+                    onSettleDrawer(!shouldClose, velFrac)
                     return available
                 }
                 return Velocity.Zero
@@ -267,7 +279,7 @@ fun PixelAppDrawer(
         }
     }
 
-    if (!visible && openProgressOffsetY == 0f) return
+    if (!visible && closedFraction >= 0.999f) return
 
     BackHandler(enabled = visible) {
         when {
@@ -318,12 +330,10 @@ fun PixelAppDrawer(
     }
     val scrubberLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
     var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
+    var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
 
-    val drawerAlpha = remember(openProgressOffsetY, pullDownPx, viewportHeightPx) {
-        val interactive = (1f - (pullDownPx / (viewportHeightPx * 0.45f))).coerceIn(0.25f, 1f)
-        val openFrac = (1f - (openProgressOffsetY / (viewportHeightPx.coerceAtLeast(1) * 0.55f))).coerceIn(0f, 1f)
-        if (visible) interactive else openFrac
-    }
+    val openFraction = (1f - closedFraction).coerceIn(0f, 1f)
+    val drawerAlpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
 
     val surfaceBg = if (isGlassActive) {
         dynamicSurfaceColor(alpha = 0.88f)
@@ -337,11 +347,7 @@ fun PixelAppDrawer(
             .onSizeChanged { viewportHeightPx = it.height.coerceAtLeast(1) }
             .graphicsLayer {
                 alpha = drawerAlpha
-                translationY = if (visible) {
-                    (slideAnim.value * viewportHeightPx * 0.35f) + pullDownPx
-                } else {
-                    openProgressOffsetY
-                }
+                translationY = closedFraction * viewportHeightPx
             }
             .background(surfaceBg),
     ) {
@@ -356,21 +362,37 @@ fun PixelAppDrawer(
                         .fillMaxSize()
                         .statusBarsPadding(),
                 ) {
-                    // Subtle Pixel drag handle (also supports dragging down to dismiss)
+                    // Subtle Pixel drag handle (also supports dragging down to dismiss with velocity)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pointerInput(dismissThresholdPx) {
-                                detectVerticalDragGestures(
-                                    onVerticalDrag = { change, dragAmount ->
+                            .pointerInput(viewportHeightPx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    val velocityTracker = VelocityTracker().apply {
+                                        addPointerInputChange(down)
+                                    }
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                                            val vy = velocityTracker.calculateVelocity().y
+                                            val velFrac = vy / vh
+                                            val shouldClose = when {
+                                                vy > 550f -> true
+                                                vy < -550f -> false
+                                                else -> currentClosedFraction > 0.22f
+                                            }
+                                            onSettleDrawer(!shouldClose, velFrac)
+                                            break
+                                        }
+                                        velocityTracker.addPointerInputChange(change)
+                                        val deltaY = change.position.y - change.previousPosition.y
                                         change.consume()
-                                        pullDownPx = (pullDownPx + dragAmount).coerceAtLeast(0f)
-                                    },
-                                    onDragEnd = {
-                                        if (pullDownPx >= dismissThresholdPx) onDismiss() else pullDownPx = 0f
-                                    },
-                                    onDragCancel = { pullDownPx = 0f },
-                                )
+                                        onDragFractionDeltaPx(deltaY)
+                                    }
+                                }
                             }
                             .padding(top = 8.dp, bottom = 6.dp),
                         contentAlignment = Alignment.Center,
@@ -524,7 +546,13 @@ fun PixelAppDrawer(
                     }
 
                     // Main Grid + Fast Scrubber
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    var gridBoxHeightPx by remember { mutableIntStateOf(1) }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .onSizeChanged { gridBoxHeightPx = it.height.coerceAtLeast(1) },
+                    ) {
                         if (filteredApps.isEmpty() && searchQuery.isNotBlank()) {
                             Column(
                                 modifier = Modifier
@@ -585,6 +613,18 @@ fun PixelAppDrawer(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .pointerInput(gridState) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial,
+                                            )
+                                            gestureStartedAtTop =
+                                                gridState.firstVisibleItemIndex == 0 &&
+                                                gridState.firstVisibleItemScrollOffset == 0
+                                            pullingDrawerDown = false
+                                        }
+                                    }
                                     .nestedScroll(nestedScrollConnection),
                             ) {
                                 if (suggestedApps.isNotEmpty()) {
@@ -654,44 +694,50 @@ fun PixelAppDrawer(
                             // Fast A-Z Right-Edge Scrubber
                             if (scrubberLetters.size > 1 && searchQuery.isBlank()) {
                                 var railHeightPx by remember { mutableIntStateOf(1) }
+                                var railTopInBoxPx by remember { mutableFloatStateOf(0f) }
+                                val railInnerPadPx = with(density) { 8.dp.toPx() }
+
+                                fun updateScrubAtY(localY: Float) {
+                                    val usableH = (railHeightPx - railInnerPadPx * 2f).coerceAtLeast(1f)
+                                    val clamped = (localY - railInnerPadPx).coerceIn(0f, usableH)
+                                    val idx = ((clamped / usableH) * scrubberLetters.size)
+                                        .toInt()
+                                        .coerceIn(0, scrubberLetters.lastIndex)
+                                    val ch = scrubberLetters[idx]
+                                    val letterCenterLocal = railInnerPadPx + ((idx + 0.5f) / scrubberLetters.size) * usableH
+                                    activeScrubCenterYPx = railTopInBoxPx + letterCenterLocal
+                                    if (activeScrubLetter != ch) {
+                                        activeScrubLetter = ch
+                                        HapticUtil.tick(view, hapticsEnabled)
+                                        letterIndexMap[ch]?.let { targetIdx ->
+                                            scope.launch { gridState.scrollToItem(targetIdx) }
+                                        }
+                                    }
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.CenterEnd)
                                         .fillMaxHeight(0.72f)
                                         .width(26.dp)
-                                        .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                                        .onGloballyPositioned { coords ->
+                                            railTopInBoxPx = coords.positionInParent().y
+                                            railHeightPx = coords.size.height.coerceAtLeast(1)
+                                        }
                                         .pointerInput(scrubberLetters, letterIndexMap) {
-                                            detectVerticalDragGestures(
-                                                onDragStart = { offset ->
-                                                    val idx = ((offset.y / railHeightPx) * scrubberLetters.size)
-                                                        .toInt()
-                                                        .coerceIn(0, scrubberLetters.lastIndex)
-                                                    val ch = scrubberLetters[idx]
-                                                    if (activeScrubLetter != ch) {
-                                                        activeScrubLetter = ch
-                                                        HapticUtil.tick(view, hapticsEnabled)
-                                                        letterIndexMap[ch]?.let { targetIdx ->
-                                                            scope.launch { gridState.scrollToItem(targetIdx) }
-                                                        }
-                                                    }
-                                                },
-                                                onVerticalDrag = { change, _ ->
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown()
+                                                down.consume()
+                                                updateScrubAtY(down.position.y)
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!change.pressed) break
                                                     change.consume()
-                                                    val idx = ((change.position.y / railHeightPx) * scrubberLetters.size)
-                                                        .toInt()
-                                                        .coerceIn(0, scrubberLetters.lastIndex)
-                                                    val ch = scrubberLetters[idx]
-                                                    if (activeScrubLetter != ch) {
-                                                        activeScrubLetter = ch
-                                                        HapticUtil.tick(view, hapticsEnabled)
-                                                        letterIndexMap[ch]?.let { targetIdx ->
-                                                            scope.launch { gridState.scrollToItem(targetIdx) }
-                                                        }
-                                                    }
-                                                },
-                                                onDragEnd = { activeScrubLetter = null },
-                                                onDragCancel = { activeScrubLetter = null },
-                                            )
+                                                    updateScrubAtY(change.position.y)
+                                                }
+                                                activeScrubLetter = null
+                                            }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -717,13 +763,29 @@ fun PixelAppDrawer(
                                 }
                             }
 
-                            // Floating Letter Scrubber Bubble
+                            // Floating Letter Scrubber Bubble positioned beside the active letter
+                            val bubbleSizePx = with(density) { 64.dp.toPx() }
+                            val bubbleMarginPx = with(density) { 8.dp.toPx() }
+                            val targetBubbleTopPx = (activeScrubCenterYPx - bubbleSizePx * 0.5f)
+                                .coerceIn(
+                                    bubbleMarginPx,
+                                    (gridBoxHeightPx - bubbleSizePx - bubbleMarginPx).coerceAtLeast(bubbleMarginPx),
+                                )
+                            val animatedBubbleTopPx by animateFloatAsState(
+                                targetValue = targetBubbleTopPx,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessHigh,
+                                ),
+                                label = "scrubberBubbleY",
+                            )
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = activeScrubLetter != null,
-                                enter = fadeIn(tween(90)) + scaleIn(initialScale = 0.8f),
-                                exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.8f),
+                                enter = fadeIn(tween(80)) + scaleIn(initialScale = 0.82f),
+                                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.82f),
                                 modifier = Modifier
-                                    .align(Alignment.CenterEnd)
+                                    .align(Alignment.TopEnd)
+                                    .offset { IntOffset(0, animatedBubbleTopPx.roundToInt()) }
                                     .padding(end = 44.dp),
                             ) {
                                 Surface(
