@@ -28,7 +28,6 @@ class AgendaRepository(private val context: Context) {
         val DELETED_IDS_JSON = stringPreferencesKey("agenda_deleted_ids")
         val DELETED_TIMESTAMPS_JSON = stringPreferencesKey("agenda_deleted_timestamps")
         val HIDE_RECURRING = booleanPreferencesKey("agenda_hide_recurring")
-        val SHOW_SAINTS = booleanPreferencesKey("agenda_show_saints")
         val SHOW_HOLIDAYS = booleanPreferencesKey("agenda_show_holidays")
         val SHOW_COMPLETED_INLINE = booleanPreferencesKey("agenda_show_completed_inline")
     }
@@ -38,10 +37,6 @@ class AgendaRepository(private val context: Context) {
 
     val hideRecurring: Flow<Boolean> = context.agendaDataStore.data.map { prefs ->
         prefs[Keys.HIDE_RECURRING] ?: false
-    }
-
-    val showSaints: Flow<Boolean> = context.agendaDataStore.data.map { prefs ->
-        prefs[Keys.SHOW_SAINTS] ?: true
     }
 
     val showCompletedInline: Flow<Boolean> = context.agendaDataStore.data.map { prefs ->
@@ -61,12 +56,6 @@ class AgendaRepository(private val context: Context) {
     suspend fun setHideRecurring(hide: Boolean) {
         context.agendaDataStore.edit { prefs ->
             prefs[Keys.HIDE_RECURRING] = hide
-        }
-    }
-
-    suspend fun setShowSaints(show: Boolean) {
-        context.agendaDataStore.edit { prefs ->
-            prefs[Keys.SHOW_SAINTS] = show
         }
     }
 
@@ -167,7 +156,6 @@ class AgendaRepository(private val context: Context) {
         val deletedTimestamps = parseDeletedTimestamps(prefsSnapshot[Keys.DELETED_TIMESTAMPS_JSON] ?: "{}")
         val settings = AgendaSettingsSnapshot(
             hideRecurring = prefsSnapshot[Keys.HIDE_RECURRING] ?: false,
-            showSaints = prefsSnapshot[Keys.SHOW_SAINTS] ?: true,
             showHolidays = prefsSnapshot[Keys.SHOW_HOLIDAYS] ?: true,
             showCompletedInline = prefsSnapshot[Keys.SHOW_COMPLETED_INLINE] ?: true
         )
@@ -196,7 +184,6 @@ class AgendaRepository(private val context: Context) {
 
             snapshot.settings?.let { settings ->
                 prefs[Keys.HIDE_RECURRING] = settings.hideRecurring
-                prefs[Keys.SHOW_SAINTS] = settings.showSaints
                 prefs[Keys.SHOW_HOLIDAYS] = settings.showHolidays
                 prefs[Keys.SHOW_COMPLETED_INLINE] = settings.showCompletedInline
             }
@@ -609,7 +596,6 @@ class AgendaRepository(private val context: Context) {
 
     internal data class AgendaSettingsSnapshot(
         val hideRecurring: Boolean = false,
-        val showSaints: Boolean = true,
         val showHolidays: Boolean = true,
         val showCompletedInline: Boolean = true
     )
@@ -657,7 +643,6 @@ class AgendaRepository(private val context: Context) {
                 if (settings != null) {
                     put("agendaSettings", JSONObject().apply {
                         put("hideRecurring", settings.hideRecurring)
-                        put("showSaints", settings.showSaints)
                         put("showHolidays", settings.showHolidays)
                         put("showCompletedInline", settings.showCompletedInline)
                     })
@@ -732,7 +717,6 @@ class AgendaRepository(private val context: Context) {
             val parsedSettings = settingsObj?.let {
                 AgendaSettingsSnapshot(
                     hideRecurring = it.optBoolean("hideRecurring", false),
-                    showSaints = it.optBoolean("showSaints", true),
                     showHolidays = it.optBoolean("showHolidays", true),
                     showCompletedInline = it.optBoolean("showCompletedInline", true)
                 )

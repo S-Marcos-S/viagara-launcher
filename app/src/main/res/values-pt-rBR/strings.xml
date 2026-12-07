@@ -1245,8 +1245,7 @@
     <string name="clock_style_radial_arc">Arcos Radiais</string>
     <string name="clock_style_swiss_railway">Estação Suíça</string>
 
-    <!-- Agenda, Catholic Saints & Task List Widget -->
-    <string name="agenda_saint_badge">Santo Católico</string>
+    <!-- Agenda & Task List Widget -->
     <string name="agenda_national_holiday_badge">Feriado Nacional</string>
     <string name="agenda_commemorative_badge">Data Comemorativa</string>
     <string name="agenda_no_info_available">Nenhuma informação disponível.</string>
@@ -1291,12 +1290,12 @@
     <string name="agenda_greeting_afternoon">Boa tarde</string>
     <string name="agenda_greeting_evening">Boa noite</string>
     <string name="agenda_search">Pesquisar</string>
-    <string name="agenda_search_placeholder">Pesquisar agendamentos, santos ou datas...</string>
+    <string name="agenda_search_placeholder">Pesquisar agendamentos, feriados ou datas...</string>
     <string name="agenda_search_clear">Limpar pesquisa</string>
     <string name="agenda_search_results_count">%1$d resultados</string>
     <string name="agenda_search_no_results">Nenhum resultado encontrado para "%1$s"</string>
     <string name="agenda_search_type_prompt">Digite para pesquisar</string>
-    <string name="agenda_search_hints">Pesquise em todos os agendamentos, concluídos, santos, feriados ou datas (dd/MM).</string>
+    <string name="agenda_search_hints">Pesquise em todos os agendamentos, concluídos, feriados ou datas (dd/MM).</string>
     <string name="app_list_menu_more">Mais opções</string>
     <string name="app_list_menu_processes">Processos</string>
     <string name="app_list_menu_search">Pesquisar apps</string>

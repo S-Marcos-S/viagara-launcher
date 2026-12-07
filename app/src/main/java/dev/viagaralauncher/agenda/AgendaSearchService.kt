@@ -12,7 +12,7 @@ import kotlin.math.min
 /**
  * Unified search service modeled after Big Calendar's SearchService, enhanced with
  * diacritic stripping, Portuguese phonetic equivalence, and bounded Damerau-Levenshtein
- * typo tolerance so queries like "sao pedro" match "São Pedro" reliably.
+ * typo tolerance so queries like "paixao" match "Paixão de Cristo" reliably.
  */
 class AgendaSearchService(
     private val recurrenceService: AgendaRecurrenceService = AgendaRecurrenceService()
@@ -289,7 +289,6 @@ class AgendaSearchService(
     }
 
     private fun holidayTypeLabel(type: AgendaHolidayType): String = when (type) {
-        AgendaHolidayType.SAINT -> "santo catolico"
         AgendaHolidayType.NATIONAL -> "feriado nacional"
         AgendaHolidayType.COMMEMORATIVE -> "data comemorativa"
     }

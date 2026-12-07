@@ -48,11 +48,11 @@ import dev.viagaralauncher.R
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 
 /**
- * Animated dialog displaying detailed information for Catholic Saints,
- * National Holidays, and Commemorative Dates, matching Viagara's Liquid Glass theme.
+ * Animated dialog displaying detailed information for National Holidays
+ * and Commemorative Dates, matching Viagara's Liquid Glass theme.
  */
 @Composable
-fun SaintInfoDialog(
+fun CalendarInfoDialog(
     info: AgendaHolidayInfo,
     onDismiss: () -> Unit
 ) {
@@ -62,13 +62,13 @@ fun SaintInfoDialog(
     val alpha by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0f,
         animationSpec = tween(durationMillis = 400),
-        label = "saint_dialog_alpha"
+        label = "calendar_info_dialog_alpha"
     )
 
     val scale by animateFloatAsState(
         targetValue = if (isVisible) 1f else 0.7f,
         animationSpec = tween(durationMillis = 500),
-        label = "saint_dialog_scale"
+        label = "calendar_info_dialog_scale"
     )
 
     LaunchedEffect(Unit) {
@@ -76,13 +76,11 @@ fun SaintInfoDialog(
     }
 
     val accentColor = when (info.type) {
-        AgendaHolidayType.SAINT -> Color(0xFFFFA000)
         AgendaHolidayType.NATIONAL -> Color(0xFFE53935)
         AgendaHolidayType.COMMEMORATIVE -> Color(0xFFFF9800)
     }
 
     val badgeLabel = when (info.type) {
-        AgendaHolidayType.SAINT -> stringResource(R.string.agenda_saint_badge)
         AgendaHolidayType.NATIONAL -> stringResource(R.string.agenda_national_holiday_badge)
         AgendaHolidayType.COMMEMORATIVE -> stringResource(R.string.agenda_commemorative_badge)
     }

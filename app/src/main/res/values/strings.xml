@@ -1282,8 +1282,7 @@
     <string name="clock_style_radial_arc">Radial Rings</string>
     <string name="clock_style_swiss_railway">Swiss Railway</string>
 
-    <!-- Agenda, Catholic Saints & Task List Widget -->
-    <string name="agenda_saint_badge">Catholic Saint</string>
+    <!-- Agenda & Task List Widget -->
     <string name="agenda_national_holiday_badge">National Holiday</string>
     <string name="agenda_commemorative_badge">Commemorative Date</string>
     <string name="agenda_no_info_available">No information available.</string>
@@ -1328,12 +1327,12 @@
     <string name="agenda_greeting_afternoon">Good afternoon</string>
     <string name="agenda_greeting_evening">Good evening</string>
     <string name="agenda_search">Search</string>
-    <string name="agenda_search_placeholder">Search appointments, saints or dates...</string>
+    <string name="agenda_search_placeholder">Search appointments, holidays or dates...</string>
     <string name="agenda_search_clear">Clear search</string>
     <string name="agenda_search_results_count">%1$d results</string>
     <string name="agenda_search_no_results">No results found for "%1$s"</string>
     <string name="agenda_search_type_prompt">Type to search</string>
-    <string name="agenda_search_hints">Search across all appointments, completed items, saints, holidays or dates (dd/MM).</string>
+    <string name="agenda_search_hints">Search across all appointments, completed items, holidays or dates (dd/MM).</string>
     <string name="app_list_menu_more">More options</string>
     <string name="app_list_menu_processes">Processes</string>
     <string name="app_list_menu_search">Search apps</string>
