@@ -38,11 +38,14 @@ class AgendaNotificationReceiver : BroadcastReceiver() {
                     Intent.ACTION_BOOT_COMPLETED -> {
                         handleBootCompleted(context)
                     }
+                    AgendaNotificationService.ACTION_MIDNIGHT_ROLLOVER,
                     Intent.ACTION_DATE_CHANGED,
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED -> {
                         val repository = AgendaRepository(context)
                         repository.performRollover()
+                        AgendaNotificationService(context).scheduleMidnightRollover()
+                        dev.viagaralauncher.widget.AgendaListWidgetProvider.notifyDataChanged(context)
                     }
                 }
             } catch (e: Exception) {
@@ -179,5 +182,7 @@ class AgendaNotificationReceiver : BroadcastReceiver() {
         }
 
         repository.performRollover()
+        notificationService.scheduleMidnightRollover()
+        dev.viagaralauncher.widget.AgendaListWidgetProvider.notifyDataChanged(context)
     }
 }

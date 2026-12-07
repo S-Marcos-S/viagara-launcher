@@ -83,7 +83,8 @@ fun CreateAgendaSheet(
     activityToEdit: AgendaActivity?,
     onDismissRequest: () -> Unit,
     onSaveActivity: (AgendaActivity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialActivityType: AgendaActivityType = AgendaActivityType.TASK,
 ) {
     val initialActivity = activityToEdit ?: AgendaActivity(
         id = java.util.UUID.randomUUID().toString(),
@@ -92,6 +93,7 @@ fun CreateAgendaSheet(
         startTime = LocalTime.of(9, 0),
         endTime = LocalTime.of(10, 0),
         isAllDay = true,
+        activityType = initialActivityType,
         notificationSettings = AgendaNotificationSettings(
             isEnabled = true,
             notificationType = AgendaNotificationType.FIFTEEN_MINUTES_BEFORE
@@ -121,29 +123,37 @@ fun CreateAgendaSheet(
 
     var notificationSettings by remember { mutableStateOf(initialActivity.notificationSettings) }
 
-    val repetitionOptions = listOf(
-        "Não repetir",
-        "Todos os dias",
-        "Toda semana",
-        "Todo mês",
-        "Todo ano"
-    )
-    val repetitionMapping = mapOf(
-        repetitionOptions[0] to "",
-        repetitionOptions[1] to "DAILY",
-        repetitionOptions[2] to "WEEKLY",
-        repetitionOptions[3] to "MONTHLY",
-        repetitionOptions[4] to "YEARLY"
-    )
+    val customRule = initialActivity.recurrenceRule?.takeIf {
+        it.isNotBlank() && it !in listOf("NONE", "HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
+    }
+    val repetitionOptions = buildList {
+        add("Não repetir")
+        add("A cada hora")
+        add("Todos os dias")
+        add("Toda semana")
+        add("Todo mês")
+        add("Todo ano")
+        if (customRule != null) add("Personalizado")
+    }
+    val repetitionMapping = buildMap {
+        put("Não repetir", "")
+        put("A cada hora", "HOURLY")
+        put("Todos os dias", "DAILY")
+        put("Toda semana", "WEEKLY")
+        put("Todo mês", "MONTHLY")
+        put("Todo ano", "YEARLY")
+        if (customRule != null) put("Personalizado", customRule)
+    }
 
     var selectedRepetition by remember {
         mutableStateOf(
             when (initialActivity.recurrenceRule) {
-                "DAILY" -> repetitionOptions[1]
-                "WEEKLY" -> repetitionOptions[2]
-                "MONTHLY" -> repetitionOptions[3]
-                "YEARLY" -> repetitionOptions[4]
-                else -> repetitionOptions[0]
+                "HOURLY" -> "A cada hora"
+                "DAILY" -> "Todos os dias"
+                "WEEKLY" -> "Toda semana"
+                "MONTHLY" -> "Todo mês"
+                "YEARLY" -> "Todo ano"
+                else -> if (customRule != null) "Personalizado" else "Não repetir"
             }
         )
     }

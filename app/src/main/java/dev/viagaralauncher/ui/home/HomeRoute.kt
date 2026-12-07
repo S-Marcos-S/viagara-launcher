@@ -153,6 +153,17 @@ fun HomeRoute(
     var folderPickerFor by remember { mutableStateOf<AppInfo?>(null) }
     var showHomeOptions by remember { mutableStateOf(false) }
     var showAgendaSheet by remember { mutableStateOf(false) }
+    var agendaCreateTaskTrigger by remember { mutableStateOf(false) }
+    val agendaRequest by dev.viagaralauncher.agenda.AgendaEvents.request.collectAsState()
+    LaunchedEffect(agendaRequest) {
+        if (agendaRequest.openSheet) {
+            showAgendaSheet = true
+            if (agendaRequest.openCreateTask) {
+                agendaCreateTaskTrigger = true
+            }
+            dev.viagaralauncher.agenda.AgendaEvents.consume()
+        }
+    }
     var clockBottomPx by remember { mutableFloatStateOf(0f) }
     var lockTargetOffset by remember { mutableStateOf<Offset?>(null) }
 
@@ -682,6 +693,8 @@ fun HomeRoute(
             isVisible = showAgendaSheet,
             onDismiss = { showAgendaSheet = false },
             topPaddingDp = clockBottomDp,
+            openCreateTaskTrigger = agendaCreateTaskTrigger,
+            onConsumeCreateTaskTrigger = { agendaCreateTaskTrigger = false },
         )
 
         HomeOptionsBottomSheet(

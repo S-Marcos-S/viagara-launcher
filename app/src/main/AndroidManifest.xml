@@ -74,6 +74,16 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.ViagaraLauncher" />
 
+        <activity
+            android:name=".widget.AgendaWidgetConfigActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.ViagaraLauncher">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".service.ViagaraAccessibilityService"
             android:exported="false"
@@ -150,12 +160,38 @@
                 <action android:name="dev.viagaralauncher.agenda.ACTION_VIEW_ACTIVITY" />
                 <action android:name="dev.viagaralauncher.agenda.ACTION_SNOOZE" />
                 <action android:name="dev.viagaralauncher.agenda.ACTION_DISMISS" />
+                <action android:name="dev.viagaralauncher.agenda.ACTION_MIDNIGHT_ROLLOVER" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_CHANGED" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".agenda.AgendaSyncReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.viagaralauncher.SYNC_DATA_UPDATED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.AgendaListWidgetProvider"
+            android:exported="true"
+            android:label="@string/agenda_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agenda_list_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".widget.AgendaListWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <service
             android:name=".wallpaper.VideoLiveWallpaperService"

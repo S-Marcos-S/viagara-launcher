@@ -1256,4 +1256,28 @@
     <string name="clock_style_binary_matrix">Binário LED</string>
     <string name="clock_style_radial_arc">Arcos Radiais</string>
     <string name="clock_style_swiss_railway">Estação Suíça</string>
+
+    <!-- Agenda, Catholic Saints & Task List Widget -->
+    <string name="agenda_saint_badge">Santo Católico</string>
+    <string name="agenda_national_holiday_badge">Feriado Nacional</string>
+    <string name="agenda_commemorative_badge">Data Comemorativa</string>
+    <string name="agenda_no_info_available">Nenhuma informação disponível.</string>
+    <string name="agenda_open_wikipedia">Abrir na Wikipédia</string>
+    <string name="agenda_open_link_error">Não foi possível abrir o link</string>
+    <string name="agenda_sync_now">Sincronizar com Big Calendar</string>
+    <string name="agenda_sync_permission_prompt">Permita acesso a todos os ficheiros para sincronizar com o Big Calendar.</string>
+    <string name="agenda_sync_grant_permission">Permitir</string>
+    <string name="agenda_pending_items_title">Itens Pendentes</string>
+    <string name="agenda_pending_items_message">Ainda existem itens pendentes na lista desta tarefa. Tem a certeza de que pretende concluí-la?</string>
+    <string name="agenda_pending_items_confirm">Sim, concluir</string>
+    <string name="agenda_widget_name">Lista de Tarefas</string>
+    <string name="agenda_widget_description">Mostra as tarefas e compromissos de hoje da sua agenda</string>
+    <string name="agenda_widget_for_today">Para hoje</string>
+    <string name="agenda_widget_add_task">Adicionar tarefa</string>
+    <string name="agenda_widget_refresh">Atualizar widget</string>
+    <string name="agenda_widget_empty">Sem compromissos para hoje</string>
+    <string name="agenda_widget_complete_task">Concluir tarefa</string>
+    <string name="agenda_widget_tomorrow">Amanhã</string>
+    <string name="agenda_widget_config_title">Configurar Widget de Tarefas</string>
+    <string name="agenda_widget_transparency">Transparência do fundo</string>
 </resources>

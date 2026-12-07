@@ -119,6 +119,8 @@ data class AgendaActivity(
     val excludedDates: List<String> = emptyList(),
     val excludedInstances: List<String> = emptyList(),
     val rollover: Boolean = false,
+    val wikipediaLink: String? = null,
+    val isFromGoogle: Boolean = false,
     val lastModified: Long = System.currentTimeMillis()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -140,33 +142,41 @@ data class AgendaActivity(
         put("excludedDates", JSONArray(excludedDates))
         put("excludedInstances", JSONArray(excludedInstances))
         put("rollover", rollover)
+        put("wikipediaLink", wikipediaLink ?: "")
+        put("isFromGoogle", isFromGoogle)
         put("lastModified", lastModified)
     }
 
     companion object {
+        private fun JSONObject.optCleanString(key: String): String? {
+            if (isNull(key)) return null
+            val value = optString(key, "").trim()
+            return if (value.isEmpty() || value.equals("null", ignoreCase = true)) null else value
+        }
+
         fun fromJson(json: JSONObject): AgendaActivity {
-            val id = json.optString("id", "")
-            val title = json.optString("title", "")
-            val desc = json.optString("description", "").takeIf { it.isNotBlank() }
-            val date = json.optString("date", LocalDate.now().toString())
-            val startStr = json.optString("startTime", "")
+            val id = json.optCleanString("id") ?: ""
+            val title = json.optCleanString("title") ?: ""
+            val desc = json.optCleanString("description")
+            val date = json.optCleanString("date") ?: LocalDate.now().toString()
+            val startStr = json.optCleanString("startTime") ?: ""
             val startTime = if (startStr.isNotBlank()) {
                 try { LocalTime.parse(startStr) } catch (_: Exception) { null }
             } else null
-            val endStr = json.optString("endTime", "")
+            val endStr = json.optCleanString("endTime") ?: ""
             val endTime = if (endStr.isNotBlank()) {
                 try { LocalTime.parse(endStr) } catch (_: Exception) { null }
             } else null
             val isAllDay = json.optBoolean("isAllDay", startTime == null)
-            val loc = json.optString("location", "").takeIf { it.isNotBlank() }
-            val color = json.optString("categoryColor", "1")
-            val actTypeStr = json.optString("activityType", AgendaActivityType.TASK.name)
+            val loc = json.optCleanString("location")
+            val color = json.optCleanString("categoryColor") ?: "1"
+            val actTypeStr = json.optCleanString("activityType") ?: AgendaActivityType.TASK.name
             val activityType = try {
                 AgendaActivityType.valueOf(actTypeStr)
             } catch (_: Exception) {
                 AgendaActivityType.TASK
             }
-            val recRule = json.optString("recurrenceRule", "").takeIf { it.isNotBlank() }
+            val recRule = json.optCleanString("recurrenceRule")
             val notifObj = json.optJSONObject("notificationSettings")
             val notificationSettings = if (notifObj != null) {
                 AgendaNotificationSettings.fromJson(notifObj)
@@ -174,7 +184,7 @@ data class AgendaActivity(
                 AgendaNotificationSettings()
             }
             val isCompleted = json.optBoolean("isCompleted", false)
-            val visStr = json.optString("visibility", AgendaVisibilityLevel.LOW.name)
+            val visStr = json.optCleanString("visibility") ?: AgendaVisibilityLevel.LOW.name
             val visibility = try {
                 AgendaVisibilityLevel.valueOf(visStr)
             } catch (_: Exception) {
@@ -187,7 +197,7 @@ data class AgendaActivity(
             if (exDatesArr != null) {
                 for (i in 0 until exDatesArr.length()) {
                     val d = exDatesArr.optString(i)
-                    if (!d.isNullOrEmpty()) excludedDates.add(d)
+                    if (!d.isNullOrEmpty() && !d.equals("null", ignoreCase = true)) excludedDates.add(d)
                 }
             }
 
@@ -196,11 +206,13 @@ data class AgendaActivity(
             if (exInstArr != null) {
                 for (i in 0 until exInstArr.length()) {
                     val inst = exInstArr.optString(i)
-                    if (!inst.isNullOrEmpty()) excludedInstances.add(inst)
+                    if (!inst.isNullOrEmpty() && !inst.equals("null", ignoreCase = true)) excludedInstances.add(inst)
                 }
             }
 
             val rollover = json.optBoolean("rollover", false)
+            val wikipediaLink = json.optCleanString("wikipediaLink")
+            val isFromGoogle = json.optBoolean("isFromGoogle", false)
             val lastModified = json.optLong("lastModified", 0L)
 
             return AgendaActivity(
@@ -222,8 +234,50 @@ data class AgendaActivity(
                 excludedDates = excludedDates,
                 excludedInstances = excludedInstances,
                 rollover = rollover,
+                wikipediaLink = wikipediaLink,
+                isFromGoogle = isFromGoogle,
                 lastModified = lastModified
             )
         }
+    }
+}
+
+enum class AgendaHolidayType {
+    NATIONAL,
+    COMMEMORATIVE,
+    SAINT
+}
+
+@Immutable
+data class AgendaHolidayInfo(
+    val name: String,
+    val date: String, // "yyyy-MM-dd" or "MM-dd"
+    val type: AgendaHolidayType,
+    val summary: String? = null,
+    val wikipediaLink: String? = null
+)
+
+object AgendaChecklistHelper {
+    val CHECKLIST_REGEX = """^\[([ xX]?)]\s*(.*)$""".toRegex()
+
+    fun hasUncheckedChecklistItems(description: String?): Boolean {
+        if (description.isNullOrBlank()) return false
+        return description.split("\n").any { it.trimStart().startsWith("[ ]") }
+    }
+
+    fun hasChecklistItems(description: String?): Boolean {
+        if (description.isNullOrBlank()) return false
+        return description.split("\n").any { CHECKLIST_REGEX.matches(it) }
+    }
+
+    fun toggleLine(description: String, lineIndex: Int): String {
+        val lines = description.split("\n").toMutableList()
+        if (lineIndex !in lines.indices) return description
+        val match = CHECKLIST_REGEX.matchEntire(lines[lineIndex]) ?: return description
+        val isChecked = match.groupValues[1].equals("x", ignoreCase = true)
+        val content = match.groupValues[2]
+        val newPrefix = if (isChecked) "[ ]" else "[x]"
+        lines[lineIndex] = "$newPrefix $content"
+        return lines.joinToString("\n")
     }
 }

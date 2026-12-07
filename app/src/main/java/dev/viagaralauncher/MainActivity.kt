@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
         handleNetworkStatsIntent(intent)
         handleWallpaperIntent(intent)
         handleClockIntent(intent)
+        handleAgendaIntent(intent)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
         handleNetworkStatsIntent(intent)
         handleWallpaperIntent(intent)
         handleClockIntent(intent)
+        handleAgendaIntent(intent)
     }
 
     override fun onResume() {
@@ -127,9 +129,11 @@ class MainActivity : ComponentActivity() {
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherResume(this)
         dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
         dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider.refreshWallpaper(this)
-        if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this)) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFile()
+        lifecycleScope.launch(Dispatchers.IO) {
+            dev.viagaralauncher.agenda.AgendaRepository(this@MainActivity).performRollover()
+            dev.viagaralauncher.agenda.AgendaNotificationService(this@MainActivity).scheduleMidnightRollover()
+            if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this@MainActivity)) {
+                dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFileWithStatus(notifyBigCalendar = false)
             }
         }
     }
@@ -154,6 +158,16 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(dev.viagaralauncher.clock.ClockNotificationManager.EXTRA_OPEN_CLOCKS, false)
         ) {
             dev.viagaralauncher.clock.ClockEvents.open()
+        }
+    }
+
+    private fun handleAgendaIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra("open_agenda", false)) {
+            val createTask = intent.getBooleanExtra("create_agenda_task", false)
+            intent.removeExtra("open_agenda")
+            intent.removeExtra("create_agenda_task")
+            dev.viagaralauncher.agenda.AgendaEvents.openAgenda(createTask = createTask)
         }
     }
 

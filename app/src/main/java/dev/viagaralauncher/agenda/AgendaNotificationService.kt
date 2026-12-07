@@ -16,6 +16,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.Calendar
 
 class AgendaNotificationService(private val context: Context) {
 
@@ -33,6 +34,8 @@ class AgendaNotificationService(private val context: Context) {
         const val ACTION_VIEW_ACTIVITY = "dev.viagaralauncher.agenda.ACTION_VIEW_ACTIVITY"
         const val ACTION_SNOOZE = "dev.viagaralauncher.agenda.ACTION_SNOOZE"
         const val ACTION_DISMISS = "dev.viagaralauncher.agenda.ACTION_DISMISS"
+        const val ACTION_MIDNIGHT_ROLLOVER = "dev.viagaralauncher.agenda.ACTION_MIDNIGHT_ROLLOVER"
+        private const val MIDNIGHT_ROLLOVER_ALARM_ID = 8888
 
         const val EXTRA_ACTIVITY_ID = "activity_id"
         const val EXTRA_ACTIVITY_TITLE = "activity_title"
@@ -309,6 +312,46 @@ class AgendaNotificationService(private val context: Context) {
                 val minutes = type.minutesBefore ?: 15
                 activityDateTime.minusMinutes(minutes.toLong())
             }
+        }
+    }
+
+    fun getNotificationTriggerTimeMillis(activity: AgendaActivity): Long {
+        val notificationTime = calculateNotificationTime(activity)
+        return getTriggerTime(activity.date, notificationTime)
+    }
+
+    /**
+     * Schedules an exact alarm at 00:00:05 the next day so rollover runs reliably at midnight.
+     */
+    fun scheduleMidnightRollover() {
+        try {
+            val intent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+                action = ACTION_MIDNIGHT_ROLLOVER
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                MIDNIGHT_ROLLOVER_ALARM_ID,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.cancel(pendingIntent)
+
+            val calendar = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 5)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val triggerTime = calendar.timeInMillis
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+            } else {
+                alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error scheduling midnight rollover alarm", e)
         }
     }
 

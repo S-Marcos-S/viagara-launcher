@@ -1281,4 +1281,28 @@
     <string name="clock_style_binary_matrix">Binary LED</string>
     <string name="clock_style_radial_arc">Radial Rings</string>
     <string name="clock_style_swiss_railway">Swiss Railway</string>
+
+    <!-- Agenda, Catholic Saints & Task List Widget -->
+    <string name="agenda_saint_badge">Catholic Saint</string>
+    <string name="agenda_national_holiday_badge">National Holiday</string>
+    <string name="agenda_commemorative_badge">Commemorative Date</string>
+    <string name="agenda_no_info_available">No information available.</string>
+    <string name="agenda_open_wikipedia">Open in Wikipedia</string>
+    <string name="agenda_open_link_error">Could not open link</string>
+    <string name="agenda_sync_now">Sync with Big Calendar</string>
+    <string name="agenda_sync_permission_prompt">Allow all files access to sync with Big Calendar.</string>
+    <string name="agenda_sync_grant_permission">Allow</string>
+    <string name="agenda_pending_items_title">Pending Items</string>
+    <string name="agenda_pending_items_message">You still have unchecked items in this task\'s checklist. Are you sure you want to complete it?</string>
+    <string name="agenda_pending_items_confirm">Yes, complete</string>
+    <string name="agenda_widget_name">Task List</string>
+    <string name="agenda_widget_description">Shows today\'s tasks and appointments from your agenda</string>
+    <string name="agenda_widget_for_today">For today</string>
+    <string name="agenda_widget_add_task">Add task</string>
+    <string name="agenda_widget_refresh">Refresh widget</string>
+    <string name="agenda_widget_empty">No appointments for today</string>
+    <string name="agenda_widget_complete_task">Complete task</string>
+    <string name="agenda_widget_tomorrow">Tomorrow</string>
+    <string name="agenda_widget_config_title">Configure Task Widget</string>
+    <string name="agenda_widget_transparency">Background transparency</string>
 </resources>
