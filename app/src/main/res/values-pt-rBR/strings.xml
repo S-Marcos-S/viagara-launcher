@@ -1255,6 +1255,10 @@
     <string name="agenda_sync_now">Sincronizar com Big Calendar</string>
     <string name="agenda_sync_permission_prompt">Permita acesso a todos os arquivos para sincronizar com o Big Calendar.</string>
     <string name="agenda_sync_grant_permission">Permitir</string>
+    <string name="agenda_sync_big_calendar_missing">O Big Calendar não está instalado.</string>
+    <string name="agenda_sync_error">Falha ao sincronizar com o Big Calendar.</string>
+    <string name="agenda_sync_open_big_calendar_hint">Arquivo de sincronização criado. Abra o Big Calendar e permita acesso a todos os arquivos para sincronizar.</string>
+    <string name="agenda_sync_success_count">Sincronizado com Big Calendar (%1$d itens)</string>
     <string name="agenda_pending_items_title">Itens Pendentes</string>
     <string name="agenda_pending_items_message">Você ainda possui itens pendentes na lista de conclusão desta tarefa. Tem certeza de que deseja concluí-la?</string>
     <string name="agenda_pending_items_confirm">Sim, concluir</string>

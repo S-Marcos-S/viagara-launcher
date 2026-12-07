@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.agenda
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -13,6 +14,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -52,7 +54,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -89,10 +91,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.viagaralauncher.R
+import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.dynamicBorderColor
+import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
+import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -111,6 +120,12 @@ private enum class AgendaFilter(val label: String) {
     COMPLETED("Concluídas")
 }
 
+private fun parseLocalDateSafe(dateStr: String): LocalDate? {
+    val clean = dateStr.trim()
+    if (clean.length < 10) return null
+    return runCatching { LocalDate.parse(clean.substring(0, 10)) }.getOrNull()
+}
+
 @Composable
 fun AgendaBottomSheet(
     isVisible: Boolean,
@@ -125,6 +140,7 @@ fun AgendaBottomSheet(
     val recurrenceService = remember { AgendaRecurrenceService() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isGlassActive = LocalGlassThemeActive.current
 
     val rawActivities by repository.activities.collectAsState(initial = emptyList())
     val completedActivities by repository.completedActivities.collectAsState(initial = emptyList())
@@ -143,17 +159,38 @@ fun AgendaBottomSheet(
 
     BackHandler(enabled = isVisible, onBack = onDismiss)
 
-    fun refreshSyncAndRollover() {
+    fun refreshSyncAndRollover(showToast: Boolean = false) {
         scope.launch {
             repository.performRollover()
-            syncStatus = AgendaSyncService(context).syncWithLocalFileWithStatus(notifyBigCalendar = false)
+            val syncFileExistsBefore = runCatching { AgendaSyncService.getSyncFile().exists() }.getOrDefault(false)
+            val status = AgendaSyncService(context).syncWithLocalFileWithStatus(notifyBigCalendar = false)
+            syncStatus = status
+            if (showToast) {
+                val msg = when (status) {
+                    AgendaSyncStatus.PERMISSION_REQUIRED ->
+                        context.getString(R.string.agenda_sync_permission_prompt)
+                    AgendaSyncStatus.NOT_INSTALLED ->
+                        context.getString(R.string.agenda_sync_big_calendar_missing)
+                    AgendaSyncStatus.ERROR ->
+                        context.getString(R.string.agenda_sync_error)
+                    AgendaSyncStatus.SUCCESS -> {
+                        val count = repository.activities.first().size
+                        if (!syncFileExistsBefore) {
+                            context.getString(R.string.agenda_sync_open_big_calendar_hint)
+                        } else {
+                            context.getString(R.string.agenda_sync_success_count, count)
+                        }
+                    }
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
     LaunchedEffect(isVisible) {
         if (isVisible) {
             dragOffsetY = 0f
-            refreshSyncAndRollover()
+            refreshSyncAndRollover(showToast = false)
         }
     }
 
@@ -169,7 +206,7 @@ fun AgendaBottomSheet(
     DisposableEffect(lifecycleOwner, isVisible) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && isVisible) {
-                refreshSyncAndRollover()
+                refreshSyncAndRollover(showToast = false)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -185,22 +222,19 @@ fun AgendaBottomSheet(
             if (baseAct.location?.startsWith("JSON_IMPORTED_") == true) return@forEach
 
             if (baseAct.activityType == AgendaActivityType.BIRTHDAY) {
-                try {
-                    val baseDate = LocalDate.parse(baseAct.date)
-                    for (yearOffset in 0..1) {
-                        val candidateYear = today.year + yearOffset
-                        val targetDay = minOf(baseDate.dayOfMonth, LocalDate.of(candidateYear, baseDate.month, 1).lengthOfMonth())
-                        val occDate = LocalDate.of(candidateYear, baseDate.month, targetDay)
-                        if (!occDate.isBefore(today) && !occDate.isAfter(futureLimit) &&
-                            !baseAct.excludedDates.contains(occDate.toString())
-                        ) {
-                            list.add(
-                                if (occDate.isEqual(baseDate)) baseAct
-                                else baseAct.copy(id = "${baseAct.id}_$occDate", date = occDate.toString())
-                            )
-                        }
+                val baseDate = parseLocalDateSafe(baseAct.date) ?: return@forEach
+                for (yearOffset in 0..1) {
+                    val candidateYear = today.year + yearOffset
+                    val targetDay = minOf(baseDate.dayOfMonth, LocalDate.of(candidateYear, baseDate.month, 1).lengthOfMonth())
+                    val occDate = LocalDate.of(candidateYear, baseDate.month, targetDay)
+                    if (!occDate.isBefore(today) && !occDate.isAfter(futureLimit) &&
+                        !baseAct.excludedDates.contains(occDate.toString())
+                    ) {
+                        list.add(
+                            if (occDate.isEqual(baseDate)) baseAct
+                            else baseAct.copy(id = "${baseAct.id}_$occDate", date = occDate.toString())
+                        )
                     }
-                } catch (_: Exception) {
                 }
                 return@forEach
             }
@@ -211,36 +245,13 @@ fun AgendaBottomSheet(
                     list.addAll(recurrenceService.generateRecurringInstances(baseAct, today, futureLimit))
                 }
             } else {
-                try {
-                    val actDate = LocalDate.parse(baseAct.date)
-                    if (!actDate.isBefore(today) && !actDate.isAfter(futureLimit)) {
-                        list.add(baseAct)
-                    }
-                } catch (_: Exception) {
-                    list.add(baseAct)
+                val actDate = parseLocalDateSafe(baseAct.date)
+                if (actDate != null && !actDate.isBefore(today) && !actDate.isAfter(futureLimit)) {
+                    list.add(if (baseAct.date == actDate.toString()) baseAct else baseAct.copy(date = actDate.toString()))
                 }
             }
         }
         list
-    }
-
-    val overdueActivities = remember(rawActivities, today, selectedFilter) {
-        if (selectedFilter !in listOf(AgendaFilter.ALL, AgendaFilter.TASK, AgendaFilter.EVENT)) {
-            emptyList()
-        } else {
-            rawActivities.filter { act ->
-                if (act.isCompleted || recurrenceService.isRecurring(act) || act.activityType == AgendaActivityType.BIRTHDAY) {
-                    false
-                } else {
-                    val typeMatch = when (selectedFilter) {
-                        AgendaFilter.TASK -> act.activityType == AgendaActivityType.TASK
-                        AgendaFilter.EVENT -> act.activityType == AgendaActivityType.EVENT
-                        else -> act.activityType == AgendaActivityType.TASK || act.activityType == AgendaActivityType.EVENT
-                    }
-                    typeMatch && runCatching { LocalDate.parse(act.date).isBefore(today) }.getOrDefault(false)
-                }
-            }.sortedWith(compareBy<AgendaActivity> { it.date }.thenBy { it.startTime ?: LocalTime.MAX })
-        }
     }
 
     val filteredActivities = remember(allOccurrences, completedActivities, selectedFilter) {
@@ -264,7 +275,7 @@ fun AgendaBottomSheet(
                     context = context,
                     date = d,
                     includeSaints = true,
-                    includeHolidays = selectedFilter == AgendaFilter.ALL || selectedFilter == AgendaFilter.SAINTS
+                    includeHolidays = true
                 )
                 if (infos.isNotEmpty()) {
                     map[d] = infos
@@ -278,18 +289,18 @@ fun AgendaBottomSheet(
     val groupedActivitiesByDate = remember(filteredActivities, today, selectedFilter) {
         if (selectedFilter == AgendaFilter.COMPLETED) {
             filteredActivities
-                .groupBy { runCatching { LocalDate.parse(it.date) }.getOrDefault(today) }
+                .groupBy { parseLocalDateSafe(it.date) ?: today }
                 .toSortedMap(compareByDescending { it })
                 .mapValues { (_, items) ->
-                    items.sortedByDescending { it.lastModified }
+                    items.distinctBy { it.id }.sortedByDescending { it.lastModified }
                 }
         } else {
             filteredActivities
-                .groupBy { runCatching { LocalDate.parse(it.date) }.getOrDefault(today) }
+                .groupBy { parseLocalDateSafe(it.date) ?: today }
                 .filterKeys { !it.isBefore(today) }
                 .toSortedMap(compareBy { it })
                 .mapValues { (_, items) ->
-                    items.sortedWith(
+                    items.distinctBy { it.id }.sortedWith(
                         compareBy<AgendaActivity> { it.startTime ?: LocalTime.MAX }
                             .thenByDescending { it.categoryColor.toIntOrNull() ?: 0 }
                             .thenBy { it.title }
@@ -317,7 +328,7 @@ fun AgendaBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colorScheme.scrim.copy(alpha = 0.55f))
+                .background(colorScheme.scrim.copy(alpha = 0.45f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -344,7 +355,7 @@ fun AgendaBottomSheet(
                     .fillMaxHeight()
                     .align(Alignment.TopCenter)
             ) {
-                Column(
+                GlassDialogContainer(
                     modifier = Modifier
                         .fillMaxSize()
                         .offset { IntOffset(0, dragOffsetY.coerceAtLeast(-300f).roundToInt()) }
@@ -360,8 +371,6 @@ fun AgendaBottomSheet(
                                 dragOffsetY = 0f
                             }
                         )
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colorScheme.surfaceContainer)
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 while (true) {
@@ -374,7 +383,9 @@ fun AgendaBottomSheet(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {}
-                        )
+                        ),
+                    cornerRadiusDp = 24.dp,
+                    isGlassActive = isGlassActive,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         Column(
@@ -423,7 +434,7 @@ fun AgendaBottomSheet(
                                 ) {
                                     if (AgendaSyncService.isBigCalendarInstalled(context)) {
                                         IconButton(
-                                            onClick = { refreshSyncAndRollover() },
+                                            onClick = { refreshSyncAndRollover(showToast = true) },
                                             modifier = Modifier.size(34.dp)
                                         ) {
                                             Icon(
@@ -442,8 +453,13 @@ fun AgendaBottomSheet(
                                     // Minimalist Toggle for Recurring Activities
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (hideRecurring) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                                        color = if (hideRecurring) {
+                                            colorScheme.primaryContainer
+                                        } else {
+                                            dynamicSurfaceColor(alpha = 0.42f)
+                                        },
                                         contentColor = if (hideRecurring) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                        border = if (!hideRecurring) BorderStroke(1.dp, dynamicBorderColor(alpha = 0.25f)) else null,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
@@ -539,7 +555,7 @@ fun AgendaBottomSheet(
                             }
 
                             // Content
-                            if (allDisplayDates.isEmpty() && overdueActivities.isEmpty()) {
+                            if (allDisplayDates.isEmpty()) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -592,57 +608,6 @@ fun AgendaBottomSheet(
                                                         else -> AgendaActivityType.TASK
                                                     }
                                                     isCreatingNew = true
-                                                }
-                                            )
-                                        }
-                                    }
-
-                                    if (overdueActivities.isNotEmpty()) {
-                                        item(key = "header_overdue") {
-                                            Text(
-                                                text = "Atrasadas",
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colorScheme.error,
-                                                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                                            )
-                                        }
-
-                                        items(overdueActivities, key = { "overdue_${it.id}" }) { activity ->
-                                            val isExpanded = activity.id in expandedItemIds
-                                            AgendaItemRow(
-                                                activity = activity,
-                                                isExpanded = isExpanded,
-                                                onToggleExpand = {
-                                                    expandedItemIds = if (isExpanded) {
-                                                        expandedItemIds - activity.id
-                                                    } else {
-                                                        expandedItemIds + activity.id
-                                                    }
-                                                },
-                                                onToggleChecklistLine = { lineIdx ->
-                                                    val currentDesc = activity.description ?: return@AgendaItemRow
-                                                    val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
-                                                    scope.launch {
-                                                        repository.updateActivityDescription(activity, updatedDesc)
-                                                    }
-                                                },
-                                                onToggleComplete = {
-                                                    if (!activity.isCompleted &&
-                                                        AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)
-                                                    ) {
-                                                        pendingCompleteActivity = activity
-                                                    } else {
-                                                        scope.launch {
-                                                            repository.markAsCompleted(activity.id)
-                                                        }
-                                                    }
-                                                },
-                                                onClick = { editingActivity = activity },
-                                                onDelete = {
-                                                    scope.launch {
-                                                        repository.deleteActivity(activity.id)
-                                                    }
                                                 }
                                             )
                                         }
@@ -770,31 +735,76 @@ fun AgendaBottomSheet(
         )
     }
 
-    // Pending Checklist Items Confirmation Dialog
+    // Pending Checklist Items Confirmation Dialog (Glass-themed)
     pendingCompleteActivity?.let { task ->
-        AlertDialog(
+        Dialog(
             onDismissRequest = { pendingCompleteActivity = null },
-            title = { Text(stringResource(R.string.agenda_pending_items_title)) },
-            text = { Text(stringResource(R.string.agenda_pending_items_message)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val targetId = task.id
-                        pendingCompleteActivity = null
-                        scope.launch {
-                            repository.markAsCompleted(targetId)
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { pendingCompleteActivity = null }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp,
+                    isGlassActive = isGlassActive,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agenda_pending_items_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.agenda_pending_items_message),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { pendingCompleteActivity = null }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    val targetId = task.id
+                                    pendingCompleteActivity = null
+                                    scope.launch {
+                                        repository.markAsCompleted(targetId)
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(stringResource(R.string.agenda_pending_items_confirm))
+                            }
                         }
                     }
-                ) {
-                    Text(stringResource(R.string.agenda_pending_items_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingCompleteActivity = null }) {
-                    Text(stringResource(R.string.action_cancel))
                 }
             }
-        )
+        }
     }
 }
 
@@ -806,8 +816,13 @@ private fun FilterChip(
 ) {
     Surface(
         shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            dynamicSurfaceColor(alpha = 0.42f)
+        },
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        border = if (!selected) BorderStroke(1.dp, dynamicBorderColor(alpha = 0.25f)) else null,
         modifier = Modifier
             .clip(CircleShape)
             .clickable(onClick = onClick)
@@ -882,7 +897,8 @@ private fun CalendarInfoRow(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = accentColor.copy(alpha = 0.12f),
+        color = accentColor.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 2.dp)

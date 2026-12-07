@@ -6,10 +6,14 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,8 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,10 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.viagaralauncher.R
+import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 
 /**
  * Animated dialog displaying detailed information for Catholic Saints,
- * National Holidays, and Commemorative Dates, matching Big Calendar's SaintInfoDialog.
+ * National Holidays, and Commemorative Dates, matching Viagara's Liquid Glass theme.
  */
 @Composable
 fun SaintInfoDialog(
@@ -88,23 +91,32 @@ fun SaintInfoDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             dismissOnBackPress = true,
-            dismissOnClickOutside = true
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false
         )
     ) {
         Box(
             modifier = Modifier
-                .alpha(alpha)
-                .scale(scale)
-        ) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+            contentAlignment = Alignment.Center
+        ) {
+            GlassDialogContainer(
+                modifier = Modifier
+                    .fillMaxWidth(0.90f)
+                    .alpha(alpha)
+                    .scale(scale)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                cornerRadiusDp = 24.dp
             ) {
                 Column(
                     modifier = Modifier
@@ -115,7 +127,7 @@ fun SaintInfoDialog(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = accentColor.copy(alpha = 0.16f)
+                        color = accentColor.copy(alpha = 0.18f)
                     ) {
                         Text(
                             text = badgeLabel,
@@ -188,7 +200,7 @@ fun SaintInfoDialog(
                         Button(
                             onClick = onDismiss,
                             modifier = Modifier.width(120.dp),
-                            shape = RoundedCornerShape(8.dp)
+                            shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.action_close),
