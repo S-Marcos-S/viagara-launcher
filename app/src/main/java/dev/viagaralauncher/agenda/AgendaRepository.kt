@@ -602,6 +602,20 @@ class AgendaRepository(private val context: Context) {
         }
     }
 
+    internal data class ParsedSyncActivity(
+        val activity: AgendaActivity,
+        val hasRolloverKey: Boolean
+    )
+
+    internal data class AgendaMergeResult(
+        val active: List<AgendaActivity>,
+        val completed: List<AgendaActivity>,
+        val deletedIds: Set<String>,
+        val deletedTimestamps: Map<String, Long>,
+        val newlyCompleted: List<AgendaActivity>,
+        val importedCount: Int
+    )
+
     companion object {
         private val INSTANCE_ID_REGEX = Regex("^(.+)_(\\d{4}-\\d{2}-\\d{2})(?:_.*)?$")
 
@@ -628,20 +642,6 @@ class AgendaRepository(private val context: Context) {
             isAllDay = isAllDay,
             activityType = activityType.name,
             recurrenceRule = recurrenceRule?.trim()?.lowercase() ?: ""
-        )
-
-        data class ParsedSyncActivity(
-            val activity: AgendaActivity,
-            val hasRolloverKey: Boolean
-        )
-
-        data class AgendaMergeResult(
-            val active: List<AgendaActivity>,
-            val completed: List<AgendaActivity>,
-            val deletedIds: Set<String>,
-            val deletedTimestamps: Map<String, Long>,
-            val newlyCompleted: List<AgendaActivity>,
-            val importedCount: Int
         )
 
         internal fun normalizeCategoryColor(rawColor: String): String {
