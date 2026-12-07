@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
+import dev.viagaralauncher.root.AppRootInspector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -75,8 +76,16 @@ class ShellRunner(private val context: Context) {
             return@withContext Outcome.Success(fallbackOut!!, Mode.ADB)
         }
 
+        // Dual backend fallback: Root ('su') or authorized Shizuku shell
+        if (AppRootInspector.hasShellPrivilege()) {
+            val privOut = AppRootInspector.runSuCommand(cmd, CMD_TIMEOUT_SEC * 1000L).getOrNull()?.trim()
+            if (usable(privOut)) {
+                return@withContext Outcome.Success(privOut!!, Mode.ADB)
+            }
+        }
+
         Log.w(TAG, "All runners failed for: $cmd")
-        Outcome.Failure(Mode.NONE, "Acesso via DUMP/ADB não disponível.")
+        Outcome.Failure(Mode.NONE, "Acesso via Root/Shizuku/ADB não disponível.")
     }
 
     private fun runDirect(cmd: String): String? {
@@ -123,6 +132,10 @@ class ShellRunner(private val context: Context) {
     private suspend fun probeMode(): Mode = withContext(Dispatchers.IO) {
         if (hasDumpPermission(context) || hasBatteryStatsPermission(context)) {
             val out = runDirect("dumpsys battery")
+            if (!out.isNullOrBlank() && !isErrorOutput(out)) return@withContext Mode.ADB
+        }
+        if (AppRootInspector.hasShellPrivilege()) {
+            val out = AppRootInspector.runSuCommand("dumpsys battery", 4000L).getOrNull()
             if (!out.isNullOrBlank() && !isErrorOutput(out)) return@withContext Mode.ADB
         }
         Mode.NONE

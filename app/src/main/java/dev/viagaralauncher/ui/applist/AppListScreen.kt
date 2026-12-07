@@ -201,19 +201,28 @@ fun AppListScreen(
     onProcessesPageChange: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val shizukuStatus by dev.viagaralauncher.root.ShizukuBridge.status.collectAsState()
+    val canAccessProcesses = remember(shizukuStatus, visible) {
+        dev.viagaralauncher.root.AppRootInspector.isPrivilegePossible(context)
+    }
+
     var activeDialogNotification by remember { mutableStateOf<Pair<dev.viagaralauncher.notification.AppNotificationItem, AppInfo>?>(null) }
     var appMenuFor by remember { mutableStateOf<AppInfo?>(null) }
     var isMoreMenuOpen by remember { mutableStateOf(false) }
     var inspectorTarget by remember { mutableStateOf<AppInspectionTarget?>(null) }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { if (canAccessProcesses) 2 else 1 })
 
     LaunchedEffect(inspectorTarget != null) {
         onInspectorVisibilityChange(inspectorTarget != null)
     }
-    LaunchedEffect(pagerState.currentPage, visible) {
-        onProcessesPageChange(visible && pagerState.currentPage == 1)
+    LaunchedEffect(pagerState.currentPage, visible, canAccessProcesses) {
+        if (!canAccessProcesses && pagerState.currentPage != 0) {
+            pagerState.scrollToPage(0)
+        }
+        onProcessesPageChange(canAccessProcesses && visible && pagerState.currentPage == 1)
     }
-    BackHandler(enabled = visible && pagerState.currentPage == 1 && inspectorTarget == null) {
+    BackHandler(enabled = canAccessProcesses && visible && pagerState.currentPage == 1 && inspectorTarget == null) {
         scope.launch {
             pagerState.animateScrollToPage(
                 page = 0,
@@ -225,7 +234,6 @@ fun AppListScreen(
     val resolvedAllApps = remember(allInstalledApps, model) {
         allInstalledApps ?: model.rows.filterIsInstance<AppListRow.Entry>().map { it.app }
     }
-    val context = LocalContext.current
     fun displayName(app: AppInfo) = nameOverrides[app.key] ?: app.label
 
     // The gesture handlers below outlive the composition that created them, so they must not
@@ -582,7 +590,7 @@ fun AppListScreen(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
-            userScrollEnabled = !scrub.active && inspectorTarget == null && !isMoreMenuOpen && appMenuFor == null,
+            userScrollEnabled = canAccessProcesses && !scrub.active && inspectorTarget == null && !isMoreMenuOpen && appMenuFor == null,
             key = { page -> if (page == 0) "app_list_page" else "processes_page" },
             modifier = Modifier.fillMaxSize(),
         ) { page ->
@@ -990,19 +998,21 @@ fun AppListScreen(
                     expanded = isMoreMenuOpen,
                     onDismissRequest = { isMoreMenuOpen = false },
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.app_list_menu_processes)) },
-                        leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
-                        onClick = {
-                            isMoreMenuOpen = false
-                            scope.launch {
-                                pagerState.animateScrollToPage(
-                                    page = 1,
-                                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
-                                )
-                            }
-                        },
-                    )
+                    if (canAccessProcesses) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.app_list_menu_processes)) },
+                            leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
+                            onClick = {
+                                isMoreMenuOpen = false
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        page = 1,
+                                        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                                    )
+                                }
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.app_list_menu_search)) },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },

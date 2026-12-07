@@ -51,8 +51,8 @@ android {
     defaultConfig {
         applicationId = "dev.viagaralauncher"
         minSdk = 26
-        versionCode = 299
-        versionName = "0.60.125"
+        versionCode = 300
+        versionName = "0.60.126"
 
         buildConfigField("String", "GIT_SHA", "\"$gitCommitSha\"")
         buildConfigField("Long", "BUILD_TIME_MILLIS", "${buildTimeMillis}L")
@@ -104,6 +104,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     // Strips the Google dependency-metadata blob from the APK, which otherwise
@@ -148,6 +149,10 @@ dependencies {
     // Open-source opt-in telemetry and error monitoring (Aptabase + GlitchTip/Sentry SDK)
     implementation("com.github.aptabase:aptabase-kotlin:0.0.8")
     implementation("io.sentry:sentry-android:8.67.0")
+
+    // Shizuku API for privileged ADB/shell access without requiring root
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

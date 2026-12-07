@@ -1356,4 +1356,11 @@
     <string name="action_hide">Hide</string>
     <string name="action_show">Show</string>
     <string name="performance_card_settings_action">Open</string>
+    <string name="settings_privilege_access">System Privilege (Root / Shizuku)</string>
+    <string name="settings_privilege_shizuku_ready">Shizuku authorized — process telemetry and actions enabled</string>
+    <string name="settings_privilege_shizuku_permission">Shizuku running — tap to authorize access</string>
+    <string name="settings_privilege_shizuku_stopped">Shizuku installed (service stopped) — tap to open</string>
+    <string name="settings_privilege_badge_authorize">Authorize</string>
+    <string name="settings_privilege_badge_start">Start</string>
+    <string name="shizuku_open_app">Open Shizuku</string>
 </resources>

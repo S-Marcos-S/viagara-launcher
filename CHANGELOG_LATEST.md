@@ -1,4 +1,4 @@
-### ✨ Novidades da Versão v0.60.125
+### ✨ Novidades da Versão v0.60.126
 
-- **Menu na Lista de Apps e Tela de Processos:** Adicionado menu de três pontinhos no canto superior oposto ao alinhamento da lista e paginação horizontal fluida com animação para a tela completa de **Processos** (baseada no MAY Task Manager).
-- **Recursos de Processos:** Monitoramento ao vivo de apps em 1º/2º plano e processos do sistema com CPU%, RAM, impacto energético, busca (incluindo apps inativos), finalização de PID, força-parada e inspeção detalhada.
+- **Sistema Duplo Root + Shizuku:** Adicionado suporte oficial via `Shizuku` (`UserService` AIDL) como alternativa ao Root na tela lateral de **Processos**, no Inspetor de Apps e nas estatísticas avançadas de bateria.
+- **Acesso Condicional:** A aba lateral de Processos e seu atalho no menu passam a aparecer apenas quando há Root ou Shizuku disponível/configurado no aparelho, com botão de autorização direta.

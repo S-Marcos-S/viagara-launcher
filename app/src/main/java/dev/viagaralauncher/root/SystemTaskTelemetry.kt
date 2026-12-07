@@ -46,6 +46,8 @@ data class RunningTasksSnapshot(
     val systemProcesses: List<TaskProcessItem> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
     val rootAvailable: Boolean = true,
+    val backend: PrivilegeBackend = PrivilegeBackend.NONE,
+    val shizukuStatus: ShizukuStatus = ShizukuStatus.NOT_INSTALLED,
     val isTelemetryLimited: Boolean = false,
     val diagnosticMessage: String? = null,
 )
@@ -183,8 +185,9 @@ object SystemTaskInspector {
         val appsByPackage = installedApps.associateBy { it.packageName }
         val pm = context.packageManager
 
-        val isRoot = AppRootInspector.isRootAvailable()
-        if (!isRoot) {
+        val shizukuStatus = ShizukuBridge.refreshStatus(context)
+        val backend = AppRootInspector.activeBackend()
+        if (backend == PrivilegeBackend.NONE) {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             val runningProcs = am?.runningAppProcesses ?: emptyList()
             val fgList = mutableListOf<TaskProcessItem>()
@@ -225,8 +228,17 @@ object SystemTaskInspector {
                 systemProcesses = emptyList(),
                 timestamp = System.currentTimeMillis(),
                 rootAvailable = false,
+                backend = PrivilegeBackend.NONE,
+                shizukuStatus = shizukuStatus,
                 isTelemetryLimited = true,
-                diagnosticMessage = "Sem Root: exibindo processos acessíveis com memória PSS; CPU por processo e processos do sistema requerem Root.",
+                diagnosticMessage = when (shizukuStatus) {
+                    ShizukuStatus.PERMISSION_REQUIRED ->
+                        "Shizuku em execução: toque abaixo para autorizar a leitura completa de processos, CPU e ações."
+                    ShizukuStatus.NOT_RUNNING ->
+                        "O serviço do Shizuku está parado. Inicie o Shizuku para ver processos, CPU e usar Forçar Parada sem Root."
+                    else ->
+                        "Sem Root ou Shizuku ativo: exibindo apenas processos acessíveis com memória PSS."
+                },
             )
         }
 
@@ -386,7 +398,9 @@ object SystemTaskInspector {
             backgroundApps = backgroundList.sortedWith(comparator),
             systemProcesses = systemList.sortedWith(comparator),
             timestamp = System.currentTimeMillis(),
-            rootAvailable = true,
+            rootAvailable = backend == PrivilegeBackend.ROOT,
+            backend = backend,
+            shizukuStatus = shizukuStatus,
             isTelemetryLimited = false,
         )
     }

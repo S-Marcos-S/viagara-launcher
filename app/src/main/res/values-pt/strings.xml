@@ -1331,4 +1331,11 @@
     <string name="action_hide">Ocultar</string>
     <string name="action_show">Mostrar</string>
     <string name="performance_card_settings_action">Abrir</string>
+    <string name="settings_privilege_access">Acesso Privilegiado (Root / Shizuku)</string>
+    <string name="settings_privilege_shizuku_ready">Shizuku autorizado — processos e telemetria ativos</string>
+    <string name="settings_privilege_shizuku_permission">Shizuku em execução — toque para autorizar</string>
+    <string name="settings_privilege_shizuku_stopped">Shizuku instalado (serviço parado) — toque para abrir</string>
+    <string name="settings_privilege_badge_authorize">Autorizar</string>
+    <string name="settings_privilege_badge_start">Iniciar</string>
+    <string name="shizuku_open_app">Abrir Shizuku</string>
 </resources>

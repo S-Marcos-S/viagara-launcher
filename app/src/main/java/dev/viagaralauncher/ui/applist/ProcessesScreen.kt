@@ -56,8 +56,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,8 +85,11 @@ import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.root.AppRootInspector
 import dev.viagaralauncher.root.PowerImpactLevel
+import dev.viagaralauncher.root.PrivilegeBackend
 import dev.viagaralauncher.root.ProcessConfidence
 import dev.viagaralauncher.root.RunningTasksSnapshot
+import dev.viagaralauncher.root.ShizukuBridge
+import dev.viagaralauncher.root.ShizukuStatus
 import dev.viagaralauncher.root.SystemTaskInspector
 import dev.viagaralauncher.root.TaskProcessItem
 import dev.viagaralauncher.ui.common.AppIcon
@@ -114,6 +119,7 @@ fun ProcessesPageContent(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val currentAllApps by rememberUpdatedState(allApps)
+    val shizukuStatus by ShizukuBridge.status.collectAsState()
 
     var isAutoRefreshEnabled by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -124,6 +130,8 @@ fun ProcessesPageContent(
     LaunchedEffect(isActivePage) {
         if (!isActivePage) {
             focusManager.clearFocus()
+        } else {
+            ShizukuBridge.refreshStatus(context)
         }
     }
 
@@ -135,7 +143,7 @@ fun ProcessesPageContent(
         }
     }
 
-    LaunchedEffect(isActivePage, isAutoRefreshEnabled) {
+    LaunchedEffect(isActivePage, isAutoRefreshEnabled, shizukuStatus) {
         if (!isActivePage) return@LaunchedEffect
         while (isActive) {
             tasksSnapshot = SystemTaskInspector.getRunningTasks(context, currentAllApps)
@@ -236,6 +244,29 @@ fun ProcessesPageContent(
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF10B981),
+                    )
+                }
+            }
+
+            val backendLabel = when (tasksSnapshot?.backend) {
+                PrivilegeBackend.ROOT -> "ROOT" to colorScheme.primary
+                PrivilegeBackend.SHIZUKU -> "SHIZUKU" to Color(0xFF06B6D4)
+                else -> null
+            }
+            if (backendLabel != null) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(backendLabel.second.copy(alpha = 0.16f))
+                        .border(1.dp, backendLabel.second.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = backendLabel.first,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = backendLabel.second,
                     )
                 }
             }
@@ -362,7 +393,7 @@ fun ProcessesPageContent(
                     Spacer(Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                        color = colorScheme.secondaryContainer.copy(alpha = 0.88f),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -380,7 +411,31 @@ fun ProcessesPageContent(
                                 text = diagnostic,
                                 fontSize = 11.5.sp,
                                 color = colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
                             )
+                            if (shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
+                                TextButton(
+                                    onClick = { ShizukuBridge.requestPermission() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.request_shizuku),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            } else if (shizukuStatus == ShizukuStatus.NOT_RUNNING) {
+                                TextButton(
+                                    onClick = { ShizukuBridge.openShizukuApp(context) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.shizuku_open_app),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -423,7 +478,7 @@ fun ProcessesPageContent(
                         },
                         onKill = {
                             scope.launch {
-                                val killed = AppRootInspector.killProcess(item.pid)
+                                val killed = AppRootInspector.killProcess(item.pid, packageNameHint = item.packageName)
                                 Toast.makeText(
                                     context,
                                     if (killed) {
@@ -480,7 +535,7 @@ fun ProcessesPageContent(
                         },
                         onKill = {
                             scope.launch {
-                                val killed = AppRootInspector.killProcess(item.pid)
+                                val killed = AppRootInspector.killProcess(item.pid, packageNameHint = item.packageName)
                                 Toast.makeText(
                                     context,
                                     if (killed) {
@@ -513,8 +568,8 @@ fun ProcessesPageContent(
                 }
             }
 
-            // 3. SYSTEM PROCESSES (Collapsible)
-            if (tasksSnapshot?.rootAvailable == true || filteredSys.isNotEmpty()) {
+            // 3. SYSTEM PROCESSES (Collapsible - available under both Root and Shizuku)
+            if ((tasksSnapshot?.backend != null && tasksSnapshot?.backend != PrivilegeBackend.NONE) || filteredSys.isNotEmpty()) {
                 item(key = "header_sys") {
                     CollapsibleSystemHeader(
                         count = filteredSys.size,
@@ -538,7 +593,7 @@ fun ProcessesPageContent(
                             },
                             onKill = {
                                 scope.launch {
-                                    val killed = AppRootInspector.killProcess(item.pid)
+                                    val killed = AppRootInspector.killProcess(item.pid, packageNameHint = item.packageName)
                                     Toast.makeText(
                                         context,
                                         if (killed) {

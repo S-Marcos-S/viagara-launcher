@@ -15,6 +15,12 @@
 -keep class dev.viagaralauncher.media.NowPlayingListenerService { *; }
 -keep class dev.viagaralauncher.ViagaraApp { *; }
 
+# Shizuku UserService and AIDL binder interfaces instantiated by the Shizuku daemon.
+-keep class dev.viagaralauncher.root.ShizukuShellUserService { *; }
+-keep class dev.viagaralauncher.root.IShizukuShellService { *; }
+-keep class dev.viagaralauncher.root.IShizukuShellService$** { *; }
+-keep class rikka.shizuku.** { *; }
+
 # SystemUi falls back to reflection into StatusBarManager on pre-Android-12
 # builds; keep the call site legible in crash reports.
 -keepattributes SourceFile,LineNumberTable

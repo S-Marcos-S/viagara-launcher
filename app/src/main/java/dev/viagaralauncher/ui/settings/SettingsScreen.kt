@@ -70,6 +70,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalContext
+import dev.viagaralauncher.root.AppRootInspector
+import dev.viagaralauncher.root.ShizukuBridge
+import dev.viagaralauncher.root.ShizukuStatus
 import dev.viagaralauncher.update.RootInstaller
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,6 +190,13 @@ fun SettingsScreen(
     val isRootAvailable = remember { RootInstaller.isRootAvailable() }
     val settingsContext = LocalContext.current
     val prefs = remember(settingsContext) { Prefs(settingsContext) }
+    val shizukuStatus by ShizukuBridge.status.collectAsState()
+    LaunchedEffect(Unit) {
+        ShizukuBridge.refreshStatus(settingsContext)
+    }
+    val hasPrivilegeOrShizuku = remember(isRootAvailable, shizukuStatus) {
+        isRootAvailable || AppRootInspector.isPrivilegePossible(settingsContext)
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -327,8 +337,8 @@ fun SettingsScreen(
                     RowDivider()
                     EdgeSideRow(edgeSide, onSetEdgeSide)
                     RowDivider()
-                    // App Inspector toggle (root only)
-                    if (isRootAvailable) {
+                    // App Inspector toggle (Root or Shizuku)
+                    if (hasPrivilegeOrShizuku) {
                         val inspectorEnabled by prefs.appInspectorEnabled.collectAsState(initial = false)
                         SwitchRowWithDetail(
                             label = stringResource(R.string.settings_app_inspector_title),
@@ -692,25 +702,48 @@ fun SettingsScreen(
                     }
 
                     RowDivider()
+                    val isPrivilegeReady = isRootAvailable || shizukuStatus == ShizukuStatus.READY
+                    val privilegeSubtitle = when {
+                        isRootAvailable -> stringResource(R.string.settings_root_available)
+                        shizukuStatus == ShizukuStatus.READY -> stringResource(R.string.settings_privilege_shizuku_ready)
+                        shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_privilege_shizuku_permission)
+                        shizukuStatus == ShizukuStatus.NOT_RUNNING -> stringResource(R.string.settings_privilege_shizuku_stopped)
+                        else -> stringResource(R.string.settings_root_unavailable)
+                    }
+                    val privilegeBadge = when {
+                        isRootAvailable -> stringResource(R.string.settings_root_badge_detected)
+                        shizukuStatus == ShizukuStatus.READY -> stringResource(R.string.shizuku)
+                        shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> stringResource(R.string.settings_privilege_badge_authorize)
+                        shizukuStatus == ShizukuStatus.NOT_RUNNING -> stringResource(R.string.settings_privilege_badge_start)
+                        else -> stringResource(R.string.settings_root_badge_none)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable(
+                                enabled = !isRootAvailable && (
+                                    shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED ||
+                                        shizukuStatus == ShizukuStatus.NOT_RUNNING
+                                    ),
+                            ) {
+                                when (shizukuStatus) {
+                                    ShizukuStatus.PERMISSION_REQUIRED -> ShizukuBridge.requestPermission()
+                                    ShizukuStatus.NOT_RUNNING -> ShizukuBridge.openShizukuApp(settingsContext)
+                                    else -> Unit
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.settings_root_access),
+                                text = stringResource(R.string.settings_privilege_access),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                text = if (isRootAvailable) {
-                                    stringResource(R.string.settings_root_available)
-                                } else {
-                                    stringResource(R.string.settings_root_unavailable)
-                                },
+                                text = privilegeSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isRootAvailable) {
+                                color = if (isPrivilegeReady || shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
@@ -720,21 +753,17 @@ fun SettingsScreen(
                         Spacer(Modifier.width(10.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isRootAvailable) {
+                            color = if (isPrivilegeReady || shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
                                 MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                             } else {
                                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
                             },
                         ) {
                             Text(
-                                text = if (isRootAvailable) {
-                                    stringResource(R.string.settings_root_badge_detected)
-                                } else {
-                                    stringResource(R.string.settings_root_badge_none)
-                                },
+                                text = privilegeBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isRootAvailable) {
+                                color = if (isPrivilegeReady || shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)

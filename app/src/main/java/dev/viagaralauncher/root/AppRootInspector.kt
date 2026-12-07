@@ -113,12 +113,41 @@ data class AppInspectionData(
     val isPartialData: Boolean = false,
 )
 
+enum class PrivilegeBackend {
+    NONE,
+    SHIZUKU,
+    ROOT,
+}
+
 object AppRootInspector {
 
     /**
-     * Checks whether superuser / root privileges are available on the device.
+     * Checks whether superuser / root privileges ('su' binary) are available on the device.
      */
     fun isRootAvailable(): Boolean = RootInstaller.isRootAvailable()
+
+    /**
+     * Checks whether Shizuku service is running and authorized for privileged shell execution.
+     */
+    fun isShizukuReady(): Boolean = ShizukuBridge.isShizukuReady()
+
+    /**
+     * Returns true when either Root ('su') or authorized Shizuku shell execution is currently ready.
+     */
+    fun hasShellPrivilege(): Boolean = isRootAvailable() || ShizukuBridge.isShizukuReady()
+
+    /**
+     * Returns true when Root is present OR Shizuku is installed/running on the device,
+     * used to gate privileged drawers & settings entries cleanly.
+     */
+    fun isPrivilegePossible(context: Context): Boolean =
+        isRootAvailable() || ShizukuBridge.isShizukuAccessible(context)
+
+    fun activeBackend(): PrivilegeBackend = when {
+        isRootAvailable() -> PrivilegeBackend.ROOT
+        ShizukuBridge.isShizukuReady() -> PrivilegeBackend.SHIZUKU
+        else -> PrivilegeBackend.NONE
+    }
 
     private data class ExtendedNetSnapshot(
         val timestamp: Long,
@@ -622,31 +651,68 @@ object AppRootInspector {
     }
 
     /**
-     * Kills a specific process PID via root.
+     * Kills a specific process PID via Root ('kill -9'), or via Shizuku using 'am kill' /
+     * 'am force-stop' when UID 2000 cannot signal app-owned UIDs directly.
      */
-    suspend fun killProcess(pid: Int): Boolean = withContext(Dispatchers.IO) {
+    suspend fun killProcess(pid: Int, packageNameHint: String? = null): Boolean = withContext(Dispatchers.IO) {
         if (pid <= 0) return@withContext false
-        val result = runSuCommand("kill -9 $pid")
-        result.isSuccess
+
+        if (isRootAvailable()) {
+            val rootKill = runSuOnlyCommand("kill -9 $pid")
+            val text = rootKill.getOrDefault("").lowercase()
+            if (rootKill.isSuccess && !text.contains("operation not permitted") && !text.contains("permission denied")) {
+                return@withContext true
+            }
+        }
+
+        val shizukuDirect = if (ShizukuBridge.isShizukuReady()) {
+            val res = ShizukuBridge.runCommand("kill -9 $pid")
+            val text = res.getOrDefault("").lowercase()
+            res.isSuccess && !text.contains("operation not permitted") && !text.contains("permission denied") && !text.contains("no such process")
+        } else {
+            false
+        }
+        if (shizukuDirect) return@withContext true
+
+        // Fallback via 'am force-stop' / 'am kill' for app processes under Shizuku
+        val resolvedPkg = packageNameHint?.substringBefore(":")
+            ?.let { dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(it) }
+            ?: run {
+                val cmdOut = runSuCommand("ps -p $pid -o args= 2>/dev/null").getOrNull()?.trim()
+                val candidate = cmdOut?.substringBefore(" ")?.substringBefore(":")
+                candidate?.let { dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(it) }
+            }
+
+        if (resolvedPkg != null) {
+            val stopRes = runSuCommand("am kill $resolvedPkg 2>/dev/null; am force-stop $resolvedPkg")
+            return@withContext stopRes.isSuccess
+        }
+
+        false
     }
 
     /**
-     * Uninstalls the app via root.
+     * Uninstalls the app via Root or Shizuku (falling back to user 0 uninstall for system packages).
      */
     suspend fun uninstallApp(packageName: String): Boolean = withContext(Dispatchers.IO) {
         val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
             ?: return@withContext false
-        val result = runSuCommand("pm uninstall $basePkg")
-        result.isSuccess
+        val result = runSuCommand("pm uninstall $basePkg || pm uninstall --user 0 $basePkg")
+        result.isSuccess && !result.getOrDefault("").contains("Failure", ignoreCase = true)
     }
 
     /**
-     * Clears internal and external caches for the app via root.
+     * Clears internal and external caches for the app (full internal+external on Root,
+     * external + pm trim-caches fallback on Shizuku).
      */
     suspend fun clearAppCache(packageName: String): Boolean = withContext(Dispatchers.IO) {
         val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
             ?: return@withContext false
-        val cmd = "rm -rf /data/data/$basePkg/cache/* /data/data/$basePkg/code_cache/* /sdcard/Android/data/$basePkg/cache/* 2>/dev/null"
+        val cmd = if (isRootAvailable()) {
+            "rm -rf /data/data/$basePkg/cache/* /data/data/$basePkg/code_cache/* /sdcard/Android/data/$basePkg/cache/* 2>/dev/null"
+        } else {
+            "rm -rf /sdcard/Android/data/$basePkg/cache/* /storage/emulated/0/Android/data/$basePkg/cache/* 2>/dev/null; pm trim-caches 4096M 2>/dev/null; echo 'OK'"
+        }
         val result = runSuCommand(cmd)
         result.isSuccess
     }
@@ -708,9 +774,31 @@ object AppRootInspector {
     }
 
     /**
-     * Runs an arbitrary shell command using the su binary with timeout protection.
+     * Dual-backend shell execution: uses superuser ('su') when available (falling back to
+     * Shizuku if 'su' is rejected), or routes directly through authorized Shizuku UserService.
      */
     suspend fun runSuCommand(command: String, timeoutMs: Long = 5000L): Result<String> = withContext(Dispatchers.IO) {
+        if (isRootAvailable()) {
+            val suResult = runSuOnlyCommand(command, timeoutMs)
+            val errHint = suResult.getOrNull()?.trim()?.lowercase().orEmpty()
+            val suDenied = suResult.isFailure || errHint.startsWith("permission denied") || errHint.contains("su: not found")
+            if (!suDenied) {
+                return@withContext suResult
+            }
+            if (ShizukuBridge.isShizukuReady()) {
+                return@withContext ShizukuBridge.runCommand(command, timeoutMs)
+            }
+            return@withContext suResult
+        }
+
+        if (ShizukuBridge.isShizukuReady()) {
+            return@withContext ShizukuBridge.runCommand(command, timeoutMs)
+        }
+
+        Result.failure(IllegalStateException("Neither Root nor Shizuku privilege is available"))
+    }
+
+    private suspend fun runSuOnlyCommand(command: String, timeoutMs: Long = 5000L): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val process = ProcessBuilder("su", "-c", command)
                 .redirectErrorStream(true)

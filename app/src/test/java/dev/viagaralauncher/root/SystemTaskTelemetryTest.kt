@@ -93,4 +93,21 @@ class SystemTaskTelemetryTest {
         assertEquals(1, second.size)
         assertEquals(10.0, second[0].cpuPercent!!, 0.01)
     }
+
+    @Test
+    fun shizukuServiceOutputParserHandlesSuccessEmptyFailureAndTimeout() {
+        val okWithBody = ShizukuBridge.parseServiceOutput("EXIT:0\nhello\nworld", "echo hi", 5000L)
+        assertTrue(okWithBody.isSuccess)
+        assertEquals("hello\nworld", okWithBody.getOrNull())
+
+        val okEmpty = ShizukuBridge.parseServiceOutput("EXIT:0\n", "am force-stop com.example", 5000L)
+        assertTrue(okEmpty.isSuccess)
+        assertEquals("", okEmpty.getOrNull())
+
+        val failedEmpty = ShizukuBridge.parseServiceOutput("EXIT:13\n", "kill -9 123", 5000L)
+        assertTrue(failedEmpty.isFailure)
+
+        val timedOut = ShizukuBridge.parseServiceOutput("${ShizukuShellUserService.PREFIX_TIMEOUT}\npartial", "dumpsys", 5000L)
+        assertTrue(timedOut.isFailure)
+    }
 }

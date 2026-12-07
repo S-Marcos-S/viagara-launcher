@@ -683,7 +683,7 @@ internal fun AppRootInspectorPanelContent(
                                             data = data,
                                             onKillPid = { pid ->
                                                 scope.launch {
-                                                    val killed = AppRootInspector.killProcess(pid)
+                                                    val killed = AppRootInspector.killProcess(pid, packageNameHint = app.packageName)
                                                     if (killed) {
                                                         onShowFeedback(context.getString(R.string.root_inspector_toast_kill_success, pid), false)
                                                         refreshData(showIndicator = true)

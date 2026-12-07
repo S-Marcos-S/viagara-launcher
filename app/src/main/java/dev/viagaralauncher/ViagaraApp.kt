@@ -53,6 +53,7 @@ class ViagaraApp : Application() {
         dev.viagaralauncher.update.UpdateManager.init(this)
         dev.viagaralauncher.update.UpdateManager.cleanupDownloadedApk(this)
         dev.viagaralauncher.visualizer.AudioVisualizerManager.killAnyOrphanDaemon()
+        dev.viagaralauncher.root.ShizukuBridge.init(this)
         prefs = Prefs(this)
         appScope.launch {
             val enabled = prefs.telemetryEnabled.first()
