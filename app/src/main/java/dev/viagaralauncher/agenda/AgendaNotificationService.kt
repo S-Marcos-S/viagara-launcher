@@ -110,6 +110,9 @@ class AgendaNotificationService(private val context: Context) {
 
         val activityIdForNotification = if (activity.id.contains("_")) {
             activity.id
+        } else if (recurrenceService.isHourly(activity)) {
+            val timeStr = activity.startTime?.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) ?: "00:00"
+            "${activity.id}_${activity.date}_$timeStr"
         } else {
             "${activity.id}_${activity.date}"
         }
@@ -251,7 +254,35 @@ class AgendaNotificationService(private val context: Context) {
             builder.addAction(android.R.drawable.ic_menu_revert, "Adiar 30m", snooze30Intent)
         }
 
-        notificationManager.notify(activity.id.hashCode(), builder.build())
+        val visibilityService = AgendaVisibilityService(context)
+        val presentationMode = AgendaVisibilityPolicy.resolvePresentationMode(
+            visibility = activity.visibility,
+            hasOverlayPermission = visibilityService.hasOverlayPermission()
+        )
+
+        if (presentationMode == VisibilityPresentationMode.HIGH_VISIBILITY_FULLSCREEN) {
+            visibilityService.showHighVisibilityAlert(
+                activity = activity,
+                contentIntent = pendingIntent,
+                dismissIntent = dismissIntent,
+                snooze5Intent = snooze5Intent,
+                snooze30Intent = snooze30Intent
+            )
+            return
+        }
+
+        val postStandardNotification = {
+            notificationManager.notify(activity.id.hashCode(), builder.build())
+        }
+
+        if (presentationMode == VisibilityPresentationMode.OVERLAY_MEDIUM_BANNER) {
+            visibilityService.showMediumOverlayBanner(activity) {
+                postStandardNotification()
+            }
+            postStandardNotification()
+        } else {
+            postStandardNotification()
+        }
     }
 
     private fun createSnoozePendingIntent(activity: AgendaActivity, minutes: Int): PendingIntent? {

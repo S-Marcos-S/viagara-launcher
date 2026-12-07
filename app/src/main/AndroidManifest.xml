@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -80,6 +81,13 @@
             android:name=".widget.WidgetPickerActivity"
             android:exported="false"
             android:screenOrientation="portrait"
+            android:theme="@style/Theme.ViagaraLauncher" />
+
+        <activity
+            android:name=".agenda.AgendaHighVisibilityActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.ViagaraLauncher" />
 
         <activity

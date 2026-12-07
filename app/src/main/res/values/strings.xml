@@ -1319,4 +1319,9 @@
     <string name="telemetry_prompt_message">Help improve Viagara Launcher by sharing anonymous active session counts and crash logs via open-source Aptabase and GlitchTip. No personal data, installed app lists, or agenda contents are ever collected.</string>
     <string name="telemetry_prompt_accept">Allow</string>
     <string name="telemetry_prompt_decline">No thanks</string>
+    <string name="agenda_ok_button">OK</string>
+    <string name="agenda_del_button">DEL</string>
+    <string name="agenda_delete_confirm_title">Delete appointment?</string>
+    <string name="agenda_delete_confirm_message">Are you sure you want to delete "%1$s"?</string>
+    <string name="agenda_delete_confirm_action">Delete</string>
 </resources>

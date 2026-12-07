@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.viagaralauncher.R
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import java.time.Instant
@@ -129,6 +132,10 @@ fun CreateAgendaSheet(
     var showInCalendar by remember { mutableStateOf(initialActivity.showInCalendar) }
 
     var notificationSettings by remember { mutableStateOf(initialActivity.notificationSettings) }
+    val sheetContext = LocalContext.current
+    val visibilityService = remember(sheetContext) { AgendaVisibilityService(sheetContext) }
+    var pendingOverlayVisibility by remember { mutableStateOf<AgendaVisibilityLevel?>(null) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     val customRule = initialActivity.recurrenceRule?.takeIf {
         it.isNotBlank() && it !in listOf("NONE", "HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
@@ -344,10 +351,7 @@ fun CreateAgendaSheet(
 
                     if (activityToEdit != null && onDeleteActivity != null) {
                         IconButton(
-                            onClick = {
-                                onDeleteActivity(initialActivity)
-                                onDismissRequest()
-                            }
+                            onClick = { showDeleteConfirmDialog = true }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -751,17 +755,33 @@ fun CreateAgendaSheet(
                         AgendaVisibilityLevel.values().forEach { lvl ->
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        when (lvl) {
-                                            AgendaVisibilityLevel.LOW -> "Baixa"
-                                            AgendaVisibilityLevel.MEDIUM -> "Média"
-                                            AgendaVisibilityLevel.HIGH -> "Alta"
-                                        }
-                                    )
+                                    Column {
+                                        Text(
+                                            when (lvl) {
+                                                AgendaVisibilityLevel.LOW -> "Baixa"
+                                                AgendaVisibilityLevel.MEDIUM -> "Média"
+                                                AgendaVisibilityLevel.HIGH -> "Alta"
+                                            },
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            when (lvl) {
+                                                AgendaVisibilityLevel.LOW -> "Notificação padrão"
+                                                AgendaVisibilityLevel.MEDIUM -> "Banner flutuante na tela"
+                                                AgendaVisibilityLevel.HIGH -> "Alerta urgente em tela cheia"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 },
                                 onClick = {
-                                    selectedVisibility = lvl
                                     isVisibilityExpanded = false
+                                    if (lvl == AgendaVisibilityLevel.LOW || visibilityService.hasOverlayPermission()) {
+                                        selectedVisibility = lvl
+                                    } else {
+                                        pendingOverlayVisibility = lvl
+                                    }
                                 }
                             )
                         }
@@ -771,6 +791,151 @@ fun CreateAgendaSheet(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+        }
+    }
+
+    pendingOverlayVisibility?.let { targetLevel ->
+        Dialog(
+            onDismissRequest = { pendingOverlayVisibility = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { pendingOverlayVisibility = null }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Permissão de sobreposição",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Para exibir alertas flutuantes (Média) ou de tela cheia (Alta) por cima de outros apps, permita que o launcher apareça sobre outros aplicativos.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    selectedVisibility = targetLevel
+                                    pendingOverlayVisibility = null
+                                }
+                            ) {
+                                Text("Usar sem overlay")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    selectedVisibility = targetLevel
+                                    pendingOverlayVisibility = null
+                                    runCatching { sheetContext.startActivity(visibilityService.buildOverlayPermissionIntent()) }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Permitir")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirmDialog && activityToEdit != null && onDeleteActivity != null) {
+        Dialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showDeleteConfirmDialog = false }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agenda_delete_confirm_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.agenda_delete_confirm_message, initialActivity.title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    showDeleteConfirmDialog = false
+                                    onDeleteActivity(initialActivity)
+                                    onDismissRequest()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            ) {
+                                Text(stringResource(R.string.agenda_delete_confirm_action))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

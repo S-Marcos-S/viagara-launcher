@@ -106,7 +106,7 @@ class AgendaRecurrenceService {
         }
 
         when (recurrenceRule) {
-            "HOURLY" -> generateHourlyInstances(baseActivity, baseDate, startDate, endDate, instances)
+            "HOURLY" -> generateCustomHourlyInstancesWithCount(baseActivity, baseDate, startDate, endDate, 1, null, instances)
             "DAILY" -> generateDailyInstances(baseActivity, baseDate, startDate, endDate, instances)
             "WEEKLY" -> generateWeeklyInstances(baseActivity, baseDate, startDate, endDate, instances)
             "MONTHLY" -> generateMonthlyInstances(baseActivity, baseDate, startDate, endDate, instances)
@@ -233,7 +233,10 @@ class AgendaRecurrenceService {
             val freq = parts.find { it.startsWith("FREQ=") }?.substringAfter("=")
             val interval = parts.find { it.startsWith("INTERVAL=") }?.substringAfter("=")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
             val until = parts.find { it.startsWith("UNTIL=") }?.substringAfter("=")?.let {
-                try { LocalDate.parse(it) } catch (_: Exception) { null }
+                try {
+                    if (it.contains("/")) LocalDate.parse(it, DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                    else LocalDate.parse(it)
+                } catch (_: Exception) { null }
             }
             val count = parts.find { it.startsWith("COUNT=") }?.substringAfter("=")?.toIntOrNull()
             val byDay = parts.find { it.startsWith("BYDAY=") }?.substringAfter("=")
@@ -265,7 +268,7 @@ class AgendaRecurrenceService {
     ) {
         val baseTime = baseActivity.startTime ?: LocalTime.of(0, 0)
         var currentDateTime = baseDate.atTime(baseTime).plusHours(interval.toLong())
-        var occurrenceCount = 0
+        var occurrenceCount = 1 // Base activity counts as the first occurrence
 
         while (!currentDateTime.toLocalDate().isAfter(endDate) && (count == null || occurrenceCount < count)) {
             val currentDate = currentDateTime.toLocalDate()
@@ -293,7 +296,7 @@ class AgendaRecurrenceService {
         instances: MutableList<AgendaActivity>
     ) {
         var currentDate = baseDate.plusDays(interval.toLong())
-        var occurrenceCount = 0
+        var occurrenceCount = 1 // Base activity counts as the first occurrence
         while (!currentDate.isAfter(endDate) && (count == null || occurrenceCount < count)) {
             occurrenceCount++
             if (!currentDate.isBefore(startDate) && !baseActivity.excludedDates.contains(currentDate.toString())) {
@@ -315,7 +318,7 @@ class AgendaRecurrenceService {
     ) {
         if (byDay.isNullOrEmpty()) {
             var currentDate = baseDate.plusWeeks(interval.toLong())
-            var occurrenceCount = 0
+            var occurrenceCount = 1 // Base activity counts as the first occurrence
             while (!currentDate.isAfter(endDate) && (count == null || occurrenceCount < count)) {
                 occurrenceCount++
                 if (!currentDate.isBefore(startDate) && !baseActivity.excludedDates.contains(currentDate.toString())) {
@@ -340,7 +343,7 @@ class AgendaRecurrenceService {
         }.sorted()
 
         if (targetDays.isEmpty()) return
-        var occurrenceCount = 0
+        var occurrenceCount = 1 // Base activity counts as the first occurrence
         var currentWeekStart = baseDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
         while (!currentWeekStart.isAfter(endDate) && (count == null || occurrenceCount < count)) {
@@ -368,7 +371,7 @@ class AgendaRecurrenceService {
     ) {
         var step = 1L
         var currentDate = baseDate.plusMonths(interval.toLong())
-        var occurrenceCount = 0
+        var occurrenceCount = 1 // Base activity counts as the first occurrence
         while (!currentDate.isAfter(endDate) && (count == null || occurrenceCount < count)) {
             occurrenceCount++
             val targetDay = minOf(baseDate.dayOfMonth, currentDate.lengthOfMonth())
@@ -393,7 +396,7 @@ class AgendaRecurrenceService {
         instances: MutableList<AgendaActivity>
     ) {
         var currentDate = baseDate.plusYears(interval.toLong())
-        var occurrenceCount = 0
+        var occurrenceCount = 1 // Base activity counts as the first occurrence
         while (!currentDate.isAfter(endDate) && (count == null || occurrenceCount < count)) {
             occurrenceCount++
             val targetDay = minOf(baseDate.dayOfMonth, currentDate.lengthOfMonth())
@@ -434,6 +437,11 @@ class AgendaRecurrenceService {
     fun isRecurring(activity: AgendaActivity): Boolean {
         val rule = activity.recurrenceRule ?: return false
         return rule.isNotEmpty() && rule != "NONE"
+    }
+
+    fun isHourly(activity: AgendaActivity): Boolean {
+        val rule = activity.recurrenceRule ?: return false
+        return rule == "HOURLY" || rule.startsWith("FREQ=HOURLY")
     }
 
     fun getNextOccurrence(baseActivity: AgendaActivity, afterDate: LocalDate): LocalDate? {

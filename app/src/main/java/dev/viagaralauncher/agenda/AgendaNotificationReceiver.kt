@@ -80,7 +80,8 @@ private object AgendaBroadcastHandler {
         val repository = AgendaRepository(context)
         val activities = repository.activities.first()
 
-        val baseId = if (activityId.contains("_")) activityId.split("_")[0] else activityId
+        val parsedId = AgendaRepository.parseInstanceId(activityId)
+        val baseId = parsedId?.baseId ?: if (activityId.contains("_")) activityId.split("_")[0] else activityId
         val baseActivity = activities.find { it.id == baseId }
 
         if (baseActivity == null || baseActivity.isCompleted) {
@@ -97,24 +98,30 @@ private object AgendaBroadcastHandler {
 
         val recurrenceService = AgendaRecurrenceService()
         val isRecurring = recurrenceService.isRecurring(baseActivity)
-        val alarmDate = if (activityId.contains("_")) {
-            activityId.split("_").getOrNull(1) ?: activityDate ?: ""
-        } else {
-            activityDate ?: baseActivity.date
-        }
+        val alarmDate = parsedId?.date ?: activityDate ?: baseActivity.date
 
-        if (!isRecurring) {
+        if (!isRecurring && baseActivity.activityType != AgendaActivityType.BIRTHDAY) {
             if (alarmDate.isNotBlank() && alarmDate != baseActivity.date) {
                 AgendaNotificationService(context).cancelNotification(activityId)
                 return
             }
-        } else if (alarmDate.isNotBlank() && baseActivity.excludedDates.contains(alarmDate)) {
-            AgendaNotificationService(context).cancelNotification(activityId)
-            return
+        } else {
+            val isHourlyExcluded = recurrenceService.isHourly(baseActivity) &&
+                baseActivity.excludedInstances.contains(activityId)
+            val isDateExcluded = alarmDate.isNotBlank() && baseActivity.excludedDates.contains(alarmDate)
+            if (isHourlyExcluded || isDateExcluded) {
+                AgendaNotificationService(context).cancelNotification(activityId)
+                return
+            }
         }
 
-        val realActivity = if (isRecurring) {
-            baseActivity.copy(id = activityId, date = alarmDate)
+        val parsedTime = parsedId?.time?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+        val realActivity = if (isRecurring || baseActivity.activityType == AgendaActivityType.BIRTHDAY) {
+            baseActivity.copy(
+                id = activityId,
+                date = alarmDate,
+                startTime = parsedTime ?: baseActivity.startTime
+            )
         } else {
             baseActivity
         }

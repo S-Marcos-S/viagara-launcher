@@ -1294,4 +1294,9 @@
     <string name="telemetry_prompt_message">Ajude a melhorar o Viagara Launcher enviando contagens anónimas de sessões ativas e registos de falhas através do Aptabase e GlitchTip open-source. Nunca recolhemos dados pessoais, apps ou tarefas.</string>
     <string name="telemetry_prompt_accept">Permitir</string>
     <string name="telemetry_prompt_decline">Agora não</string>
+    <string name="agenda_ok_button">OK</string>
+    <string name="agenda_del_button">DEL</string>
+    <string name="agenda_delete_confirm_title">Excluir agendamento?</string>
+    <string name="agenda_delete_confirm_message">Tem a certeza de que pretende eliminar "%1$s"?</string>
+    <string name="agenda_delete_confirm_action">Excluir</string>
 </resources>

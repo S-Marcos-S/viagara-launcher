@@ -1,5 +1,5 @@
-### 🔒 Novidades da Versão v0.60.121
+### ✅ Novidades da Versão v0.60.122
 
-- **Telemetria Open-Source Opt-In:** Implementação de monitoramento opcional via **Aptabase** (usuários ativos anônimos) e **GlitchTip / Sentry SDK** (logs de erros e falhas), desativado por padrão até confirmação explícita do usuário.
-- **Segurança Privilegiada (Root / Visualizer):** Verificação de assinatura e versão do APK antes de instalação via root, validação rigorosa de nomes de pacote antes de comandos `su`, validação de UID no socket do visualizador de áudio e remoção de caminhos inseguros em `/data/local/tmp`.
-- **Proteção de Rede, Backup e Receivers:** Bloqueio de tráfego HTTP cleartext, validação HTTPS em redirecionamentos, limites de descompressão ZIP em backups, desativação de `allowBackup`, correção de `goAsync()` e isolamento de receivers internos.
+- **Agenda Igual ao Big Calendar:** Cards agora expandem ao tocar exibindo os botões **OK**, **Reverter** (para concluídas) e **DEL** com diálogo de confirmação, além de abrir a edição ao segurar o card.
+- **Conclusão e Reversão por Instância:** Corrigida a conclusão e reversão de tarefas repetitivas (inclusive **A cada hora** com `excludedInstances`) para afetar somente a ocorrência atual sem apagar o dia inteiro ou futuras repetições, e edição de instância sem duplicar séries.
+- **Visibilidade Real nos Alertas:** Implementado suporte completo aos níveis **Média** (banner flutuante com permissão de sobreposição) e **Alta** (tela cheia com despertar e botões Adiar/Concluir), além de testes automatizados de recorrência, ciclo de vida e visibilidade.
