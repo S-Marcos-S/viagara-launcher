@@ -173,6 +173,7 @@ fun HomeRoute(
     var showAgendaSheet by remember { mutableStateOf(false) }
     var agendaCreateTaskTrigger by remember { mutableStateOf(false) }
     var pixelExtraEmptyPageRequested by remember { mutableStateOf(false) }
+    var pixelRemovePageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val agendaRequest by dev.viagaralauncher.agenda.AgendaEvents.request.collectAsState()
     LaunchedEffect(agendaRequest) {
         if (agendaRequest.openSheet) {
@@ -478,7 +479,10 @@ fun HomeRoute(
                 onOpenSearch = { onNavigate("search") },
                 onOpenSettings = { onNavigate("settings") },
                 onOpenPixelSettings = { onNavigate("settings/pixel") },
-                onOpenHomeOptions = { showHomeOptions = true },
+                onOpenHomeOptions = { removeAction ->
+                    pixelRemovePageAction = removeAction
+                    showHomeOptions = true
+                },
                 onOpenNetworkMonitor = { onNavigate("network_monitor") },
                 onOpenWallpapers = { onNavigate("wallpapers") },
                 onToggleFavorite = { appInfo ->
@@ -855,7 +859,13 @@ fun HomeRoute(
             onOpenWallpaperPicker = { showHomeOptions = false; onNavigate("wallpapers") },
             onEditLayout = { showHomeOptions = false; homeEditMode = true },
             isPixelMode = launcherMode == LauncherMode.PIXEL,
+            canRemovePage = launcherMode == LauncherMode.PIXEL && pixelRemovePageAction != null,
             onAddPage = { showHomeOptions = false; pixelExtraEmptyPageRequested = true },
+            onRemovePage = {
+                showHomeOptions = false
+                pixelRemovePageAction?.invoke()
+                pixelRemovePageAction = null
+            },
             onOpenPixelSettings = { showHomeOptions = false; onNavigate("settings/pixel") },
         )
 

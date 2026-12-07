@@ -12,6 +12,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -30,6 +31,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +66,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -208,7 +212,7 @@ fun PixelHomeScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPixelSettings: () -> Unit,
-    onOpenHomeOptions: () -> Unit,
+    onOpenHomeOptions: ((() -> Unit)?) -> Unit,
     onOpenNetworkMonitor: () -> Unit,
     onOpenWallpapers: () -> Unit,
     onToggleFavorite: (AppInfo) -> Unit,
@@ -275,8 +279,6 @@ fun PixelHomeScreen(
     var dockBoundsInRoot by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var removeZoneBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var uninstallZoneBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-
-    val widgetReportedSizesDp = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
 
     val basePageCount = remember(layoutItems) {
         maxOf(1, PixelLayoutEngine.pageCount(layoutItems))
@@ -618,7 +620,7 @@ fun PixelHomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = homeAlpha }
+                .then(if (homeAlpha < 0.999f) Modifier.graphicsLayer { alpha = homeAlpha } else Modifier)
                 .then(
                     if (drawerVisible) {
                         Modifier.pointerInput(Unit) {
@@ -662,18 +664,13 @@ fun PixelHomeScreen(
                         userScrollEnabled = dragState?.isDraggingActive != true && resizingWidgetId == null,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
-                        var pagePixelSize by remember { mutableStateOf(IntSize(1, 1)) }
-                        val cellW = (pagePixelSize.width.toFloat() / gridSize.cols).coerceAtLeast(1f)
-                        val cellH = (pagePixelSize.height.toFloat() / gridSize.rows).coerceAtLeast(1f)
-
                         val pageItems = remember(layoutItems, pageIndex) {
                             layoutItems.filter { it.page == pageIndex }
                         }
 
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .onSizeChanged { pagePixelSize = it }
                                 .combinedClickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -697,11 +694,30 @@ fun PixelHomeScreen(
                                             movingWidgetId == null
                                         ) {
                                             HapticUtil.tick(view, hapticsEnabled)
-                                            onOpenHomeOptions()
+                                            val removeAction: (() -> Unit)? = if (effectivePageCount > 1) {
+                                                {
+                                                    if (pageIndex >= basePageCount) {
+                                                        showTrailingBlankPage = false
+                                                    } else {
+                                                        layoutItems
+                                                            .filter { it.page == pageIndex && it.type == PixelItemType.WIDGET && it.widgetId > 0 }
+                                                            .forEach { onRemoveWidget(it.widgetId) }
+                                                        onUpdateLayout(PixelLayoutEngine.removePage(layoutItems, pageIndex))
+                                                        showTrailingBlankPage = false
+                                                    }
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                            onOpenHomeOptions(removeAction)
                                         }
                                     },
                                 ),
                         ) {
+                            val pageWidthPx = constraints.maxWidth.toFloat()
+                            val pageHeightPx = constraints.maxHeight.toFloat()
+                            val cellW = (pageWidthPx / gridSize.cols).coerceAtLeast(1f)
+                            val cellH = (pageHeightPx / gridSize.rows).coerceAtLeast(1f)
                             // Drag target cell highlight OR Widget Move placement grid
                             if (dragState?.isDraggingActive == true) {
                                 val target = currentDropTarget
@@ -810,12 +826,12 @@ fun PixelHomeScreen(
                             }
 
                             // Pixel At a Glance Header anchored on Page 0, Row 0
-                            if (pageIndex == 0 && showAtAGlance) {
+                            if (pageIndex == 0 && showAtAGlance && pageWidthPx > 0f && pageHeightPx > 0f) {
                                 Box(
                                     modifier = Modifier
                                         .offset { IntOffset(0, 0) }
                                         .size(
-                                            width = with(density) { pagePixelSize.width.toDp() },
+                                            width = with(density) { pageWidthPx.toDp() },
                                             height = with(density) { cellH.toDp() },
                                         )
                                         .padding(horizontal = 8.dp),
@@ -829,7 +845,8 @@ fun PixelHomeScreen(
                                 }
                             }
 
-                            // Grid Items on this workspace page
+                            // Grid Items on this workspace page (defer until real page bounds exist)
+                            if (pageWidthPx > 0f && pageHeightPx > 0f) {
                             pageItems.forEach { item ->
                                 key(item.id) {
                                     val xPx = (item.col * cellW).roundToInt()
@@ -844,7 +861,7 @@ fun PixelHomeScreen(
                                         modifier = Modifier
                                             .offset { IntOffset(xPx, yPx) }
                                             .size(wDp, hDp)
-                                            .graphicsLayer { alpha = if (isBeingDragged) 0f else 1f },
+                                            .then(if (isBeingDragged) Modifier.graphicsLayer { alpha = 0f } else Modifier),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         when (item.type) {
@@ -923,10 +940,25 @@ fun PixelHomeScreen(
                                                     item = item,
                                                     app = app,
                                                     appWidgetManager = appWidgetManager,
-                                                    reportedSizesDp = widgetReportedSizesDp,
                                                     hapticsEnabled = hapticsEnabled,
                                                     isResizing = resizingWidgetId == item.id,
-                                                    onLongPress = { widgetMenuForItem = item },
+                                                    targetWidthDp = ((wDp.value - 8f).toInt()).coerceAtLeast(1),
+                                                    targetHeightDp = ((hDp.value - 8f).toInt()).coerceAtLeast(1),
+                                                    cellW = cellW,
+                                                    cellH = cellH,
+                                                    onLongPressMenu = { widgetMenuForItem = item },
+                                                    onDragStarted = { rootPt ->
+                                                        resizingWidgetId = null
+                                                        dragState = PixelDragState(item, rootPt, rootPt, true)
+                                                    },
+                                                    onDragMoved = { rootPt ->
+                                                        dragState = dragState?.copy(pointerInRoot = rootPt)
+                                                    },
+                                                    onDragEnded = {
+                                                        val active = dragState
+                                                        dragState = null
+                                                        if (active != null) commitDrop(active.item, currentDropTarget)
+                                                    },
                                                     onResizeStep = { dCol, dRow, dSpanX, dSpanY ->
                                                         val resized = PixelLayoutEngine.resizeWidget(
                                                             items = layoutItems,
@@ -945,13 +977,12 @@ fun PixelHomeScreen(
                                                         }
                                                     },
                                                     onFinishResize = { resizingWidgetId = null },
-                                                    cellW = cellW,
-                                                    cellH = cellH,
                                                 )
                                             }
                                         }
                                     }
                                 }
+                            }
                             }
                         }
                     }
@@ -1305,23 +1336,37 @@ fun PixelHomeScreen(
                 }
             }
 
-            // Floating Ghost Icon Under Finger While Dragging
+            // Floating Ghost Under Finger While Dragging (with spring lift animation)
             val ghostDrag = dragState
+            val isActivelyDragging = ghostDrag?.isDraggingActive == true
+            val dragLiftScale by animateFloatAsState(
+                targetValue = if (isActivelyDragging) 1.08f else 0.92f,
+                animationSpec = spring(
+                    dampingRatio = 0.68f,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+                label = "dragLiftScale",
+            )
             if (ghostDrag != null && ghostDrag.isDraggingActive) {
-                val halfIconPx = with(density) { (iconSizeDp.dp * 0.65f).toPx() }
+                val halfW = with(density) {
+                    if (ghostDrag.item.type == PixelItemType.WIDGET) 88.dp.toPx() else (iconSizeDp.dp * 0.65f).toPx()
+                }
+                val halfH = with(density) {
+                    if (ghostDrag.item.type == PixelItemType.WIDGET) 46.dp.toPx() else (iconSizeDp.dp * 0.65f).toPx()
+                }
                 Box(
                     modifier = Modifier
                         .zIndex(25f)
                         .offset {
                             IntOffset(
-                                (ghostDrag.pointerInRoot.x - halfIconPx).roundToInt(),
-                                (ghostDrag.pointerInRoot.y - halfIconPx).roundToInt(),
+                                (ghostDrag.pointerInRoot.x - halfW).roundToInt(),
+                                (ghostDrag.pointerInRoot.y - halfH).roundToInt(),
                             )
                         }
                         .graphicsLayer {
-                            scaleX = 1.15f
-                            scaleY = 1.15f
-                            alpha = 0.88f
+                            scaleX = dragLiftScale
+                            scaleY = dragLiftScale
+                            alpha = 0.92f
                         },
                 ) {
                     when (ghostDrag.item.type) {
@@ -1341,7 +1386,55 @@ fun PixelHomeScreen(
                             }
                         }
 
-                        PixelItemType.WIDGET -> Unit
+                        PixelItemType.WIDGET -> {
+                            val info = remember(ghostDrag.item.widgetId) {
+                                runCatching { appWidgetManager.getAppWidgetInfo(ghostDrag.item.widgetId) }.getOrNull()
+                            }
+                            val widgetLabel = remember(info) {
+                                info?.loadLabel(context.packageManager)
+                                    ?: context.getString(R.string.pixel_widget_options)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(22.dp),
+                                color = colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+                                border = BorderStroke(2.dp, colorScheme.primary),
+                                modifier = Modifier
+                                    .width(176.dp)
+                                    .height(92.dp)
+                                    .shadow(14.dp, RoundedCornerShape(22.dp)),
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Widgets,
+                                            contentDescription = null,
+                                            tint = colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${ghostDrag.item.spanX}×${ghostDrag.item.spanY}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.primary,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = widgetLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1976,42 +2069,95 @@ private fun PixelGridWidgetCell(
     item: PixelGridItem,
     app: ViagaraApp,
     appWidgetManager: AppWidgetManager,
-    reportedSizesDp: MutableMap<Int, Pair<Int, Int>>,
     hapticsEnabled: Boolean,
     isResizing: Boolean,
+    targetWidthDp: Int,
+    targetHeightDp: Int,
     cellW: Float,
     cellH: Float,
-    onLongPress: () -> Unit,
+    onLongPressMenu: () -> Unit,
+    onDragStarted: (Offset) -> Unit,
+    onDragMoved: (Offset) -> Unit,
+    onDragEnded: () -> Unit,
     onResizeStep: (dCol: Int, dRow: Int, dSpanX: Int, dSpanY: Int) -> Unit,
     onFinishResize: () -> Unit,
 ) {
     val density = LocalDensity.current
+    val view = LocalView.current
     val colorScheme = MaterialTheme.colorScheme
     val providerInfo = remember(item.widgetId) {
         runCatching { appWidgetManager.getAppWidgetInfo(item.widgetId) }.getOrNull()
     }
-    var slotSizeDp by remember(item.widgetId) { mutableStateOf(0 to 0) }
+    var lastReportedSizeDp by remember(item.widgetId) { mutableStateOf(0 to 0) }
+    var containerBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var isHoldingWidget by remember { mutableStateOf(false) }
+
+    val dragThresholdPx = with(density) { 14.dp.toPx() }
+
+    val holdScale by animateFloatAsState(
+        targetValue = if (isHoldingWidget) 1.03f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "widgetHoldScale",
+    )
+
+    // Live border expansion feedback while user pulls one of the 4 resize edges
+    var activePullLeftPx by remember { mutableFloatStateOf(0f) }
+    var activePullRightPx by remember { mutableFloatStateOf(0f) }
+    var activePullTopPx by remember { mutableFloatStateOf(0f) }
+    var activePullBottomPx by remember { mutableFloatStateOf(0f) }
+
+    val currentTargetW by rememberUpdatedState(targetWidthDp)
+    val currentTargetH by rememberUpdatedState(targetHeightDp)
+    val currentOnLongPressMenu by rememberUpdatedState(onLongPressMenu)
+    val currentOnDragStarted by rememberUpdatedState(onDragStarted)
+    val currentOnDragMoved by rememberUpdatedState(onDragMoved)
+    val currentOnDragEnded by rememberUpdatedState(onDragEnded)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(4.dp),
+            .padding(4.dp)
+            .onGloballyPositioned { containerBounds = it.boundsInWindow() }
+            .then(
+                if (isHoldingWidget) {
+                    Modifier.graphicsLayer {
+                        scaleX = holdScale
+                        scaleY = holdScale
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         if (providerInfo != null) {
             AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(16.dp))
-                    .onSizeChanged { sz ->
-                        slotSizeDp = with(density) { sz.width.toDp().value.toInt() to sz.height.toDp().value.toInt() }
-                    },
+                modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     val hostView = runCatching {
                         app.widgetHost.createView(ctx, item.widgetId, providerInfo).apply {
-                            setAppWidget(item.widgetId, providerInfo)
                             setPadding(0, 0, 0, 0)
+                            setAppWidget(item.widgetId, providerInfo)
+                            val options = runCatching {
+                                AppWidgetManager.getInstance(ctx).getAppWidgetOptions(item.widgetId)
+                            }.getOrNull() ?: Bundle()
+                            updateAppWidgetSize(
+                                options,
+                                currentTargetW,
+                                currentTargetH,
+                                currentTargetW,
+                                currentTargetH,
+                            )
+                            lastReportedSizeDp = currentTargetW to currentTargetH
                         }
                     }.getOrNull()
+
+                    var pressStart = Offset.Zero
+                    var maxDist = 0f
+                    var dragging = false
+
                     LongPressFrameLayout(ctx).apply {
                         clipChildren = false
                         clipToPadding = false
@@ -2024,31 +2170,61 @@ private fun PixelGridWidgetCell(
                                 ),
                             )
                         }
-                        this.onLongPress = { _, _ ->
+                        onLongPressDragStart = { lx, ly ->
                             HapticUtil.tick(this, hapticsEnabled)
-                            onLongPress()
+                            pressStart = Offset(lx, ly)
+                            maxDist = 0f
+                            dragging = false
+                            isHoldingWidget = true
+                        }
+                        onLongPressDragMove = { lx, ly ->
+                            val dist = (Offset(lx, ly) - pressStart).getDistance()
+                            if (dist > maxDist) maxDist = dist
+                            val rootPt = Offset(containerBounds.left + lx, containerBounds.top + ly)
+                            if (!dragging && maxDist >= dragThresholdPx) {
+                                dragging = true
+                                isHoldingWidget = false
+                                currentOnDragStarted(
+                                    Offset(
+                                        containerBounds.left + pressStart.x,
+                                        containerBounds.top + pressStart.y,
+                                    ),
+                                )
+                            }
+                            if (dragging) {
+                                currentOnDragMoved(rootPt)
+                            }
+                        }
+                        onLongPressDragEnd = {
+                            isHoldingWidget = false
+                            if (dragging) {
+                                dragging = false
+                                currentOnDragEnded()
+                            } else {
+                                currentOnLongPressMenu()
+                            }
                         }
                     }
                 },
                 update = { container ->
                     val hostView = container.getChildAt(0) as? AppWidgetHostView
-                    runCatching {
-                        hostView?.setPadding(0, 0, 0, 0)
-                        hostView?.setAppWidget(item.widgetId, providerInfo)
-                    }
-                    val (wDp, hDp) = slotSizeDp
-                    if (hostView != null && wDp > 0 && hDp > 0 && reportedSizesDp[item.widgetId] != slotSizeDp) {
-                        reportedSizesDp[item.widgetId] = slotSizeDp
+                    val desiredSize = targetWidthDp to targetHeightDp
+                    if (hostView != null && targetWidthDp > 0 && targetHeightDp > 0 && lastReportedSizeDp != desiredSize) {
+                        lastReportedSizeDp = desiredSize
                         val options = runCatching {
                             AppWidgetManager.getInstance(container.context).getAppWidgetOptions(item.widgetId)
                         }.getOrNull() ?: Bundle()
                         runCatching {
-                            hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
+                            hostView.setPadding(0, 0, 0, 0)
+                            hostView.updateAppWidgetSize(
+                                options,
+                                targetWidthDp,
+                                targetHeightDp,
+                                targetWidthDp,
+                                targetHeightDp,
+                            )
+                            hostView.requestLayout()
                         }
-                    }
-                    container.onLongPress = { _, _ ->
-                        HapticUtil.tick(container, hapticsEnabled)
-                        onLongPress()
                     }
                 },
             )
@@ -2059,7 +2235,7 @@ private fun PixelGridWidgetCell(
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(onClick = onLongPress),
+                    .clickable(onClick = onLongPressMenu),
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(8.dp),
@@ -2083,70 +2259,98 @@ private fun PixelGridWidgetCell(
             }
         }
 
-        // Interactive 4-handle Resize Frame
-        if (isResizing) {
+        // Subtle lift glow when long-pressing widget before drag begins
+        if (isHoldingWidget && !isResizing) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(RoundedCornerShape(16.dp))
-                    .border(2.5.dp, colorScheme.primary, RoundedCornerShape(16.dp))
-                    .background(colorScheme.primary.copy(alpha = 0.08f)),
+                    .border(2.dp, colorScheme.primary.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
+                    .background(colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(18.dp)),
+            )
+        }
+
+        // Interactive Pixel Resize Border Frame with 4 Clear Edge Pull Handles
+        if (isResizing) {
+            val extraLeftDp = with(density) { (-activePullLeftPx).coerceAtLeast(0f).toDp() }
+            val extraRightDp = with(density) { activePullRightPx.coerceAtLeast(0f).toDp() }
+            val extraTopDp = with(density) { (-activePullTopPx).coerceAtLeast(0f).toDp() }
+            val extraBottomDp = with(density) { activePullBottomPx.coerceAtLeast(0f).toDp() }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset(x = -extraLeftDp, y = -extraTopDp)
+                    .padding(0.dp),
             ) {
-                // Done Pill in Top Right
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.primary,
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clickable(onClick = onFinishResize),
+                        .fillMaxSize()
+                        .border(2.5.dp, colorScheme.primary, RoundedCornerShape(18.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(18.dp))
+                        .background(colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = stringResource(R.string.action_done),
-                        tint = colorScheme.onPrimary,
-                        modifier = Modifier.padding(6.dp).size(16.dp),
+                    // Done Checkmark Pill in Top Right
+                    Surface(
+                        shape = CircleShape,
+                        color = colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .shadow(4.dp, CircleShape)
+                            .clickable(onClick = onFinishResize),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = stringResource(R.string.action_done),
+                            tint = colorScheme.onPrimary,
+                            modifier = Modifier.padding(7.dp).size(16.dp),
+                        )
+                    }
+
+                    // Right Border Pill Handle
+                    ResizeEdgeHandle(
+                        alignment = Alignment.CenterEnd,
+                        cellStepPx = cellW,
+                        horizontal = true,
+                        onPullDelta = { activePullRightPx = it },
+                        onStep = { step -> onResizeStep(0, 0, step, 0) },
+                    )
+                    // Left Border Pill Handle
+                    ResizeEdgeHandle(
+                        alignment = Alignment.CenterStart,
+                        cellStepPx = cellW,
+                        horizontal = true,
+                        onPullDelta = { activePullLeftPx = it },
+                        onStep = { step -> onResizeStep(step, 0, -step, 0) },
+                    )
+                    // Bottom Border Pill Handle
+                    ResizeEdgeHandle(
+                        alignment = Alignment.BottomCenter,
+                        cellStepPx = cellH,
+                        horizontal = false,
+                        onPullDelta = { activePullBottomPx = it },
+                        onStep = { step -> onResizeStep(0, 0, 0, step) },
+                    )
+                    // Top Border Pill Handle
+                    ResizeEdgeHandle(
+                        alignment = Alignment.TopCenter,
+                        cellStepPx = cellH,
+                        horizontal = false,
+                        onPullDelta = { activePullTopPx = it },
+                        onStep = { step -> onResizeStep(0, step, 0, -step) },
                     )
                 }
-
-                // Right Handle (+ / - spanX)
-                ResizeHandleDot(
-                    alignment = Alignment.CenterEnd,
-                    cellStepPx = cellW,
-                    horizontal = true,
-                    onStep = { step -> onResizeStep(0, 0, step, 0) },
-                )
-                // Left Handle (col + step, spanX - step)
-                ResizeHandleDot(
-                    alignment = Alignment.CenterStart,
-                    cellStepPx = cellW,
-                    horizontal = true,
-                    onStep = { step -> onResizeStep(step, 0, -step, 0) },
-                )
-                // Bottom Handle (+ / - spanY)
-                ResizeHandleDot(
-                    alignment = Alignment.BottomCenter,
-                    cellStepPx = cellH,
-                    horizontal = false,
-                    onStep = { step -> onResizeStep(0, 0, 0, step) },
-                )
-                // Top Handle (row + step, spanY - step)
-                ResizeHandleDot(
-                    alignment = Alignment.TopCenter,
-                    cellStepPx = cellH,
-                    horizontal = false,
-                    onStep = { step -> onResizeStep(0, step, 0, -step) },
-                )
             }
         }
     }
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.ResizeHandleDot(
+private fun androidx.compose.foundation.layout.BoxScope.ResizeEdgeHandle(
     alignment: Alignment,
     cellStepPx: Float,
     horizontal: Boolean,
+    onPullDelta: (Float) -> Unit,
     onStep: (Int) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -2155,16 +2359,26 @@ private fun androidx.compose.foundation.layout.BoxScope.ResizeHandleDot(
     Box(
         modifier = Modifier
             .align(alignment)
-            .size(28.dp)
+            .size(width = if (horizontal) 34.dp else 64.dp, height = if (horizontal) 64.dp else 34.dp)
             .pointerInput(cellStepPx, horizontal) {
                 detectDragGestures(
-                    onDragStart = { accum = 0f },
-                    onDragEnd = { accum = 0f },
-                    onDragCancel = { accum = 0f },
+                    onDragStart = {
+                        accum = 0f
+                        onPullDelta(0f)
+                    },
+                    onDragEnd = {
+                        accum = 0f
+                        onPullDelta(0f)
+                    },
+                    onDragCancel = {
+                        accum = 0f
+                        onPullDelta(0f)
+                    },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         accum += if (horizontal) dragAmount.x else dragAmount.y
-                        val threshold = (cellStepPx * 0.65f).coerceAtLeast(32f)
+                        onPullDelta(accum)
+                        val threshold = (cellStepPx * 0.60f).coerceAtLeast(32f)
                         while (accum >= threshold) {
                             accum -= threshold
                             onStep(1)
@@ -2180,10 +2394,11 @@ private fun androidx.compose.foundation.layout.BoxScope.ResizeHandleDot(
     ) {
         Box(
             modifier = Modifier
-                .size(16.dp)
+                .size(width = if (horizontal) 8.dp else 36.dp, height = if (horizontal) 36.dp else 8.dp)
+                .shadow(4.dp, CircleShape)
                 .clip(CircleShape)
                 .background(colorScheme.primary)
-                .border(2.dp, colorScheme.onPrimary, CircleShape),
+                .border(2.dp, Color.White, CircleShape),
         )
     }
 }

@@ -1445,4 +1445,8 @@
     <string name="pixel_widget_move">Move widget</string>
     <string name="pixel_widget_configure">Widget settings</string>
     <string name="pixel_add_page">Add home page</string>
+    <string name="pixel_remove_page">Remove page</string>
+    <string name="now_playing_widget_name">Now Playing</string>
+    <string name="now_playing_widget_description">Full media player widget with controls, progress bar, and background audio visualizer</string>
+    <string name="now_playing_widget_idle">Play music from any app</string>
 </resources>

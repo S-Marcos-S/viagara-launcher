@@ -304,4 +304,19 @@ class PixelLayoutTest {
         assertEquals(items, decoded)
         assertTrue(PixelLayoutEngine.decode("not json").isEmpty())
     }
+
+    @Test
+    fun `removePage deletes page items and shifts trailing pages down cleanly`() {
+        val items = listOf(
+            PixelGridItem(id = "dock", type = PixelItemType.APP, page = -1, row = 0, col = 0, appKey = "d/1"),
+            PixelGridItem(id = "p0", type = PixelItemType.APP, page = 0, row = 1, col = 0, appKey = "p0/1"),
+            PixelGridItem(id = "p1", type = PixelItemType.APP, page = 1, row = 0, col = 0, appKey = "p1/1"),
+            PixelGridItem(id = "p2", type = PixelItemType.WIDGET, page = 2, row = 0, col = 0, spanX = 4, spanY = 2, widgetId = 5),
+        )
+        val after = PixelLayoutEngine.removePage(items, pageToRemove = 1)
+        assertEquals(listOf("dock", "p0", "p2"), after.map { it.id })
+        assertEquals(-1, after.first { it.id == "dock" }.page)
+        assertEquals(0, after.first { it.id == "p0" }.page)
+        assertEquals(1, after.first { it.id == "p2" }.page)
+    }
 }

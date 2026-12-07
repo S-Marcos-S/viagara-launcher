@@ -21,7 +21,14 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     /** x/y are the press position in this view's local pixel coordinates. */
     var onLongPress: ((x: Float, y: Float) -> Unit)? = null
 
+    /** Called with local view pixel coordinates once long-press drag starts and moves. */
+    var onLongPressDragStart: ((x: Float, y: Float) -> Unit)? = null
+    var onLongPressDragMove: ((x: Float, y: Float) -> Unit)? = null
+    var onLongPressDragEnd: (() -> Unit)? = null
+
     private var longPressFired = false
+    private var lastX = 0f
+    private var lastY = 0f
 
     private val gestureDetector = GestureDetector(
         context,
@@ -29,16 +36,29 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
             override fun onLongPress(e: MotionEvent) {
                 longPressFired = true
                 onLongPress?.invoke(e.x, e.y)
+                onLongPressDragStart?.invoke(e.x, e.y)
             }
         },
     )
 
-
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        lastX = ev.x
+        lastY = ev.y
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(true)
+            longPressFired = false
         }
-        return super.dispatchTouchEvent(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        if (longPressFired) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> onLongPressDragMove?.invoke(lastX, lastY)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    longPressFired = false
+                    onLongPressDragEnd?.invoke()
+                }
+            }
+        }
+        return handled
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {

@@ -408,6 +408,18 @@ object PixelLayoutEngine {
         }
     }
 
+    /** Removes [pageToRemove] from workspace items and shifts higher page indices down by one. */
+    fun removePage(items: List<PixelGridItem>, pageToRemove: Int): List<PixelGridItem> {
+        if (pageToRemove < 0) return items
+        return items.mapNotNull { item ->
+            when {
+                item.page == pageToRemove -> null
+                item.page > pageToRemove -> item.copy(page = item.page - 1)
+                else -> item
+            }
+        }
+    }
+
     /**
      * Seeds an initial Pixel layout from the user's existing favorites and installed apps
      * when switching to Pixel mode for the first time.

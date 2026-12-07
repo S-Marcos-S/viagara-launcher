@@ -17,15 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -230,9 +226,9 @@ fun PixelAtAGlance(
                             modifier = Modifier.size(14.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        val trackText = if (np.artist.isNotBlank()) "${np.title} — ${np.artist}" else np.title
+                        val trackName = np.title.ifBlank { np.artist }
                         Text(
-                            text = trackText,
+                            text = trackName,
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Normal,
@@ -241,28 +237,7 @@ fun PixelAtAGlance(
                             color = contentColor.copy(alpha = 0.9f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = contentColor.copy(alpha = 0.16f),
-                            modifier = Modifier.clickable {
-                                runCatching {
-                                    if (np.isPlaying) np.controller.transportControls.pause()
-                                    else np.controller.transportControls.play()
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.now_playing_play_pause),
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    .size(14.dp),
-                            )
-                        }
                     }
                 }
 

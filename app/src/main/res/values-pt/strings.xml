@@ -1420,4 +1420,8 @@
     <string name="pixel_widget_move">Mover widget</string>
     <string name="pixel_widget_configure">Configurar widget</string>
     <string name="pixel_add_page">Adicionar página</string>
+    <string name="pixel_remove_page">Remover página</string>
+    <string name="now_playing_widget_name">A tocar agora</string>
+    <string name="now_playing_widget_description">Widget completo de música com controlos, progresso e visualizador de áudio no fundo</string>
+    <string name="now_playing_widget_idle">Reproduza música em qualquer app</string>
 </resources>

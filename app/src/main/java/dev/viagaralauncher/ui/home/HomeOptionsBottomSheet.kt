@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -113,7 +114,9 @@ fun HomeOptionsBottomSheet(
     onOpenWallpaperPicker: () -> Unit = {},
     onEditLayout: () -> Unit = {},
     isPixelMode: Boolean = false,
+    canRemovePage: Boolean = false,
     onAddPage: () -> Unit = {},
+    onRemovePage: () -> Unit = {},
     onOpenPixelSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -486,6 +489,13 @@ fun HomeOptionsBottomSheet(
                         label = stringResource(R.string.pixel_add_page),
                         onClick = { onDismiss(); onAddPage() },
                     )
+                    if (canRemovePage) {
+                        OptionItem(
+                            icon = Icons.Filled.DeleteSweep,
+                            label = stringResource(R.string.pixel_remove_page),
+                            onClick = { onDismiss(); onRemovePage() },
+                        )
+                    }
                 } else {
                     OptionItem(
                         icon = Icons.Filled.Checklist,

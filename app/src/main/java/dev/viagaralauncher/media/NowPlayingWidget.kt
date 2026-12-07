@@ -532,6 +532,7 @@ fun NowPlayingWidget(
     }
 
     val scope = rememberCoroutineScope()
+    val npContext = LocalContext.current
     val dismissX = remember(current.controller.sessionToken) { Animatable(0f) }
     val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
 
@@ -612,6 +613,7 @@ fun NowPlayingWidget(
                         dismissX.animateTo(dismissThresholdPx * 6f, tween(180))
                         runCatching { current.controller.transportControls.stop() }
                         NowPlayingBus.update(null)
+                        dev.viagaralauncher.widget.NowPlayingAppWidgetProvider.syncFromBus(npContext)
                     } else {
                         dismissX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
                     }
