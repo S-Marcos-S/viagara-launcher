@@ -1,3 +1,3 @@
-### 🛠️ Novidades da Versão v0.60.127
+### 🎨 Novidades da Versão v0.60.128
 
-- **Barra de Status Uniforme e Área de Toque do Menu:** Corrigida diferença de tonalidade entre a barra de notificações e a lista de apps (cutout full-bleed e remoção de scrim automático do sistema) e ampliada para `52dp` a área de toque do botão de 3 pontinhos.
+- **Alertas de Alta Visibilidade em Tela Cheia:** Corrigida a área transparente na barra inferior e aplicado o tema e a fonte ativos do aplicativo em toda a tela de alerta.
