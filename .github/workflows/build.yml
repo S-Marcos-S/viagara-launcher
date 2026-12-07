@@ -101,6 +101,10 @@ jobs:
           fi
 
       - name: Run Unit Tests
+        env:
+          APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          APTABASE_HOST: ${{ secrets.APTABASE_HOST }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -o pipefail
           ./gradlew testDebugUnitTest --continue --stacktrace 2>&1 | tee test-output.log || {
@@ -122,6 +126,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build Release APK
+        env:
+          APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          APTABASE_HOST: ${{ secrets.APTABASE_HOST }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -o pipefail
           ./gradlew assembleRelease --stacktrace 2>&1 | tee assemble-output.log || {

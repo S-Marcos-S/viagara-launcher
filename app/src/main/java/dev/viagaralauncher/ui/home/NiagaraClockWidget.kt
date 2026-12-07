@@ -102,7 +102,11 @@ fun isCenteredClockStyle(style: ClockStyle): Boolean = when (style) {
     ClockStyle.CALLIGRAPHY_STACKED,
     ClockStyle.CALLIGRAPHY_MINIMAL,
     ClockStyle.HANDWRITTEN_CANVAS,
-    ClockStyle.HANDWRITTEN_CANVAS_STATS -> true
+    ClockStyle.HANDWRITTEN_CANVAS_STATS,
+    ClockStyle.FLIP_CLOCK,
+    ClockStyle.BINARY_MATRIX,
+    ClockStyle.RADIAL_ARC,
+    ClockStyle.SWISS_RAILWAY -> true
     else -> false
 }
 
@@ -582,6 +586,50 @@ fun NiagaraClockWidget(
                 ClockStyle.CANVAS_SHIMMER -> {
                     CanvasShimmerClockContent(
                         timeString = timeString,
+                        dateString = dateString,
+                        contentColor = contentColor,
+                        widthFactor = widthFactor,
+                        onClockClick = { launchClockApp(context) },
+                        onDateClick = handleDateClick,
+                    )
+                }
+                ClockStyle.FLIP_CLOCK -> {
+                    FlipClockContent(
+                        hoursString = hoursString,
+                        minutesString = minutesString,
+                        dateString = dateString,
+                        contentColor = contentColor,
+                        widthFactor = widthFactor,
+                        onClockClick = { launchClockApp(context) },
+                        onDateClick = handleDateClick,
+                    )
+                }
+                ClockStyle.BINARY_MATRIX -> {
+                    BinaryMatrixClockContent(
+                        hoursString = hoursString,
+                        minutesString = minutesString,
+                        timeString = timeString,
+                        dateString = dateString,
+                        contentColor = contentColor,
+                        widthFactor = widthFactor,
+                        onClockClick = { launchClockApp(context) },
+                        onDateClick = handleDateClick,
+                    )
+                }
+                ClockStyle.RADIAL_ARC -> {
+                    RadialArcClockContent(
+                        currentTime = currentTime,
+                        timeString = timeString,
+                        dateString = dateString,
+                        contentColor = contentColor,
+                        widthFactor = widthFactor,
+                        onClockClick = { launchClockApp(context) },
+                        onDateClick = handleDateClick,
+                    )
+                }
+                ClockStyle.SWISS_RAILWAY -> {
+                    SwissRailwayClockContent(
+                        currentTime = currentTime,
                         dateString = dateString,
                         contentColor = contentColor,
                         widthFactor = widthFactor,
@@ -2836,6 +2884,37 @@ fun ClockStylePreview(
             ClockStyle.CANVAS_SHIMMER -> {
                 CanvasShimmerClockPreview(
                     timeString = timeString,
+                    shortDateString = shortDateString,
+                    tint = tint,
+                )
+            }
+            ClockStyle.FLIP_CLOCK -> {
+                FlipClockPreview(
+                    hoursString = hoursString,
+                    minutesString = minutesString,
+                    shortDateString = shortDateString,
+                    tint = tint,
+                )
+            }
+            ClockStyle.BINARY_MATRIX -> {
+                BinaryMatrixClockPreview(
+                    hoursString = hoursString,
+                    minutesString = minutesString,
+                    timeString = timeString,
+                    tint = tint,
+                )
+            }
+            ClockStyle.RADIAL_ARC -> {
+                RadialArcClockPreview(
+                    currentTime = currentTime,
+                    timeString = timeString,
+                    shortDateString = shortDateString,
+                    tint = tint,
+                )
+            }
+            ClockStyle.SWISS_RAILWAY -> {
+                SwissRailwayClockPreview(
+                    currentTime = currentTime,
                     shortDateString = shortDateString,
                     tint = tint,
                 )

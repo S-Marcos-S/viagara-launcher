@@ -61,7 +61,9 @@ import dev.viagaralauncher.ui.common.IconPickerScreen
 import dev.viagaralauncher.ui.common.clearIconCache
 import dev.viagaralauncher.ui.common.encodePackOverride
 import dev.viagaralauncher.ui.common.warmIconCache
+import dev.viagaralauncher.backup.BackupAlarmReceiver
 import dev.viagaralauncher.backup.BackupFrequency
+import dev.viagaralauncher.backup.BackupManager
 import dev.viagaralauncher.ui.home.FavoriteEntry
 import dev.viagaralauncher.ui.home.HomeRoute
 import dev.viagaralauncher.ui.home.HomeSettings
@@ -255,6 +257,7 @@ fun ViagaraNavHost(
     val backupFolderUri by app.prefs.backupFolderUri.collectAsState(initial = null)
     val backupFolderName by app.prefs.backupFolderName.collectAsState(initial = null)
     val isBetaTester by app.prefs.isBetaTester.collectAsState(initial = false)
+    val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
 
     val searchConfig = remember(
         searchButtonEnabled,
@@ -448,6 +451,7 @@ fun ViagaraNavHost(
                 widgetPosition = widgetPosition,
                 widgetHeightDp = widgetHeightDp,
                 widgetActions = widgetActions,
+                hideStatusBar = hideStatusBar,
                 onPeekStatusBar = onPeekStatusBar,
                 onNavigate = { route -> navController.navigate(route) },
             )
@@ -542,6 +546,13 @@ fun ViagaraNavHost(
                     scope.launch {
                         app.prefs.setIsBetaTester(enabled)
                         UpdateManager.checkForUpdates(scope, force = true, context = context)
+                    }
+                },
+                telemetryEnabled = telemetryEnabled,
+                onSetTelemetryEnabled = { enabled ->
+                    scope.launch {
+                        app.prefs.setTelemetryEnabled(enabled)
+                        dev.viagaralauncher.telemetry.TelemetryManager.applyConsent(context, enabled)
                     }
                 },
                 onBack = { navController.popBackStack() },
@@ -704,8 +715,21 @@ fun ViagaraNavHost(
                 onSetBackupFolder = { uri, name ->
                     scope.launch { app.prefs.setBackupFolder(uri, name) }
                 },
-                onSetAutoBackupEnabled = { scope.launch { app.prefs.setAutoBackupEnabled(it) } },
-                onSetAutoBackupFrequency = { scope.launch { app.prefs.setAutoBackupFrequency(it) } },
+                onSetAutoBackupEnabled = { enabled ->
+                    scope.launch {
+                        app.prefs.setAutoBackupEnabled(enabled)
+                        if (enabled) {
+                            BackupAlarmReceiver.schedulePeriodicCheck(app)
+                            BackupManager.checkAndRunAutoBackup(app, app.prefs)
+                        }
+                    }
+                },
+                onSetAutoBackupFrequency = { freq ->
+                    scope.launch {
+                        app.prefs.setAutoBackupFrequency(freq)
+                        BackupManager.checkAndRunAutoBackup(app, app.prefs)
+                    }
+                },
                 onSetBackupMaxKeep = { scope.launch { app.prefs.setBackupMaxKeep(it) } },
                 onSetBackupIncludeWallpaper = { scope.launch { app.prefs.setBackupIncludeWallpaper(it) } },
                 onBack = { navController.popBackStack() },

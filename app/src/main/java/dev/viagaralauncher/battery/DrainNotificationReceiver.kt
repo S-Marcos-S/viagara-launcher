@@ -8,10 +8,11 @@ import dev.viagaralauncher.network.NetSpeedSettings
 import dev.viagaralauncher.network.SpeedMonitorService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Receiver for battery drain notification actions (Reset session, etc.)
+ * Receiver for protected system battery/boot broadcasts.
  */
 class DrainNotificationReceiver : BroadcastReceiver() {
     companion object {
@@ -20,13 +21,6 @@ class DrainNotificationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            ACTION_RESET -> {
-                CoroutineScope(Dispatchers.Default).launch {
-                    val tracker = AdvancedDrainTracker.getInstance(context)
-                    tracker.resetSession()
-                    DrainNotificationManager.getInstance(context).updateNow()
-                }
-            }
             Intent.ACTION_POWER_CONNECTED -> {
                 val tracker = AdvancedDrainTracker.getInstance(context)
                 tracker.onPowerConnected()
@@ -37,21 +31,45 @@ class DrainNotificationReceiver : BroadcastReceiver() {
                 DrainNotificationManager.getInstance(context).updateNow()
             }
             Intent.ACTION_BOOT_COMPLETED -> {
-                CoroutineScope(Dispatchers.Default).launch {
-                    val tracker = AdvancedDrainTracker.getInstance(context)
-                    val prefs = context.getSharedPreferences("battery_prefs", Context.MODE_PRIVATE)
-                    val resetOnReboot = prefs.getBoolean("auto_reset_reboot_enabled", true)
-                    if (resetOnReboot) {
-                        tracker.clearSavedSession()
-                        tracker.resetSession()
-                    } else {
-                        tracker.restoreSession()
+                val pendingResult = goAsync()
+                CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+                    try {
+                        val tracker = AdvancedDrainTracker.getInstance(context)
+                        val prefs = context.getSharedPreferences("battery_prefs", Context.MODE_PRIVATE)
+                        val resetOnReboot = prefs.getBoolean("auto_reset_reboot_enabled", true)
+                        if (resetOnReboot) {
+                            tracker.clearSavedSession()
+                            tracker.resetSession()
+                        } else {
+                            tracker.restoreSession()
+                        }
+                        DrainNotificationManager.getInstance(context).updateNow()
+                        if (NetSpeedSettings(context).isEnabled) {
+                            SpeedMonitorService.start(context)
+                        }
+                    } finally {
+                        pendingResult.finish()
                     }
-                    DrainNotificationManager.getInstance(context).updateNow()
                 }
-                if (NetSpeedSettings(context).isEnabled) {
-                    SpeedMonitorService.start(context)
-                }
+            }
+        }
+    }
+}
+
+/**
+ * Non-exported receiver dedicated to internal notification action PendingIntents.
+ */
+class DrainActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != DrainNotificationReceiver.ACTION_RESET) return
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            try {
+                val tracker = AdvancedDrainTracker.getInstance(context)
+                tracker.resetSession()
+                DrainNotificationManager.getInstance(context).updateNow()
+            } finally {
+                pendingResult.finish()
             }
         }
     }

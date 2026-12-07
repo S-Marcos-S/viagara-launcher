@@ -7,10 +7,18 @@ import android.os.Bundle
 import dev.viagaralauncher.data.AppRepository
 import dev.viagaralauncher.data.IconPackRepository
 import dev.viagaralauncher.data.Prefs
+import dev.viagaralauncher.telemetry.TelemetryManager
 import dev.viagaralauncher.widget.ViagaraAppWidgetHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 class ViagaraApp : Application() {
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     lateinit var prefs: Prefs
         private set
@@ -45,7 +53,12 @@ class ViagaraApp : Application() {
         dev.viagaralauncher.update.UpdateManager.init(this)
         dev.viagaralauncher.update.UpdateManager.cleanupDownloadedApk(this)
         dev.viagaralauncher.visualizer.AudioVisualizerManager.killAnyOrphanDaemon()
+        dev.viagaralauncher.root.ShizukuBridge.init(this)
         prefs = Prefs(this)
+        appScope.launch {
+            val enabled = prefs.telemetryEnabled.first()
+            TelemetryManager.applyConsent(this@ViagaraApp, enabled)
+        }
         appRepository = AppRepository(this)
         iconPackRepository = IconPackRepository(this)
         widgetHost = ViagaraAppWidgetHost(this, HOST_ID)

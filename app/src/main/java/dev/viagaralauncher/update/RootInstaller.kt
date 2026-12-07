@@ -3,10 +3,14 @@ package dev.viagaralauncher.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.security.MessageDigest
 
 object RootInstaller {
 
@@ -41,8 +45,8 @@ object RootInstaller {
     }
 
     /**
-     * Attempts silent package installation via root ('pm install -r -d -g -t').
-     * Bypasses the system PackageInstaller UI and Google Play Protect scan.
+     * Attempts silent verified self-update via root ('pm install -S <size> -r < <cacheApk>').
+     * Rejects APKs with mismatched package name, downgrade versionCode, or untrusted signing certificates.
      */
     suspend fun installApkViaRoot(
         context: Context,
@@ -50,7 +54,7 @@ object RootInstaller {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val cacheFile = File(context.cacheDir, "viagara_update_temp.apk")
         try {
-            // 1. Copy the APK from content/file URI to internal cache
+            // 1. Copy the APK from content/file URI to private internal cache
             context.contentResolver.openInputStream(apkUri)?.use { input ->
                 cacheFile.outputStream().use { output ->
                     input.copyTo(output)
@@ -61,19 +65,15 @@ object RootInstaller {
                 return@withContext Result.failure(IllegalStateException("Arquivo temporário da atualização vazio ou inválido."))
             }
 
-            // 2. Prepare staging path in /data/local/tmp (readable by pm and system)
-            val stagedApkPath = "/data/local/tmp/viagara_update_${System.currentTimeMillis()}.apk"
-            val cachePath = cacheFile.absolutePath
+            // 2. Verify package identity, version code, and signing certificate against current install
+            verifyUpdateArchiveMatchesInstalledApp(context, cacheFile)?.let { mismatchError ->
+                return@withContext Result.failure(SecurityException(mismatchError))
+            }
 
-            // 3. Execute installation command sequence via su
-            val shellScript = """
-                cp "$cachePath" "$stagedApkPath" && \
-                chmod 644 "$stagedApkPath" && \
-                pm install -r -d -g -t "$stagedApkPath"
-                EXIT_CODE=$?
-                rm -f "$stagedApkPath"
-                exit ${'$'}EXIT_CODE
-            """.trimIndent()
+            // 3. Pipe the private verified APK directly into pm install without staging world-readable copies
+            val apkSize = cacheFile.length()
+            val cachePath = cacheFile.absolutePath
+            val shellScript = """pm install -S $apkSize -r < "$cachePath""""
 
             val process = ProcessBuilder("su", "-c", shellScript)
                 .redirectErrorStream(true)
@@ -83,7 +83,6 @@ object RootInstaller {
             val exitCode = process.waitFor()
 
             if (exitCode == 0 && output.contains("Success", ignoreCase = true)) {
-                // Relaunch the main launcher activity
                 try {
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -109,5 +108,60 @@ object RootInstaller {
                 }
             } catch (_: Throwable) {}
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun verifyUpdateArchiveMatchesInstalledApp(context: Context, apkFile: File): String? {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: return "APK inválido ou corrompido."
+        if (archiveInfo.packageName != context.packageName) {
+            return "APK rejeitado: pacote incompatível (${archiveInfo.packageName})."
+        }
+
+        val installedInfo = pm.getPackageInfo(context.packageName, flags)
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installedInfo.longVersionCode
+        } else {
+            installedInfo.versionCode.toLong()
+        }
+        val archiveVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode
+        } else {
+            archiveInfo.versionCode.toLong()
+        }
+        if (archiveVersion < installedVersion) {
+            return "APK rejeitado: downgrade de versão não permitido ($archiveVersion < $installedVersion)."
+        }
+
+        val installedCerts = extractSignerDigests(installedInfo)
+        val archiveCerts = extractSignerDigests(archiveInfo)
+        if (installedCerts.isEmpty() || archiveCerts.isEmpty() || installedCerts.intersect(archiveCerts).isEmpty()) {
+            return "APK rejeitado: assinatura digital não corresponde ao aplicativo instalado."
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractSignerDigests(pkgInfo: PackageInfo): Set<String> {
+        val rawSignatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+        } else {
+            pkgInfo.signatures
+        } ?: return emptySet()
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        return rawSignatures.mapNotNull { sig ->
+            runCatching {
+                digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.getOrNull()
+        }.toSet()
     }
 }

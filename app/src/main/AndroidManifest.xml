@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -20,6 +22,8 @@
         tools:ignore="ScopedStorage" />
     <queries>
         <package android:name="com.mss.thebigcalendar" />
+        <package android:name="moe.shizuku.privileged.api" />
+        <provider android:authorities="com.mss.thebigcalendar.syncprovider" />
     </queries>
     <!-- A launcher must be able to see every installed app, icon pack, and widget provider
          on the device; without this, PackageManager silently filters almost everything out
@@ -37,13 +41,20 @@
 
     <application
         android:name=".ViagaraApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.ViagaraLauncher"
         android:supportsRtl="true"
         android:largeHeap="true">
+
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
 
         <activity
             android:name=".MainActivity"
@@ -72,6 +83,23 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.ViagaraLauncher" />
+
+        <activity
+            android:name=".agenda.AgendaHighVisibilityActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.ViagaraLauncher" />
+
+        <activity
+            android:name=".widget.AgendaWidgetConfigActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.ViagaraLauncher">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".service.ViagaraAccessibilityService"
@@ -106,9 +134,17 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <receiver
             android:name=".update.MyPackageReplacedReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
@@ -135,7 +171,6 @@
             android:name=".battery.DrainNotificationReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="dev.viagaralauncher.battery.ACTION_RESET" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
                 <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
@@ -143,18 +178,48 @@
         </receiver>
 
         <receiver
+            android:name=".battery.DrainActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".agenda.AgendaNotificationReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="dev.viagaralauncher.agenda.ACTION_VIEW_ACTIVITY" />
-                <action android:name="dev.viagaralauncher.agenda.ACTION_SNOOZE" />
-                <action android:name="dev.viagaralauncher.agenda.ACTION_DISMISS" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
                 <action android:name="android.intent.action.TIME_CHANGED" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".agenda.AgendaActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".agenda.AgendaSyncReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.viagaralauncher.SYNC_DATA_UPDATED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".widget.AgendaListWidgetProvider"
+            android:exported="true"
+            android:label="@string/agenda_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/agenda_list_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".widget.AgendaListWidgetService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
 
         <service
             android:name=".wallpaper.VideoLiveWallpaperService"
@@ -177,6 +242,16 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_TYPE_EXPLANATION"
                 android:value="Monitoring real-time network speed for display in notification bar." />
+        </service>
+
+        <service
+            android:name=".root.AppRootInspectorOverlayService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_TYPE_EXPLANATION"
+                android:value="Floating root app inspector bubble and expandable overlay window across apps." />
         </service>
 
     </application>

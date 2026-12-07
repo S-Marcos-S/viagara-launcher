@@ -9,6 +9,7 @@ import android.content.Intent
 import dev.viagaralauncher.ViagaraApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class BackupAlarmReceiver : BroadcastReceiver() {
@@ -17,10 +18,15 @@ class BackupAlarmReceiver : BroadcastReceiver() {
         // Schedule next check
         schedulePeriodicCheck(context)
 
-        // Run auto backup check on background thread
+        // Run auto backup check on background thread inside goAsync() window
         val app = context.applicationContext as? ViagaraApp ?: return
-        CoroutineScope(Dispatchers.IO).launch {
-            BackupManager.checkAndRunAutoBackup(app, app.prefs)
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                BackupManager.checkAndRunAutoBackup(app, app.prefs)
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 

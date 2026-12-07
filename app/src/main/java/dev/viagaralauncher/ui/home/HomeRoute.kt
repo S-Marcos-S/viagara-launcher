@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -124,6 +125,7 @@ fun HomeRoute(
     widgetPosition: Int,
     widgetHeightDp: Int,
     widgetActions: WidgetSlotActions,
+    hideStatusBar: Boolean = false,
     onPeekStatusBar: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
@@ -147,17 +149,33 @@ fun HomeRoute(
 
     var appListVisible by remember { mutableStateOf(false) }
     var appInspectorOpen by remember { mutableStateOf(false) }
+    var appProcessesOpen by remember { mutableStateOf(false) }
     val scrub = remember { ScrubState() }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var homeEditMode by remember { mutableStateOf(false) }
     var folderPickerFor by remember { mutableStateOf<AppInfo?>(null) }
     var showHomeOptions by remember { mutableStateOf(false) }
     var showAgendaSheet by remember { mutableStateOf(false) }
+    var agendaCreateTaskTrigger by remember { mutableStateOf(false) }
+    val agendaRequest by dev.viagaralauncher.agenda.AgendaEvents.request.collectAsState()
+    LaunchedEffect(agendaRequest) {
+        if (agendaRequest.openSheet) {
+            showAgendaSheet = true
+            if (agendaRequest.openCreateTask) {
+                agendaCreateTaskTrigger = true
+            }
+            dev.viagaralauncher.agenda.AgendaEvents.consume()
+        }
+    }
     var clockBottomPx by remember { mutableFloatStateOf(0f) }
     var lockTargetOffset by remember { mutableStateOf<Offset?>(null) }
 
     val hasPromptedDefaultLauncher by app.prefs.hasPromptedDefaultLauncher.collectAsState(initial = true)
     var showDefaultLauncherDialog by remember { mutableStateOf(false) }
+
+    val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
+    val telemetryPromptShown by app.prefs.telemetryPromptShown.collectAsState(initial = true)
+    var showTelemetryDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(hasPromptedDefaultLauncher) {
         if (!hasPromptedDefaultLauncher) {
@@ -167,6 +185,13 @@ fun HomeRoute(
                 delay(500)
                 showDefaultLauncherDialog = true
             }
+        }
+    }
+
+    LaunchedEffect(hasPromptedDefaultLauncher, showDefaultLauncherDialog, telemetryPromptShown, telemetryEnabled) {
+        if (hasPromptedDefaultLauncher && !showDefaultLauncherDialog && !telemetryPromptShown && !telemetryEnabled) {
+            delay(400)
+            showTelemetryDialog = true
         }
     }
 
@@ -562,6 +587,7 @@ fun HomeRoute(
                 searchButtonEnabled = settings.searchButtonEnabled,
                 hapticsEnabled = settings.hapticsEnabled,
                 appInspectorEnabled = settings.appInspectorEnabled,
+                allInstalledApps = remember(appsByKey) { appsByKey.values.toList() },
                 onOpenSearch = {
                     closeAppList()
                     onNavigate("search")
@@ -571,6 +597,7 @@ fun HomeRoute(
                     onNavigate("network_monitor")
                 },
                 onInspectorVisibilityChange = { appInspectorOpen = it },
+                onProcessesPageChange = { appProcessesOpen = it },
             )
         }
 
@@ -616,7 +643,13 @@ fun HomeRoute(
 
         // Edge zones sit on top of everything, so one unbroken touch opens the list and then
         // scrubs it as the finger moves.
-        if (!homeEditMode && !showHomeOptions && !showAgendaSheet && !appInspectorOpen) {
+        var applyMenuTopClearance by remember { mutableStateOf(false) }
+        LaunchedEffect(appListVisible, scrub.active) {
+            if (!scrub.active) {
+                applyMenuTopClearance = appListVisible
+            }
+        }
+        if (!homeEditMode && !showHomeOptions && !showAgendaSheet && !appInspectorOpen && !appProcessesOpen) {
             val sides = remember(settings.edgeSide) {
                 when (settings.edgeSide) {
                     EdgeSide.LEFT -> listOf(EdgeSide.LEFT)
@@ -625,7 +658,13 @@ fun HomeRoute(
                 }
             }
             val edgeZoneWidth = (settings.alphabetSidePaddingDp + 32).coerceAtLeast(48).dp
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val menuSide = if (settings.alignRight) EdgeSide.LEFT else EdgeSide.RIGHT
+            val menuTopClearanceDp = statusBarTop + 72.dp
+            val menuTopClearancePx = with(density) { menuTopClearanceDp.toPx() }
             sides.forEach { side ->
+                // Clear the top-corner 3-dots hit zone once the app list is open (without changing mid-scrub).
+                val clearTop = applyMenuTopClearance && side == menuSide
                 EdgeTouchZone(
                     side = side,
                     widthDp = edgeZoneWidth,
@@ -635,9 +674,10 @@ fun HomeRoute(
                     state = scrub,
                     onOpen = { appListVisible = true },
                     onDismiss = { closeAppList() },
-                    modifier = Modifier.align(
-                        if (side == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
-                    ),
+                    yOffsetPx = if (clearTop) menuTopClearancePx else 0f,
+                    modifier = Modifier
+                        .align(if (side == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(top = if (clearTop) menuTopClearanceDp else 0.dp),
                 )
             }
         }
@@ -682,6 +722,8 @@ fun HomeRoute(
             isVisible = showAgendaSheet,
             onDismiss = { showAgendaSheet = false },
             topPaddingDp = clockBottomDp,
+            openCreateTaskTrigger = agendaCreateTaskTrigger,
+            onConsumeCreateTaskTrigger = { agendaCreateTaskTrigger = false },
         )
 
         HomeOptionsBottomSheet(
@@ -696,20 +738,22 @@ fun HomeRoute(
             onEditLayout = { showHomeOptions = false; homeEditMode = true },
         )
 
-        val hideStatusBar by app.prefs.hideStatusBar.collectAsState(initial = false)
         val insetsController = remember(view) {
             val window = (context as? android.app.Activity)?.window
             if (window != null) androidx.core.view.WindowCompat.getInsetsController(window, view) else null
         }
+        var wasLockOverlayShown by remember { mutableStateOf(false) }
 
-        LaunchedEffect(lockTargetOffset) {
+        LaunchedEffect(lockTargetOffset, hideStatusBar) {
             if (lockTargetOffset != null) {
+                wasLockOverlayShown = true
                 insetsController?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            } else {
+            } else if (wasLockOverlayShown) {
+                wasLockOverlayShown = false
                 insetsController?.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
                 val window = (context as? android.app.Activity)?.window
                 if (window != null) {
-                    dev.viagaralauncher.service.StatusBarFader.setVisible(window, !hideStatusBar)
+                    dev.viagaralauncher.service.StatusBarFader.applyImmediate(window, !hideStatusBar)
                 }
             }
         }
@@ -768,6 +812,27 @@ fun HomeRoute(
                         app.prefs.setHasPromptedDefaultLauncher(true)
                     }
                     DefaultLauncherUtil.requestSetDefaultLauncher(context)
+                },
+            )
+        }
+
+        if (showTelemetryDialog) {
+            TelemetryOptInDialog(
+                onDecline = {
+                    showTelemetryDialog = false
+                    scope.launch {
+                        app.prefs.setTelemetryEnabled(false)
+                        app.prefs.setTelemetryPromptShown(true)
+                        dev.viagaralauncher.telemetry.TelemetryManager.applyConsent(context, false)
+                    }
+                },
+                onAccept = {
+                    showTelemetryDialog = false
+                    scope.launch {
+                        app.prefs.setTelemetryEnabled(true)
+                        app.prefs.setTelemetryPromptShown(true)
+                        dev.viagaralauncher.telemetry.TelemetryManager.applyConsent(context, true)
+                    }
                 },
             )
         }

@@ -38,6 +38,8 @@ object StatusBarFader {
     ) {
         stopInFlight()
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
+        insetsController.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (visible) {
             insetsController.show(WindowInsetsCompat.Type.statusBars())
             return
@@ -48,6 +50,9 @@ object StatusBarFader {
         }
         fallback(window, false)
     }
+
+    /** Immediately enforces status bar visibility without cross-fade animation (e.g. on resume/focus). */
+    fun applyImmediate(window: Window, visible: Boolean) = fallback(window, visible)
 
     /** Drops the retained controller and animator. Called when the Activity stops. */
     fun release() = stopInFlight()
@@ -130,11 +135,12 @@ object StatusBarFader {
                 }
 
                 override fun onCancelled(control: WindowInsetsAnimationController?) {
-                    // Kill the animator with it, or its next tick writes to a dead controller.
+                    // If SystemUI cancels the custom animation mid-transition, enforce the target state immediately.
                     if (controller === control || control == null) {
                         controller = null
                         animator?.cancel()
                         animator = null
+                        fallback(window, visible)
                     }
                 }
             },

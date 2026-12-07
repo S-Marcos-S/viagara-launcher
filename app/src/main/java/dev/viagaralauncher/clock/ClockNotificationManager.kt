@@ -17,7 +17,7 @@ import dev.viagaralauncher.R
 object ClockNotificationManager {
 
     const val CHANNEL_ID = "clocks_channel"
-    const val NOTIFICATION_ID = 4005
+    const val NOTIFICATION_ID = 4006
     const val ACTION_OPEN_CLOCKS = "dev.viagaralauncher.action.OPEN_CLOCKS"
     const val EXTRA_OPEN_CLOCKS = "open_clocks"
 

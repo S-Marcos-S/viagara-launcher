@@ -2,7 +2,10 @@
 package dev.viagaralauncher
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,6 +36,8 @@ class MainActivity : ComponentActivity() {
 
     /** Bumped whenever HOME is pressed while we're already showing, so overlays can close. */
     private var homeIntentTick by mutableStateOf(0)
+    private var latestHideStatusBar: Boolean? = null
+    private var isStatusBarPeekActive: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,29 +47,46 @@ class MainActivity : ComponentActivity() {
         handleNetworkStatsIntent(intent)
         handleWallpaperIntent(intent)
         handleClockIntent(intent)
+        handleAgendaIntent(intent)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).show(
-            androidx.core.view.WindowInsetsCompat.Type.statusBars()
-        )
+        window.statusBarColor = AndroidColor.TRANSPARENT
+        window.navigationBarColor = AndroidColor.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            window.attributes = lp
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
         val app = application as ViagaraApp
 
         setContent {
-            val hideStatusBar by app.prefs.hideStatusBar.collectAsState(initial = false)
+            val hideStatusBarPref by app.prefs.hideStatusBar.collectAsState(initial = null)
+            val hideStatusBar = hideStatusBarPref ?: false
             // A short pull-down peeks the status bar, then it slides away again.
             var statusBarPeek by remember { mutableStateOf(false) }
             LaunchedEffect(statusBarPeek) {
+                isStatusBarPeekActive = statusBarPeek
                 if (statusBarPeek) {
                     delay(STATUS_BAR_PEEK_MS)
                     statusBarPeek = false
                 }
             }
-            LaunchedEffect(hideStatusBar, statusBarPeek) {
-                StatusBarFader.setVisible(window, visible = !hideStatusBar || statusBarPeek)
+            LaunchedEffect(hideStatusBarPref, statusBarPeek) {
+                val resolvedHide = hideStatusBarPref ?: return@LaunchedEffect
+                latestHideStatusBar = resolvedHide
+                StatusBarFader.setVisible(window, visible = !resolvedHide || statusBarPeek)
             }
 
             val font by app.prefs.font.collectAsState(initial = AppFont.SYSTEM)
@@ -119,18 +141,31 @@ class MainActivity : ComponentActivity() {
         handleNetworkStatsIntent(intent)
         handleWallpaperIntent(intent)
         handleClockIntent(intent)
+        handleAgendaIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
+        if (latestHideStatusBar == true && !isStatusBarPeekActive) {
+            StatusBarFader.applyImmediate(window, visible = false)
+        }
         dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherResume()
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherResume(this)
         dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
         dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider.refreshWallpaper(this)
-        if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this)) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFile()
+        lifecycleScope.launch(Dispatchers.IO) {
+            dev.viagaralauncher.agenda.AgendaRepository(this@MainActivity).performRollover()
+            dev.viagaralauncher.agenda.AgendaNotificationService(this@MainActivity).scheduleMidnightRollover()
+            if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this@MainActivity)) {
+                dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFileWithStatus(notifyBigCalendar = false)
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && latestHideStatusBar == true && !isStatusBarPeekActive) {
+            StatusBarFader.applyImmediate(window, visible = false)
         }
     }
 
@@ -154,6 +189,16 @@ class MainActivity : ComponentActivity() {
             intent.getBooleanExtra(dev.viagaralauncher.clock.ClockNotificationManager.EXTRA_OPEN_CLOCKS, false)
         ) {
             dev.viagaralauncher.clock.ClockEvents.open()
+        }
+    }
+
+    private fun handleAgendaIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra("open_agenda", false)) {
+            val createTask = intent.getBooleanExtra("create_agenda_task", false)
+            intent.removeExtra("open_agenda")
+            intent.removeExtra("create_agenda_task")
+            dev.viagaralauncher.agenda.AgendaEvents.openAgenda(createTask = createTask)
         }
     }
 

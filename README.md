@@ -80,7 +80,7 @@
 <a id="monitor-de-apps"></a>
 ##  Monitor de Aplicativos
 <p align="center">
-  <img src="docs\screenshots\screenshot_inspection_center.png" width="75%" alt="Monitor de Aplicativos"/>
+  <img src="docs\screenshots\screenshot_inspection_center.png" width="75%" alt="Monitor de Aplicativos (Root)"/>
 </p>
 
 - **Inspecione o que seus apps fazem** Veja consumo de CPU, RAM, Bateria e muito mais.

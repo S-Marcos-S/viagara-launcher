@@ -520,34 +520,21 @@ object UpdateManager {
 
         updateScope.launch {
             try {
-                // 1. Segue redirecionamentos HTTP 302/307 do GitHub Releases até o asset final
-                var currentUrl = update.apkDownloadUrl
-                var conn: HttpURLConnection? = null
-                var redirects = 0
-                while (redirects < 6) {
-                    val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 15000
-                        readTimeout = 25000
-                        instanceFollowRedirects = false
-                        setRequestProperty("User-Agent", "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}")
-                        setRequestProperty("Accept", "*/*")
-                    }
-                    val code = connection.responseCode
-                    if (code in 300..399) {
-                        val location = connection.getHeaderField("Location")
-                        connection.disconnect()
-                        if (!location.isNullOrBlank()) {
-                            currentUrl = location
-                            redirects++
-                            continue
-                        }
-                    }
-                    conn = connection
-                    break
-                }
+                // 1. Follow HTTPS 302/307 redirects safely to final GitHub Release asset
+                val conn = dev.viagaralauncher.security.SecurityValidators.openHttpsWithRedirects(
+                    urlString = update.apkDownloadUrl,
+                    connectTimeoutMs = 15000,
+                    readTimeoutMs = 25000,
+                    headers = mapOf(
+                        "User-Agent" to "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}",
+                        "Accept" to "*/*",
+                    ),
+                )
 
-                if (conn == null || conn.responseCode != 200) {
-                    throw IllegalStateException("Servidor retornou código ${conn?.responseCode ?: "desconhecido"}")
+                if (conn.responseCode != 200) {
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    throw IllegalStateException("Servidor retornou código $code")
                 }
 
                 val totalLength = conn.contentLengthLong.takeIf { it > 0 } ?: update.apkSize

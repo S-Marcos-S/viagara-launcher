@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.TimeZone
@@ -22,12 +23,15 @@ class WallpaperCheckAlarmReceiver : BroadcastReceiver() {
         // Schedule next check immediately
         scheduleNextCheck(appCtx)
 
-        // Perform wallpaper catalog check on background thread
-        CoroutineScope(Dispatchers.IO).launch {
+        // Perform wallpaper catalog check on background thread inside goAsync() window
+        val pendingResult = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 WallpaperRepository.loadCatalog(appCtx)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load catalog during periodic wallpaper check", e)
+            } finally {
+                pendingResult.finish()
             }
         }
     }

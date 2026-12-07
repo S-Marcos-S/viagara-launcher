@@ -31,6 +31,19 @@ val isBetaBuild: Boolean = gitBranchName == "test" || gitBranchName.startsWith("
 
 val buildTimeMillis: Long = System.currentTimeMillis()
 
+fun escapeBuildConfigString(value: String): String =
+    value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+val aptabaseAppKey: String = (System.getenv("APTABASE_APP_KEY")
+    ?: providers.gradleProperty("APTABASE_APP_KEY").orNull
+    ?: "").trim()
+val aptabaseHost: String = (System.getenv("APTABASE_HOST")
+    ?: providers.gradleProperty("APTABASE_HOST").orNull
+    ?: "").trim()
+val sentryDsn: String = (System.getenv("SENTRY_DSN")
+    ?: providers.gradleProperty("SENTRY_DSN").orNull
+    ?: "").trim()
+
 android {
     namespace = "dev.viagaralauncher"
     compileSdk = 35
@@ -38,12 +51,15 @@ android {
     defaultConfig {
         applicationId = "dev.viagaralauncher"
         minSdk = 26
-        versionCode = 285
-        versionName = "0.60.111"
+        versionCode = 305
+        versionName = "0.61.0"
 
         buildConfigField("String", "GIT_SHA", "\"$gitCommitSha\"")
         buildConfigField("Long", "BUILD_TIME_MILLIS", "${buildTimeMillis}L")
         buildConfigField("Boolean", "IS_BETA_BUILD", "$isBetaBuild")
+        buildConfigField("String", "APTABASE_APP_KEY", "\"${escapeBuildConfigString(aptabaseAppKey)}\"")
+        buildConfigField("String", "APTABASE_HOST", "\"${escapeBuildConfigString(aptabaseHost)}\"")
+        buildConfigField("String", "SENTRY_DSN", "\"${escapeBuildConfigString(sentryDsn)}\"")
     }
 
     signingConfigs {
@@ -88,6 +104,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
 
     // Strips the Google dependency-metadata blob from the APK, which otherwise
@@ -128,6 +145,14 @@ dependencies {
 
     implementation("androidx.navigation:navigation-compose:2.8.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Open-source opt-in telemetry and error monitoring (Aptabase + GlitchTip/Sentry SDK)
+    implementation("com.github.aptabase:aptabase-kotlin:0.0.8")
+    implementation("io.sentry:sentry-android:8.67.0")
+
+    // Shizuku API for privileged ADB/shell access without requiring root
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

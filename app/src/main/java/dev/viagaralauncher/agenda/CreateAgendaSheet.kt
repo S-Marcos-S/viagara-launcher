@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.agenda
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
@@ -25,17 +30,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DropdownMenu
@@ -44,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -61,6 +66,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -69,6 +77,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.viagaralauncher.R
+import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.dynamicBorderColor
+import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -83,7 +95,10 @@ fun CreateAgendaSheet(
     activityToEdit: AgendaActivity?,
     onDismissRequest: () -> Unit,
     onSaveActivity: (AgendaActivity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialActivityType: AgendaActivityType = AgendaActivityType.TASK,
+    onDeleteActivity: ((AgendaActivity) -> Unit)? = null,
+    onRevertCompletedActivity: ((AgendaActivity) -> Unit)? = null,
 ) {
     val initialActivity = activityToEdit ?: AgendaActivity(
         id = java.util.UUID.randomUUID().toString(),
@@ -92,6 +107,7 @@ fun CreateAgendaSheet(
         startTime = LocalTime.of(9, 0),
         endTime = LocalTime.of(10, 0),
         isAllDay = true,
+        activityType = initialActivityType,
         notificationSettings = AgendaNotificationSettings(
             isEnabled = true,
             notificationType = AgendaNotificationType.FIFTEEN_MINUTES_BEFORE
@@ -120,30 +136,42 @@ fun CreateAgendaSheet(
     var showInCalendar by remember { mutableStateOf(initialActivity.showInCalendar) }
 
     var notificationSettings by remember { mutableStateOf(initialActivity.notificationSettings) }
+    val sheetContext = LocalContext.current
+    val visibilityService = remember(sheetContext) { AgendaVisibilityService(sheetContext) }
+    var pendingOverlayVisibility by remember { mutableStateOf<AgendaVisibilityLevel?>(null) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    val repetitionOptions = listOf(
-        "Não repetir",
-        "Todos os dias",
-        "Toda semana",
-        "Todo mês",
-        "Todo ano"
-    )
-    val repetitionMapping = mapOf(
-        repetitionOptions[0] to "",
-        repetitionOptions[1] to "DAILY",
-        repetitionOptions[2] to "WEEKLY",
-        repetitionOptions[3] to "MONTHLY",
-        repetitionOptions[4] to "YEARLY"
-    )
+    val customRule = initialActivity.recurrenceRule?.takeIf {
+        it.isNotBlank() && it !in listOf("NONE", "HOURLY", "DAILY", "WEEKLY", "MONTHLY", "YEARLY")
+    }
+    val repetitionOptions = buildList {
+        add("Não repetir")
+        add("A cada hora")
+        add("Todos os dias")
+        add("Toda semana")
+        add("Todo mês")
+        add("Todo ano")
+        if (customRule != null) add("Personalizado")
+    }
+    val repetitionMapping = buildMap {
+        put("Não repetir", "")
+        put("A cada hora", "HOURLY")
+        put("Todos os dias", "DAILY")
+        put("Toda semana", "WEEKLY")
+        put("Todo mês", "MONTHLY")
+        put("Todo ano", "YEARLY")
+        if (customRule != null) put("Personalizado", customRule)
+    }
 
     var selectedRepetition by remember {
         mutableStateOf(
             when (initialActivity.recurrenceRule) {
-                "DAILY" -> repetitionOptions[1]
-                "WEEKLY" -> repetitionOptions[2]
-                "MONTHLY" -> repetitionOptions[3]
-                "YEARLY" -> repetitionOptions[4]
-                else -> repetitionOptions[0]
+                "HOURLY" -> "A cada hora"
+                "DAILY" -> "Todos os dias"
+                "WEEKLY" -> "Toda semana"
+                "MONTHLY" -> "Todo mês"
+                "YEARLY" -> "Todo ano"
+                else -> if (customRule != null) "Personalizado" else "Não repetir"
             }
         )
     }
@@ -208,20 +236,41 @@ fun CreateAgendaSheet(
     }
 
     val dateFormatter = DateTimeFormatter.ofPattern("d 'de' MMMM", Locale("pt", "BR"))
+    val isGlassActive = LocalGlassThemeActive.current
 
-    Surface(
+    BackHandler(onBack = onDismissRequest)
+
+    Box(
         modifier = modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding(),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        color = MaterialTheme.colorScheme.surface
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismissRequest
+            ),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Column(
+        GlassDialogContainer(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            topCornerDp = 24.dp,
+            bottomCornerDp = 0.dp,
+            isGlassActive = isGlassActive,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
+            ) {
             // Drag handle
             Box(
                 modifier = Modifier
@@ -285,33 +334,65 @@ fun CreateAgendaSheet(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        if (title.isNotBlank()) {
-                            val updated = initialActivity.copy(
-                                title = title.trim(),
-                                description = descriptionFieldValue.text.trim().takeIf { it.isNotBlank() },
-                                date = selectedDate.toString(),
-                                categoryColor = selectedPriority,
-                                activityType = selectedActivityType,
-                                startTime = if (hasScheduledTime) startTime else null,
-                                endTime = if (hasScheduledTime) endTime else null,
-                                isAllDay = !hasScheduledTime,
-                                notificationSettings = notificationSettings,
-                                visibility = selectedVisibility,
-                                showInCalendar = showInCalendar,
-                                rollover = rollover,
-                                recurrenceRule = repetitionMapping[selectedRepetition]?.takeIf { it.isNotBlank() },
-                                lastModified = System.currentTimeMillis()
-                            )
-                            onSaveActivity(updated)
-                            onDismissRequest()
-                        }
-                    },
-                    enabled = title.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("Salvar")
+                    if (activityToEdit != null && initialActivity.isCompleted && onRevertCompletedActivity != null) {
+                        IconButton(
+                            onClick = {
+                                onRevertCompletedActivity(initialActivity)
+                                onDismissRequest()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = "Reverter conclusão",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    if (activityToEdit != null && onDeleteActivity != null) {
+                        IconButton(
+                            onClick = { showDeleteConfirmDialog = true }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Excluir",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                val updated = initialActivity.copy(
+                                    title = title.trim(),
+                                    description = descriptionFieldValue.text.trim().takeIf { it.isNotBlank() },
+                                    date = selectedDate.toString(),
+                                    categoryColor = selectedPriority,
+                                    activityType = selectedActivityType,
+                                    startTime = if (hasScheduledTime) startTime else null,
+                                    endTime = if (hasScheduledTime) endTime else null,
+                                    isAllDay = !hasScheduledTime,
+                                    notificationSettings = notificationSettings,
+                                    visibility = selectedVisibility,
+                                    showInCalendar = showInCalendar,
+                                    rollover = rollover,
+                                    recurrenceRule = repetitionMapping[selectedRepetition]?.takeIf { it.isNotBlank() },
+                                    lastModified = System.currentTimeMillis()
+                                )
+                                onSaveActivity(updated)
+                                onDismissRequest()
+                            }
+                        },
+                        enabled = title.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Salvar")
+                    }
                 }
             }
 
@@ -591,13 +672,23 @@ fun CreateAgendaSheet(
                         )
                     }
 
-                    DropdownMenu(
+                    AgendaOptionsMenu(
                         expanded = isRepetitionMenuExpanded,
                         onDismissRequest = { isRepetitionMenuExpanded = false }
                     ) {
                         repetitionOptions.forEach { opt ->
+                            val isSelected = opt == selectedRepetition
                             DropdownMenuItem(
-                                text = { Text(opt) },
+                                text = {
+                                    Text(
+                                        text = opt,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                colors = MenuDefaults.itemColors(
+                                    textColor = MaterialTheme.colorScheme.onSurface
+                                ),
                                 onClick = {
                                     selectedRepetition = opt
                                     isRepetitionMenuExpanded = false
@@ -671,24 +762,45 @@ fun CreateAgendaSheet(
                         )
                     }
 
-                    DropdownMenu(
+                    AgendaOptionsMenu(
                         expanded = isVisibilityExpanded,
                         onDismissRequest = { isVisibilityExpanded = false }
                     ) {
                         AgendaVisibilityLevel.values().forEach { lvl ->
+                            val isSelected = lvl == selectedVisibility
                             DropdownMenuItem(
                                 text = {
-                                    Text(
-                                        when (lvl) {
-                                            AgendaVisibilityLevel.LOW -> "Baixa"
-                                            AgendaVisibilityLevel.MEDIUM -> "Média"
-                                            AgendaVisibilityLevel.HIGH -> "Alta"
-                                        }
-                                    )
+                                    Column {
+                                        Text(
+                                            when (lvl) {
+                                                AgendaVisibilityLevel.LOW -> "Baixa"
+                                                AgendaVisibilityLevel.MEDIUM -> "Média"
+                                                AgendaVisibilityLevel.HIGH -> "Alta"
+                                            },
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            when (lvl) {
+                                                AgendaVisibilityLevel.LOW -> "Notificação padrão"
+                                                AgendaVisibilityLevel.MEDIUM -> "Banner flutuante na tela"
+                                                AgendaVisibilityLevel.HIGH -> "Alerta urgente em tela cheia"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 },
+                                colors = MenuDefaults.itemColors(
+                                    textColor = MaterialTheme.colorScheme.onSurface
+                                ),
                                 onClick = {
-                                    selectedVisibility = lvl
                                     isVisibilityExpanded = false
+                                    if (lvl == AgendaVisibilityLevel.LOW || visibilityService.hasOverlayPermission()) {
+                                        selectedVisibility = lvl
+                                    } else {
+                                        pendingOverlayVisibility = lvl
+                                    }
                                 }
                             )
                         }
@@ -696,6 +808,152 @@ fun CreateAgendaSheet(
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
+        }
+    }
+
+    pendingOverlayVisibility?.let { targetLevel ->
+        Dialog(
+            onDismissRequest = { pendingOverlayVisibility = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { pendingOverlayVisibility = null }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Permissão de sobreposição",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Para exibir alertas flutuantes (Média) ou de tela cheia (Alta) por cima de outros apps, permita que o launcher apareça sobre outros aplicativos.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    selectedVisibility = targetLevel
+                                    pendingOverlayVisibility = null
+                                }
+                            ) {
+                                Text("Usar sem overlay")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    selectedVisibility = targetLevel
+                                    pendingOverlayVisibility = null
+                                    runCatching { sheetContext.startActivity(visibilityService.buildOverlayPermissionIntent()) }
+                                },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Permitir")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirmDialog && activityToEdit != null && onDeleteActivity != null) {
+        Dialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showDeleteConfirmDialog = false }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.88f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.agenda_delete_confirm_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.agenda_delete_confirm_message, initialActivity.title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                                Text(stringResource(R.string.action_cancel))
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    showDeleteConfirmDialog = false
+                                    onDeleteActivity(initialActivity)
+                                    onDismissRequest()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            ) {
+                                Text(stringResource(R.string.agenda_delete_confirm_action))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -707,29 +965,70 @@ fun CreateAgendaSheet(
             initialMinute = if (isPickingStartTime) startTime.minute else endTime.minute,
             is24Hour = true
         )
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text(if (isPickingStartTime) "Horário de início" else "Horário de término") },
-            text = { TimePicker(state = pickerState) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val pickedTime = LocalTime.of(pickerState.hour, pickerState.minute)
-                    if (isPickingStartTime) {
-                        startTime = pickedTime
-                    } else {
-                        endTime = pickedTime
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showTimePicker = false }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.90f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp,
+                    isGlassActive = isGlassActive,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (isPickingStartTime) "Horário de início" else "Horário de término",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        TimePicker(state = pickerState)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showTimePicker = false }) {
+                                Text("Cancelar")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(onClick = {
+                                val pickedTime = LocalTime.of(pickerState.hour, pickerState.minute)
+                                if (isPickingStartTime) {
+                                    startTime = pickedTime
+                                } else {
+                                    endTime = pickedTime
+                                }
+                                showTimePicker = false
+                            }) {
+                                Text("OK")
+                            }
+                        }
                     }
-                    showTimePicker = false
-                }) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) {
-                    Text("Cancelar")
                 }
             }
-        )
+        }
     }
 
     // DatePicker Dialog
@@ -741,34 +1040,51 @@ fun CreateAgendaSheet(
             onDismissRequest = { showDatePicker = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Card(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .wrapContentHeight(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showDatePicker = false }
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    DatePicker(
-                        state = datePickerState,
-                        colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = { showDatePicker = false }) {
-                            Text("Cancelar")
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(onClick = {
-                            datePickerState.selectedDateMillis?.let { millis ->
-                                val utcDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                                selectedDate = utcDate
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .wrapContentHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 20.dp,
+                    isGlassActive = isGlassActive,
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        DatePicker(
+                            state = datePickerState,
+                            colors = DatePickerDefaults.colors(containerColor = Color.Transparent)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showDatePicker = false }) {
+                                Text("Cancelar")
                             }
-                            showDatePicker = false
-                        }) {
-                            Text("OK")
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(onClick = {
+                                datePickerState.selectedDateMillis?.let { millis ->
+                                    val utcDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                                    selectedDate = utcDate
+                                }
+                                showDatePicker = false
+                            }) {
+                                Text("OK")
+                            }
                         }
                     }
                 }
@@ -845,13 +1161,23 @@ fun AgendaNotificationSelectorComponent(
                     )
                 }
 
-                DropdownMenu(
+                AgendaOptionsMenu(
                     expanded = isExpanded,
                     onDismissRequest = { isExpanded = false }
                 ) {
                     AgendaNotificationType.values().forEach { notifType ->
+                        val isSelected = notifType == settings.notificationType
                         DropdownMenuItem(
-                            text = { Text(notifType.getDescription()) },
+                            text = {
+                                Text(
+                                    text = notifType.getDescription(),
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            colors = MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.onSurface
+                            ),
                             onClick = {
                                 onSettingsChanged(
                                     settings.copy(
@@ -874,31 +1200,94 @@ fun AgendaNotificationSelectorComponent(
     }
 
     if (showCustomDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showCustomDialog = false },
-            title = { Text("Minutos antes") },
-            text = {
-                OutlinedTextField(
-                    value = customMinutesInput,
-                    onValueChange = { customMinutesInput = it },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val minutes = customMinutesInput.toIntOrNull() ?: 15
-                    onSettingsChanged(settings.copy(customMinutesBefore = minutes))
-                    showCustomDialog = false
-                }) {
-                    Text("OK")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomDialog = false }) {
-                    Text("Cancelar")
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showCustomDialog = false }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                GlassDialogContainer(
+                    modifier = Modifier
+                        .fillMaxWidth(0.85f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        ),
+                    cornerRadiusDp = 24.dp
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Minutos antes",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = customMinutesInput,
+                            onValueChange = { customMinutesInput = it },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showCustomDialog = false }) {
+                                Text("Cancelar")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(onClick = {
+                                val minutes = customMinutesInput.toIntOrNull() ?: 15
+                                onSettingsChanged(settings.copy(customMinutesBefore = minutes))
+                                showCustomDialog = false
+                            }) {
+                                Text("OK")
+                            }
+                        }
+                    }
                 }
             }
-        )
+        }
     }
+}
+
+@Composable
+private fun AgendaOptionsMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    // Strip surface translucency (e.g. Glass theme) so menu items stay crisp over underlying sheet text.
+    val menuContainerColor = lerp(
+        colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+        colorScheme.primary.copy(alpha = 1f),
+        0.10f,
+    ).copy(alpha = 0.97f)
+
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        shape = RoundedCornerShape(14.dp),
+        containerColor = menuContainerColor,
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.38f)),
+        content = content,
+    )
 }

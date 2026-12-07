@@ -288,21 +288,6 @@ fun HomeScreen(
     var clockMenuExpanded by remember { mutableStateOf(false) }
     var clockMenuOffset by remember { mutableStateOf(DpOffset.Zero) }
 
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                val activity = context as? androidx.activity.ComponentActivity
-                if (activity?.intent?.getBooleanExtra("open_agenda", false) == true) {
-                    onOpenAgenda()
-                    activity.intent.removeExtra("open_agenda")
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
     val view = LocalView.current
 
     // While a padding handle is being dragged we track it locally so layout follows the

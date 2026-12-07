@@ -51,17 +51,23 @@ object ClockRepository {
         // Try downloading remote catalog with cache-busting
         val remoteJson = runCatching {
             val urlWithBuster = "$REMOTE_CATALOG_URL?t=${System.currentTimeMillis()}"
-            val conn = (URL(urlWithBuster).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                requestMethod = "GET"
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("Pragma", "no-cache")
-                setRequestProperty("User-Agent", "ViagaraLauncher")
+            val conn = dev.viagaralauncher.security.SecurityValidators.openHttpsWithRedirects(
+                urlString = urlWithBuster,
+                connectTimeoutMs = 6000,
+                readTimeoutMs = 6000,
+                headers = mapOf(
+                    "Cache-Control" to "no-cache",
+                    "Pragma" to "no-cache",
+                    "User-Agent" to "ViagaraLauncher",
+                ),
+            )
+            try {
+                if (conn.responseCode == 200) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else null
+            } finally {
+                conn.disconnect()
             }
-            if (conn.responseCode == 200) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else null
         }.getOrNull()
 
         if (!remoteJson.isNullOrBlank()) {
@@ -129,11 +135,13 @@ object ClockRepository {
     }
 
     suspend fun getStyleDefinition(context: Context, clockId: String): RemoteClockStyleDefinition? = withContext(Dispatchers.IO) {
-        val styleFile = File(stylesDir(context), "$clockId.json")
+        val safeClockId = dev.viagaralauncher.security.SecurityValidators.sanitizePathSegment(clockId)
+            ?: return@withContext null
+        val styleFile = File(stylesDir(context), "$safeClockId.json")
 
         // 1. Try fetching from updated assets first
         val assetJson = runCatching {
-            context.assets.open("clocks/styles/$clockId.json").bufferedReader().use { it.readText() }
+            context.assets.open("clocks/styles/$safeClockId.json").bufferedReader().use { it.readText() }
         }.getOrNull()
         if (!assetJson.isNullOrBlank()) {
             val parsed = parseStyleJson(assetJson)
@@ -152,18 +160,22 @@ object ClockRepository {
             }
         }
 
-        // 3. Try fetching from remote GitHub
-        val remoteUrl = "$GITHUB_RAW_BASE/styles/$clockId.json?t=${System.currentTimeMillis()}"
+        // 3. Try fetching from remote GitHub over HTTPS
+        val remoteUrl = "$GITHUB_RAW_BASE/styles/$safeClockId.json?t=${System.currentTimeMillis()}"
         val remoteJson = runCatching {
-            val conn = (URL(remoteUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "ViagaraLauncher")
+            val conn = dev.viagaralauncher.security.SecurityValidators.openHttpsWithRedirects(
+                urlString = remoteUrl,
+                connectTimeoutMs = 6000,
+                readTimeoutMs = 6000,
+                headers = mapOf("User-Agent" to "ViagaraLauncher"),
+            )
+            try {
+                if (conn.responseCode == 200) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else null
+            } finally {
+                conn.disconnect()
             }
-            if (conn.responseCode == 200) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else null
         }.getOrNull()
 
         if (!remoteJson.isNullOrBlank()) {
@@ -230,8 +242,10 @@ object ClockRepository {
     }
 
     suspend fun loadCustomFont(context: Context, element: ClockTextElement): FontFamily? = withContext(Dispatchers.IO) {
-        val fileName = element.fontFileName
+        val rawFileName = element.fontFileName
             ?: element.fontUrl?.substringAfterLast("/")?.substringBefore("?")
+            ?: return@withContext null
+        val fileName = dev.viagaralauncher.security.SecurityValidators.sanitizePathSegment(rawFileName)
             ?: return@withContext null
 
         val localFontFile = File(fontsDir(context), fileName)
@@ -253,7 +267,7 @@ object ClockRepository {
             return@withContext runCatching { FontFamily(Font(localFontFile)) }.getOrNull()
         }
 
-        // If fontUrl provided, attempt download
+        // If fontUrl provided, attempt HTTPS download
         val url = element.fontUrl ?: "$GITHUB_RAW_BASE/fonts/$fileName"
         val downloaded = downloadFont(url, localFontFile)
         if (downloaded && localFontFile.exists()) {
@@ -265,21 +279,25 @@ object ClockRepository {
 
     private fun downloadFont(urlStr: String, destFile: File): Boolean {
         return runCatching {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 8000
-                readTimeout = 8000
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "ViagaraLauncher")
-            }
-            if (conn.responseCode == 200) {
-                conn.inputStream.use { input ->
-                    FileOutputStream(destFile).use { output ->
-                        input.copyTo(output)
+            val conn = dev.viagaralauncher.security.SecurityValidators.openHttpsWithRedirects(
+                urlString = urlStr,
+                connectTimeoutMs = 8000,
+                readTimeoutMs = 8000,
+                headers = mapOf("User-Agent" to "ViagaraLauncher"),
+            )
+            try {
+                if (conn.responseCode == 200) {
+                    conn.inputStream.use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            input.copyTo(output)
+                        }
                     }
+                    true
+                } else {
+                    false
                 }
-                true
-            } else {
-                false
+            } finally {
+                conn.disconnect()
             }
         }.getOrDefault(false)
     }
