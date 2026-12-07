@@ -78,6 +78,8 @@ class AgendaNotificationService(private val context: Context) {
         val notificationTime = calculateNotificationTime(activity)
         val triggerTime = getTriggerTime(activity.date, notificationTime)
 
+        val recurrenceService = AgendaRecurrenceService()
+
         if (triggerTime <= System.currentTimeMillis() &&
             activity.recurrenceRule != null &&
             activity.recurrenceRule != "NONE" &&
@@ -85,7 +87,6 @@ class AgendaNotificationService(private val context: Context) {
             !activity.id.contains("_")
         ) {
             cancelActivityNotifications(activity)
-            val recurrenceService = AgendaRecurrenceService()
             val baseDate = try { LocalDate.parse(activity.date) } catch (_: Exception) { LocalDate.now() }
             val nextTwoYears = LocalDate.now().plusYears(2)
             val instances = recurrenceService.generateRecurringInstances(activity, baseDate, nextTwoYears)
