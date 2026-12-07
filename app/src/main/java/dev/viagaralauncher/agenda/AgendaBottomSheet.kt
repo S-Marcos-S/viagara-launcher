@@ -162,7 +162,6 @@ fun AgendaBottomSheet(
     fun refreshSyncAndRollover(showToast: Boolean = false) {
         scope.launch {
             repository.performRollover()
-            val syncFileExistsBefore = runCatching { AgendaSyncService.getSyncFile().exists() }.getOrDefault(false)
             val status = AgendaSyncService(context).syncWithLocalFileWithStatus(notifyBigCalendar = false)
             syncStatus = status
             if (showToast) {
@@ -171,15 +170,13 @@ fun AgendaBottomSheet(
                         context.getString(R.string.agenda_sync_permission_prompt)
                     AgendaSyncStatus.NOT_INSTALLED ->
                         context.getString(R.string.agenda_sync_big_calendar_missing)
+                    AgendaSyncStatus.AWAITING_BIG_CALENDAR ->
+                        context.getString(R.string.agenda_sync_open_big_calendar_hint)
                     AgendaSyncStatus.ERROR ->
                         context.getString(R.string.agenda_sync_error)
                     AgendaSyncStatus.SUCCESS -> {
                         val count = repository.activities.first().size
-                        if (!syncFileExistsBefore) {
-                            context.getString(R.string.agenda_sync_open_big_calendar_hint)
-                        } else {
-                            context.getString(R.string.agenda_sync_success_count, count)
-                        }
+                        context.getString(R.string.agenda_sync_success_count, count)
                     }
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -523,7 +520,7 @@ fun AgendaBottomSheet(
                                             color = colorScheme.onErrorContainer,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        TextButton(
+                                            TextButton(
                                             onClick = {
                                                 runCatching {
                                                     context.startActivity(AgendaSyncService.createStoragePermissionIntent(context))
@@ -534,6 +531,46 @@ fun AgendaBottomSheet(
                                                 text = stringResource(R.string.agenda_sync_grant_permission),
                                                 fontWeight = FontWeight.Bold,
                                                 color = colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (syncStatus == AgendaSyncStatus.AWAITING_BIG_CALENDAR) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Sync,
+                                            contentDescription = null,
+                                            tint = colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.agenda_sync_awaiting_big_calendar),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                AgendaSyncService.createLaunchBigCalendarIntent(context)?.let { intent ->
+                                                    runCatching { context.startActivity(intent) }
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.agenda_sync_open_app),
+                                                fontWeight = FontWeight.Bold,
+                                                color = colorScheme.onPrimaryContainer
                                             )
                                         }
                                     }

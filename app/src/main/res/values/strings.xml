@@ -1294,7 +1294,9 @@
     <string name="agenda_sync_grant_permission">Allow</string>
     <string name="agenda_sync_big_calendar_missing">Big Calendar is not installed.</string>
     <string name="agenda_sync_error">Failed to sync with Big Calendar.</string>
-    <string name="agenda_sync_open_big_calendar_hint">Sync file created. Open Big Calendar and grant storage access to complete sync.</string>
+    <string name="agenda_sync_open_big_calendar_hint">Open Big Calendar once to recreate the sync file.</string>
+    <string name="agenda_sync_awaiting_big_calendar">Open Big Calendar to initialize sync.</string>
+    <string name="agenda_sync_open_app">Open</string>
     <string name="agenda_sync_success_count">Synced with Big Calendar (%1$d items)</string>
     <string name="agenda_pending_items_title">Pending Items</string>
     <string name="agenda_pending_items_message">You still have unchecked items in this task\'s checklist. Are you sure you want to complete it?</string>

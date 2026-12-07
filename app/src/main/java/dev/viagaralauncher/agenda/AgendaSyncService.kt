@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import dev.viagaralauncher.widget.AgendaListWidgetProvider
@@ -17,13 +18,14 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.time.LocalDateTime
 
 enum class AgendaSyncStatus {
     SUCCESS,
     NOT_INSTALLED,
     PERMISSION_REQUIRED,
+    AWAITING_BIG_CALENDAR,
     ERROR
 }
 
@@ -71,13 +73,52 @@ class AgendaSyncService(private val context: Context) {
             }
         }
 
+        fun createLaunchBigCalendarIntent(context: Context): Intent? {
+            return context.packageManager.getLaunchIntentForPackage(BIG_CALENDAR_PKG)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+
         fun getSyncFile(): File {
             val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
             val appDir = File(docsDir, "TheBigCalendar")
-            if (!appDir.exists()) {
-                appDir.mkdirs()
-            }
             return File(appDir, SYNC_FILE_NAME)
+        }
+
+        /**
+         * On Android 10+, files in Documents/ are owned in MediaStore by the creating app.
+         * Since Big Calendar may run without MANAGE_EXTERNAL_STORAGE, it can only read/write
+         * TBCalendar_Sync_Data.json if com.mss.thebigcalendar owns the file.
+         */
+        @Suppress("InlinedApi")
+        internal fun isSyncFileOwnedBySelf(context: Context, file: File): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+            return runCatching {
+                val projection = arrayOf(
+                    MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
+                    MediaStore.MediaColumns.DATA
+                )
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+                val selectionArgs = arrayOf(file.name)
+                context.contentResolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    projection,
+                    selection,
+                    selectionArgs,
+                    null
+                )?.use { cursor ->
+                    val ownerCol = cursor.getColumnIndex(MediaStore.MediaColumns.OWNER_PACKAGE_NAME)
+                    val dataCol = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    while (cursor.moveToNext()) {
+                        val path = if (dataCol >= 0) cursor.getString(dataCol) else null
+                        if (path == null || path == file.absolutePath) {
+                            val owner = if (ownerCol >= 0) cursor.getString(ownerCol) else null
+                            if (owner == context.packageName) return@runCatching true
+                        }
+                    }
+                }
+                false
+            }.getOrDefault(false)
         }
     }
 
@@ -98,7 +139,13 @@ class AgendaSyncService(private val context: Context) {
             syncMutex.withLock {
                 try {
                     val file = getSyncFile()
-                    if (file.exists() && file.canRead() && file.length() > 0) {
+
+                    if (!file.exists()) {
+                        // Let Big Calendar create the file so it retains MediaStore ownership
+                        return@withContext AgendaSyncStatus.AWAITING_BIG_CALENDAR
+                    }
+
+                    if (file.canRead() && file.length() > 0) {
                         val content = file.readText(Charsets.UTF_8)
                         val cleanContent = content.trim { it <= ' ' || it == '\u0000' }
                         if (cleanContent.isNotEmpty() && (cleanContent.startsWith("{") || cleanContent.startsWith("["))) {
@@ -112,8 +159,17 @@ class AgendaSyncService(private val context: Context) {
                         }
                     }
 
-                    // Write merged state back to shared sync file
-                    val wrote = writeSyncFileInternal(notifyBigCalendar = notifyBigCalendar)
+                    // If Viagara previously created/replaced the sync file, remove it after importing
+                    // so Big Calendar can recreate it with com.mss.thebigcalendar MediaStore ownership.
+                    if (isSyncFileOwnedBySelf(context, file)) {
+                        Log.i(TAG, "Removing launcher-owned sync file so Big Calendar can own it")
+                        file.delete()
+                        File(file.parentFile, "${file.name}.tmp").takeIf { it.exists() }?.delete()
+                        AgendaListWidgetProvider.notifyDataChanged(context)
+                        return@withContext AgendaSyncStatus.AWAITING_BIG_CALENDAR
+                    }
+
+                    val wrote = writeSyncFileInPlaceInternal(file, notifyBigCalendar = notifyBigCalendar)
                     AgendaListWidgetProvider.notifyDataChanged(context)
                     if (wrote) AgendaSyncStatus.SUCCESS else AgendaSyncStatus.ERROR
                 } catch (e: SecurityException) {
@@ -132,18 +188,21 @@ class AgendaSyncService(private val context: Context) {
                 return@withContext false
             }
             syncMutex.withLock {
-                writeSyncFileInternal(notifyBigCalendar = notifyBigCalendar)
+                val file = getSyncFile()
+                if (!file.exists() || isSyncFileOwnedBySelf(context, file)) {
+                    // Never create or replace the file from Viagara so Big Calendar keeps ownership
+                    return@withContext false
+                }
+                writeSyncFileInPlaceInternal(file, notifyBigCalendar = notifyBigCalendar)
             }
         }
 
-    private suspend fun writeSyncFileInternal(notifyBigCalendar: Boolean): Boolean {
+    /**
+     * Overwrites the existing sync file in-place without unlinking/renaming it so that
+     * Big Calendar's MediaStore ownership (OWNER_PACKAGE_NAME) is preserved on Android 11+.
+     */
+    private suspend fun writeSyncFileInPlaceInternal(file: File, notifyBigCalendar: Boolean): Boolean {
         return try {
-            val file = getSyncFile()
-            val parentDir = file.parentFile
-            if (parentDir != null && !parentDir.exists()) {
-                parentDir.mkdirs()
-            }
-
             val active = repository.activities.first()
                 .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
             val completed = repository.completedActivities.first()
@@ -159,21 +218,14 @@ class AgendaSyncService(private val context: Context) {
                 put("deletedActivities", JSONArray().apply { deleted.forEach { put(it) } })
             }
 
-            val jsonString = root.toString()
-            val tempFile = File(file.parentFile, "${file.name}.tmp")
-            FileOutputStream(tempFile).use { fos ->
-                fos.write(jsonString.toByteArray(Charsets.UTF_8))
-                fos.flush()
+            val bytes = root.toString().toByteArray(Charsets.UTF_8)
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.setLength(0L)
+                raf.write(bytes)
                 try {
-                    fos.fd.sync()
+                    raf.fd.sync()
                 } catch (_: Exception) {
                 }
-            }
-            if (tempFile.exists() && tempFile.length() > 0) {
-                if (file.exists()) {
-                    file.delete()
-                }
-                tempFile.renameTo(file)
             }
 
             if (notifyBigCalendar) {
@@ -184,7 +236,7 @@ class AgendaSyncService(private val context: Context) {
             }
             true
         } catch (e: Exception) {
-            Log.e(TAG, "Error writing sync file: ${e.message}", e)
+            Log.e(TAG, "Error writing sync file in place: ${e.message}", e)
             false
         }
     }

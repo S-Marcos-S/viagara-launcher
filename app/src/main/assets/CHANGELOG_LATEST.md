@@ -1,5 +1,4 @@
-### 🚀 Novidades da Versão v0.60.116
+### 🚀 Novidades da Versão v0.60.117
 
-- **Tema Liquid Glass na Agenda:** Aplicado o container refrativo `GlassDialogContainer` na folha da agenda, criação de compromissos, diálogos e janela de Santos Católicos.
-- **Lista Diária Limpa:** Removida a lista acumulada de itens atrasados para destacar imediatamente os compromissos de Hoje, Amanhã e próximos dias.
-- **Feedback de Sincronização:** Retorno visual claro ao sincronizar manualmente com o Big Calendar.
+- **Correção Definitiva de Sincronização (Android 11+):** Preservada a propriedade de arquivo do Big Calendar (`MediaStore`) gravando atualizações in-place sem apagar/recriar `TBCalendar_Sync_Data.json`, permitindo sincronização mesmo sem acesso total no Big Calendar.
+- **Atalho de Inicialização:** Adicionado banner na agenda para abrir o Big Calendar diretamente quando o arquivo compartilhado ainda precisar ser gerado por ele.
