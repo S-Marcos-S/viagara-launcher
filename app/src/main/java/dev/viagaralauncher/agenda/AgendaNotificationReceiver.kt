@@ -13,31 +13,48 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+/**
+ * Receiver for protected system agenda/boot/time broadcasts.
+ */
 class AgendaNotificationReceiver : BroadcastReceiver() {
 
-    companion object {
-        private const val TAG = "AgendaReceiver"
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> AgendaBroadcastHandler.dispatch(context, intent, goAsync())
+        }
     }
+}
+
+/**
+ * Non-exported receiver for internal agenda alarms and notification action PendingIntents.
+ */
+class AgendaActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val pendingResult = goAsync()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        when (intent.action) {
+            AgendaNotificationService.ACTION_VIEW_ACTIVITY,
+            AgendaNotificationService.ACTION_SNOOZE,
+            AgendaNotificationService.ACTION_DISMISS,
+            AgendaNotificationService.ACTION_MIDNIGHT_ROLLOVER -> AgendaBroadcastHandler.dispatch(context, intent, goAsync())
+        }
+    }
+}
 
+private object AgendaBroadcastHandler {
+    private const val TAG = "AgendaReceiver"
+
+    fun dispatch(context: Context, intent: Intent, pendingResult: BroadcastReceiver.PendingResult) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
             try {
                 when (intent.action) {
-                    AgendaNotificationService.ACTION_VIEW_ACTIVITY -> {
-                        handleViewActivity(context, intent)
-                    }
-                    AgendaNotificationService.ACTION_SNOOZE -> {
-                        handleSnooze(context, intent)
-                    }
-                    AgendaNotificationService.ACTION_DISMISS -> {
-                        handleDismiss(context, intent)
-                    }
-                    Intent.ACTION_BOOT_COMPLETED -> {
-                        handleBootCompleted(context)
-                    }
+                    AgendaNotificationService.ACTION_VIEW_ACTIVITY -> handleViewActivity(context, intent)
+                    AgendaNotificationService.ACTION_SNOOZE -> handleSnooze(context, intent)
+                    AgendaNotificationService.ACTION_DISMISS -> handleDismiss(context, intent)
+                    Intent.ACTION_BOOT_COMPLETED -> handleBootCompleted(context)
                     AgendaNotificationService.ACTION_MIDNIGHT_ROLLOVER,
                     Intent.ACTION_DATE_CHANGED,
                     Intent.ACTION_TIME_CHANGED,
@@ -67,16 +84,14 @@ class AgendaNotificationReceiver : BroadcastReceiver() {
         val baseActivity = activities.find { it.id == baseId }
 
         if (baseActivity == null || baseActivity.isCompleted) {
-            val notificationService = AgendaNotificationService(context)
-            notificationService.cancelNotification(activityId)
+            AgendaNotificationService(context).cancelNotification(activityId)
             return
         }
 
         if (!baseActivity.notificationSettings.isEnabled ||
             baseActivity.notificationSettings.notificationType == AgendaNotificationType.NONE
         ) {
-            val notificationService = AgendaNotificationService(context)
-            notificationService.cancelNotification(activityId)
+            AgendaNotificationService(context).cancelNotification(activityId)
             return
         }
 
@@ -90,30 +105,22 @@ class AgendaNotificationReceiver : BroadcastReceiver() {
 
         if (!isRecurring) {
             if (alarmDate.isNotBlank() && alarmDate != baseActivity.date) {
-                val notificationService = AgendaNotificationService(context)
-                notificationService.cancelNotification(activityId)
+                AgendaNotificationService(context).cancelNotification(activityId)
                 return
             }
-        } else {
-            if (alarmDate.isNotBlank() && baseActivity.excludedDates.contains(alarmDate)) {
-                val notificationService = AgendaNotificationService(context)
-                notificationService.cancelNotification(activityId)
-                return
-            }
+        } else if (alarmDate.isNotBlank() && baseActivity.excludedDates.contains(alarmDate)) {
+            AgendaNotificationService(context).cancelNotification(activityId)
+            return
         }
 
         val realActivity = if (isRecurring) {
-            baseActivity.copy(
-                id = activityId,
-                date = alarmDate
-            )
+            baseActivity.copy(id = activityId, date = alarmDate)
         } else {
             baseActivity
         }
 
         withContext(Dispatchers.Main) {
-            val notificationService = AgendaNotificationService(context)
-            notificationService.showNotification(realActivity)
+            AgendaNotificationService(context).showNotification(realActivity)
         }
 
         if (isRecurring) {
@@ -128,8 +135,7 @@ class AgendaNotificationReceiver : BroadcastReceiver() {
                     id = "${baseActivity.id}_$nextOccurrence",
                     date = nextOccurrence.toString()
                 )
-                val notificationService = AgendaNotificationService(context)
-                notificationService.scheduleNotification(nextActivity)
+                AgendaNotificationService(context).scheduleNotification(nextActivity)
             }
         }
     }
@@ -160,11 +166,8 @@ class AgendaNotificationReceiver : BroadcastReceiver() {
 
     private suspend fun handleDismiss(context: Context, intent: Intent) {
         val activityId = intent.getStringExtra(AgendaNotificationService.EXTRA_ACTIVITY_ID) ?: return
-        val notificationService = AgendaNotificationService(context)
-        notificationService.cancelNotification(activityId)
-
-        val repository = AgendaRepository(context)
-        repository.markAsCompleted(activityId)
+        AgendaNotificationService(context).cancelNotification(activityId)
+        AgendaRepository(context).markAsCompleted(activityId)
     }
 
     private suspend fun handleBootCompleted(context: Context) {

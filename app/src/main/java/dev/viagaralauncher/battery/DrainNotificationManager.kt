@@ -146,7 +146,7 @@ class DrainNotificationManager private constructor(
         val resetIntent = PendingIntent.getBroadcast(
             context,
             1,
-            Intent(context, DrainNotificationReceiver::class.java).apply {
+            Intent(context, DrainActionReceiver::class.java).apply {
                 action = DrainNotificationReceiver.ACTION_RESET
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

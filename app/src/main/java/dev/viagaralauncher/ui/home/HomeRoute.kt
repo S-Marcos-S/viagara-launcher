@@ -170,6 +170,10 @@ fun HomeRoute(
     val hasPromptedDefaultLauncher by app.prefs.hasPromptedDefaultLauncher.collectAsState(initial = true)
     var showDefaultLauncherDialog by remember { mutableStateOf(false) }
 
+    val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
+    val telemetryPromptShown by app.prefs.telemetryPromptShown.collectAsState(initial = true)
+    var showTelemetryDialog by remember { mutableStateOf(false) }
+
     LaunchedEffect(hasPromptedDefaultLauncher) {
         if (!hasPromptedDefaultLauncher) {
             if (DefaultLauncherUtil.isDefaultLauncher(context)) {
@@ -178,6 +182,13 @@ fun HomeRoute(
                 delay(500)
                 showDefaultLauncherDialog = true
             }
+        }
+    }
+
+    LaunchedEffect(hasPromptedDefaultLauncher, showDefaultLauncherDialog, telemetryPromptShown, telemetryEnabled) {
+        if (hasPromptedDefaultLauncher && !showDefaultLauncherDialog && !telemetryPromptShown && !telemetryEnabled) {
+            delay(400)
+            showTelemetryDialog = true
         }
     }
 
@@ -781,6 +792,27 @@ fun HomeRoute(
                         app.prefs.setHasPromptedDefaultLauncher(true)
                     }
                     DefaultLauncherUtil.requestSetDefaultLauncher(context)
+                },
+            )
+        }
+
+        if (showTelemetryDialog) {
+            TelemetryOptInDialog(
+                onDecline = {
+                    showTelemetryDialog = false
+                    scope.launch {
+                        app.prefs.setTelemetryEnabled(false)
+                        app.prefs.setTelemetryPromptShown(true)
+                        dev.viagaralauncher.telemetry.TelemetryManager.applyConsent(context, false)
+                    }
+                },
+                onAccept = {
+                    showTelemetryDialog = false
+                    scope.launch {
+                        app.prefs.setTelemetryEnabled(true)
+                        app.prefs.setTelemetryPromptShown(true)
+                        dev.viagaralauncher.telemetry.TelemetryManager.applyConsent(context, true)
+                    }
                 },
             )
         }

@@ -114,7 +114,7 @@ class AgendaNotificationService(private val context: Context) {
             "${activity.id}_${activity.date}"
         }
 
-        val intent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+        val intent = Intent(context, AgendaActionReceiver::class.java).apply {
             action = ACTION_VIEW_ACTIVITY
             putExtra(EXTRA_ACTIVITY_ID, activityIdForNotification)
             putExtra(EXTRA_ACTIVITY_TITLE, activity.title)
@@ -148,12 +148,12 @@ class AgendaNotificationService(private val context: Context) {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error scheduling alarm for ${activity.title}", e)
+            Log.e(TAG, "Error scheduling alarm for activity id=${activity.id}", e)
         }
     }
 
     fun cancelNotification(activityId: String) {
-        val intent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+        val intent = Intent(context, AgendaActionReceiver::class.java).apply {
             action = ACTION_VIEW_ACTIVITY
         }
         val pendingIntent = PendingIntent.getBroadcast(
@@ -166,7 +166,7 @@ class AgendaNotificationService(private val context: Context) {
 
         if (activityId.contains("_")) {
             val baseId = activityId.split("_")[0]
-            val baseIntent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+            val baseIntent = Intent(context, AgendaActionReceiver::class.java).apply {
                 action = ACTION_VIEW_ACTIVITY
             }
             val basePending = PendingIntent.getBroadcast(
@@ -256,7 +256,7 @@ class AgendaNotificationService(private val context: Context) {
 
     private fun createSnoozePendingIntent(activity: AgendaActivity, minutes: Int): PendingIntent? {
         return try {
-            val intent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+            val intent = Intent(context, AgendaActionReceiver::class.java).apply {
                 action = ACTION_SNOOZE
                 putExtra(EXTRA_ACTIVITY_ID, activity.id)
                 putExtra("snooze_minutes", minutes)
@@ -274,7 +274,7 @@ class AgendaNotificationService(private val context: Context) {
 
     private fun createDismissPendingIntent(activity: AgendaActivity): PendingIntent? {
         return try {
-            val intent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+            val intent = Intent(context, AgendaActionReceiver::class.java).apply {
                 action = ACTION_DISMISS
                 putExtra(EXTRA_ACTIVITY_ID, activity.id)
             }
@@ -325,7 +325,7 @@ class AgendaNotificationService(private val context: Context) {
      */
     fun scheduleMidnightRollover() {
         try {
-            val intent = Intent(context, AgendaNotificationReceiver::class.java).apply {
+            val intent = Intent(context, AgendaActionReceiver::class.java).apply {
                 action = ACTION_MIDNIGHT_ROLLOVER
             }
             val pendingIntent = PendingIntent.getBroadcast(

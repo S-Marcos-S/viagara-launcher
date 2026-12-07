@@ -615,7 +615,8 @@ object AppRootInspector {
      * Executes force-stop on the app via root.
      */
     suspend fun forceStopApp(packageName: String): Boolean = withContext(Dispatchers.IO) {
-        val basePkg = packageName.substringBefore(":")
+        val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
+            ?: return@withContext false
         val result = runSuCommand("am force-stop $basePkg")
         result.isSuccess
     }
@@ -624,6 +625,7 @@ object AppRootInspector {
      * Kills a specific process PID via root.
      */
     suspend fun killProcess(pid: Int): Boolean = withContext(Dispatchers.IO) {
+        if (pid <= 0) return@withContext false
         val result = runSuCommand("kill -9 $pid")
         result.isSuccess
     }
@@ -632,7 +634,8 @@ object AppRootInspector {
      * Uninstalls the app via root.
      */
     suspend fun uninstallApp(packageName: String): Boolean = withContext(Dispatchers.IO) {
-        val basePkg = packageName.substringBefore(":")
+        val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
+            ?: return@withContext false
         val result = runSuCommand("pm uninstall $basePkg")
         result.isSuccess
     }
@@ -641,7 +644,8 @@ object AppRootInspector {
      * Clears internal and external caches for the app via root.
      */
     suspend fun clearAppCache(packageName: String): Boolean = withContext(Dispatchers.IO) {
-        val basePkg = packageName.substringBefore(":")
+        val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
+            ?: return@withContext false
         val cmd = "rm -rf /data/data/$basePkg/cache/* /data/data/$basePkg/code_cache/* /sdcard/Android/data/$basePkg/cache/* 2>/dev/null"
         val result = runSuCommand(cmd)
         result.isSuccess
@@ -652,7 +656,8 @@ object AppRootInspector {
      */
     fun launchApp(context: Context, packageName: String): Boolean {
         return runCatching {
-            val basePkg = packageName.substringBefore(":")
+            val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
+                ?: return false
             val intent = context.packageManager.getLaunchIntentForPackage(basePkg)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
@@ -667,7 +672,8 @@ object AppRootInspector {
      * Prevents the app from running in the background via root.
      */
     suspend fun restrictBackgroundUsage(packageName: String, context: Context? = null): Boolean = withContext(Dispatchers.IO) {
-        val basePkg = packageName.substringBefore(":")
+        val basePkg = dev.viagaralauncher.security.SecurityValidators.sanitizePackageName(packageName)
+            ?: return@withContext false
         val targetUid = context?.let { ctx ->
             runCatching {
                 ctx.packageManager.getPackageUid(basePkg, 0)

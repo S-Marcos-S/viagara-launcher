@@ -1,5 +1,5 @@
-### 🚀 Novidades da Versão v0.60.120
+### 🔒 Novidades da Versão v0.60.121
 
-- **Correção de Exclusão e Reversão na Agenda:** Aumentada a área de toque de checkbox, exclusão e adição de botão explícito de **Reverter conclusão** para tarefas finalizadas.
-- **Edição Completa:** Adicionados botões de **Excluir** e **Reverter** dentro da janela de edição de agendamentos (`CreateAgendaSheet`), evitando duplicação ao editar itens concluídos.
-- **Tratamento Seguro de Instâncias:** Corrigido o tratamento de IDs compostos (`_yyyy-MM-dd`) ao apagar ou reverter tarefas concluídas e recorrentes.
+- **Telemetria Open-Source Opt-In:** Implementação de monitoramento opcional via **Aptabase** (usuários ativos anônimos) e **GlitchTip / Sentry SDK** (logs de erros e falhas), desativado por padrão até confirmação explícita do usuário.
+- **Segurança Privilegiada (Root / Visualizer):** Verificação de assinatura e versão do APK antes de instalação via root, validação rigorosa de nomes de pacote antes de comandos `su`, validação de UID no socket do visualizador de áudio e remoção de caminhos inseguros em `/data/local/tmp`.
+- **Proteção de Rede, Backup e Receivers:** Bloqueio de tráfego HTTP cleartext, validação HTTPS em redirecionamentos, limites de descompressão ZIP em backups, desativação de `allowBackup`, correção de `goAsync()` e isolamento de receivers internos.

@@ -252,12 +252,19 @@ object BackupManager {
         }
     }
 
+    private const val MAX_BACKUP_ARCHIVE_BYTES = 32L * 1024L * 1024L
+    private const val MAX_ZIP_TEXT_ENTRY_BYTES = 8L * 1024L * 1024L
+    private const val MAX_ZIP_WALLPAPER_BYTES = 24L * 1024L * 1024L
+
     private suspend fun restoreFromInputStream(
         context: Context,
         prefs: Prefs,
         inputStream: InputStream,
     ): BackupMeta {
-        val bytes = inputStream.readBytes()
+        val bytes = dev.viagaralauncher.security.SecurityValidators.readStreamBounded(
+            inputStream,
+            MAX_BACKUP_ARCHIVE_BYTES,
+        )
         if (bytes.size < 4) {
             throw IllegalArgumentException("Arquivo de backup vazio ou inválido")
         }
@@ -299,7 +306,9 @@ object BackupManager {
             while (entry != null) {
                 when (entry.name) {
                     META_ENTRY -> {
-                        val text = zis.bufferedReader(Charsets.UTF_8).readText()
+                        val text = dev.viagaralauncher.security.SecurityValidators
+                            .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                            .toString(Charsets.UTF_8)
                         val json = JSONObject(text)
                         meta = BackupMeta(
                             versionCode = json.optInt("versionCode", 1),
@@ -312,25 +321,28 @@ object BackupManager {
                         )
                     }
                     PREFS_ENTRY -> {
-                        preferencesJson = zis.bufferedReader(Charsets.UTF_8).readText()
+                        preferencesJson = dev.viagaralauncher.security.SecurityValidators
+                            .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                            .toString(Charsets.UTF_8)
                     }
                     AGENDA_ENTRY -> {
-                        agendaJson = zis.bufferedReader(Charsets.UTF_8).readText()
+                        agendaJson = dev.viagaralauncher.security.SecurityValidators
+                            .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                            .toString(Charsets.UTF_8)
                     }
                     DAILY_HISTORY_ENTRY -> {
-                        dailyHistoryJson = zis.bufferedReader(Charsets.UTF_8).readText()
+                        dailyHistoryJson = dev.viagaralauncher.security.SecurityValidators
+                            .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                            .toString(Charsets.UTF_8)
                     }
                     ANOMALY_HISTORY_ENTRY -> {
-                        anomalyHistoryJson = zis.bufferedReader(Charsets.UTF_8).readText()
+                        anomalyHistoryJson = dev.viagaralauncher.security.SecurityValidators
+                            .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                            .toString(Charsets.UTF_8)
                     }
                     WALLPAPER_ENTRY -> {
-                        val baos = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        var len: Int
-                        while (zis.read(buffer).also { len = it } != -1) {
-                            baos.write(buffer, 0, len)
-                        }
-                        wallpaperBytes = baos.toByteArray()
+                        wallpaperBytes = dev.viagaralauncher.security.SecurityValidators
+                            .readStreamBounded(zis, MAX_ZIP_WALLPAPER_BYTES)
                     }
                 }
                 zis.closeEntry()

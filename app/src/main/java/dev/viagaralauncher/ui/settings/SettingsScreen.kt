@@ -171,6 +171,8 @@ fun SettingsScreen(
     onOpenBackupSettings: () -> Unit = {},
     isBetaTester: Boolean = false,
     onSetIsBetaTester: (Boolean) -> Unit = {},
+    telemetryEnabled: Boolean = false,
+    onSetTelemetryEnabled: (Boolean) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val surface = MaterialTheme.colorScheme.surface
@@ -604,6 +606,13 @@ fun SettingsScreen(
                         detail = stringResource(R.string.settings_beta_tester_detail),
                         checked = isBetaTester,
                         onCheckedChange = onSetIsBetaTester,
+                    )
+                    RowDivider()
+                    SwitchRowWithDetail(
+                        label = stringResource(R.string.settings_telemetry_title),
+                        detail = stringResource(R.string.settings_telemetry_detail),
+                        checked = telemetryEnabled,
+                        onCheckedChange = onSetTelemetryEnabled,
                     )
 
                     if (showCurrentChangelog) {

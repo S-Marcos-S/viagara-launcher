@@ -1313,4 +1313,10 @@
     <string name="agenda_widget_tomorrow">Tomorrow</string>
     <string name="agenda_widget_config_title">Configure Task Widget</string>
     <string name="agenda_widget_transparency">Background transparency</string>
+    <string name="settings_telemetry_title">Open-Source Diagnostics</string>
+    <string name="settings_telemetry_detail">Opt-in anonymous active users and error logs (Aptabase &amp; GlitchTip)</string>
+    <string name="telemetry_prompt_title">Share Anonymous Diagnostics?</string>
+    <string name="telemetry_prompt_message">Help improve Viagara Launcher by sharing anonymous active session counts and crash logs via open-source Aptabase and GlitchTip. No personal data, installed app lists, or agenda contents are ever collected.</string>
+    <string name="telemetry_prompt_accept">Allow</string>
+    <string name="telemetry_prompt_decline">No thanks</string>
 </resources>

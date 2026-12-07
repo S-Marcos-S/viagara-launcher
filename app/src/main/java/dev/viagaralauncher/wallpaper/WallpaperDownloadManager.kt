@@ -230,34 +230,21 @@ object WallpaperDownloadManager {
                 )
             }
         } else {
-            // Download from HTTP fullUrl
-            var currentUrl = item.fullUrl
-            var conn: HttpURLConnection? = null
-            var redirects = 0
-            while (redirects < 6) {
-                val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000
-                    readTimeout = 30000
-                    instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}")
-                    setRequestProperty("Accept", "*/*")
-                }
-                val code = connection.responseCode
-                if (code in 300..399) {
-                    val loc = connection.getHeaderField("Location")
-                    connection.disconnect()
-                    if (!loc.isNullOrBlank()) {
-                        currentUrl = loc
-                        redirects++
-                        continue
-                    }
-                }
-                conn = connection
-                break
-            }
+            // Download from HTTPS fullUrl with strict HTTPS redirect validation
+            val conn = dev.viagaralauncher.security.SecurityValidators.openHttpsWithRedirects(
+                urlString = item.fullUrl,
+                connectTimeoutMs = 15000,
+                readTimeoutMs = 30000,
+                headers = mapOf(
+                    "User-Agent" to "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}",
+                    "Accept" to "*/*",
+                ),
+            )
 
-            if (conn == null || conn.responseCode != 200) {
-                throw IllegalStateException("Server returned HTTP ${conn?.responseCode}")
+            if (conn.responseCode != 200) {
+                val code = conn.responseCode
+                conn.disconnect()
+                throw IllegalStateException("Server returned HTTP $code")
             }
 
             val totalBytes = conn.contentLengthLong.takeIf { it > 0 } ?: 0L

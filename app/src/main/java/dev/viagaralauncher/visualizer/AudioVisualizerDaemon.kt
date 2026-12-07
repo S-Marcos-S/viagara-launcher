@@ -5,13 +5,10 @@ import android.media.audiofx.Visualizer
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.util.Log
-import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.charset.StandardCharsets
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -37,7 +34,6 @@ object AudioVisualizerDaemon {
     private const val CAPTURE_SIZE = 1024
     private const val NUM_BANDS = 14
     private const val FRAME_INTERVAL_MS = 16L // ~60 FPS
-    private val DIAG_LOG_FILE = File("/data/local/tmp/viz_diag.log")
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -270,13 +266,6 @@ object AudioVisualizerDaemon {
     private fun logDiag(msg: String) {
         try {
             Log.i(TAG, msg)
-        } catch (_: Throwable) {}
-        try {
-            FileOutputStream(DIAG_LOG_FILE, true).use { fos ->
-                fos.write((msg + "\n").toByteArray(StandardCharsets.UTF_8))
-            }
-            DIAG_LOG_FILE.setReadable(true, false)
-            DIAG_LOG_FILE.setWritable(true, false)
         } catch (_: Throwable) {}
     }
 

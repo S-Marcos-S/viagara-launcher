@@ -1288,4 +1288,10 @@
     <string name="agenda_widget_tomorrow">Amanhã</string>
     <string name="agenda_widget_config_title">Configurar Widget de Tarefas</string>
     <string name="agenda_widget_transparency">Transparência do fundo</string>
+    <string name="settings_telemetry_title">Diagnóstico Open-Source</string>
+    <string name="settings_telemetry_detail">Envio opcional de utilizadores ativos e registos de erros (Aptabase e GlitchTip)</string>
+    <string name="telemetry_prompt_title">Partilhar Diagnósticos Anónimos?</string>
+    <string name="telemetry_prompt_message">Ajude a melhorar o Viagara Launcher enviando contagens anónimas de sessões ativas e registos de falhas através do Aptabase e GlitchTip open-source. Nunca recolhemos dados pessoais, apps ou tarefas.</string>
+    <string name="telemetry_prompt_accept">Permitir</string>
+    <string name="telemetry_prompt_decline">Agora não</string>
 </resources>

@@ -181,6 +181,8 @@ class Prefs(private val context: Context) {
         val DAILY_WALLPAPER_INDEX = intPreferencesKey("daily_wallpaper_index")
         val IS_BETA_TESTER = booleanPreferencesKey("is_beta_tester")
         val WALLPAPER_COLUMNS = intPreferencesKey("wallpaper_columns")
+        val TELEMETRY_ENABLED = booleanPreferencesKey("telemetry_enabled")
+        val TELEMETRY_PROMPT_SHOWN = booleanPreferencesKey("telemetry_prompt_shown")
     }
 
     private val data get() = context.dataStore.data
@@ -351,6 +353,8 @@ class Prefs(private val context: Context) {
     val dailyWallpaperIndex: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_INDEX] ?: 0 }.distinctUntilChanged()
     val isBetaTester: Flow<Boolean> = data.map { it[Keys.IS_BETA_TESTER] ?: false }.distinctUntilChanged()
     val wallpaperColumns: Flow<Int> = data.map { (it[Keys.WALLPAPER_COLUMNS] ?: 2).coerceIn(2, 4) }.distinctUntilChanged()
+    val telemetryEnabled: Flow<Boolean> = data.map { it[Keys.TELEMETRY_ENABLED] ?: false }.distinctUntilChanged()
+    val telemetryPromptShown: Flow<Boolean> = data.map { it[Keys.TELEMETRY_PROMPT_SHOWN] ?: false }.distinctUntilChanged()
 
     suspend fun setHidden(componentKey: String, hidden: Boolean) {
         context.dataStore.edit { pref ->
@@ -871,12 +875,21 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { it[Keys.WALLPAPER_COLUMNS] = v.coerceIn(2, 4) }
     }
 
+    suspend fun setTelemetryEnabled(v: Boolean) {
+        context.dataStore.edit { it[Keys.TELEMETRY_ENABLED] = v }
+    }
+
+    suspend fun setTelemetryPromptShown(v: Boolean) {
+        context.dataStore.edit { it[Keys.TELEMETRY_PROMPT_SHOWN] = v }
+    }
+
     private val EXCLUDED_BACKUP_KEYS = setOf(
         Keys.WIDGET_ID.name,
         Keys.WIDGET_IDS.name,
         Keys.BACKUP_LAST_AUTO_TIMESTAMP.name,
         Keys.BACKUP_FOLDER_URI.name,
         Keys.BACKUP_FOLDER_NAME.name,
+        Keys.TELEMETRY_PROMPT_SHOWN.name,
     )
 
     suspend fun exportAllPreferencesJson(): String {

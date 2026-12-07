@@ -353,8 +353,20 @@ object AudioVisualizerManager {
                 daemonPid = extractedPid
             }
 
-            // 4. Accept client socket connection
+            // 4. Accept client socket connection and verify peer UID (only root daemon or self UID allowed)
             val client = serverSocket?.accept() ?: run {
+                lifecycleMutex.withLock {
+                    if (generation == currentGeneration) {
+                        cleanupDaemonLocked(generation)
+                        currentState = VisualizerState.STOPPED
+                    }
+                }
+                return@withContext
+            }
+            val peerUid = runCatching { client.peerCredentials.uid }.getOrDefault(-1)
+            val allowedUids = setOf(0, android.os.Process.myUid())
+            if (peerUid !in allowedUids) {
+                try { client.close() } catch (_: Throwable) {}
                 lifecycleMutex.withLock {
                     if (generation == currentGeneration) {
                         cleanupDaemonLocked(generation)
@@ -592,20 +604,16 @@ object AudioVisualizerManager {
 
     private fun extractOrPrepareDex(context: Context): String? {
         val targetFile = File(context.filesDir, "visualizer_daemon.dex")
-        try {
+        return try {
             context.assets.open("visualizer_daemon.dex").use { input ->
                 targetFile.outputStream().use { output ->
                     input.copyTo(output)
                 }
             }
             targetFile.setReadable(true, false)
-            return targetFile.absolutePath
+            targetFile.absolutePath
         } catch (_: Throwable) {
-            val fallback = File("/data/local/tmp/visualizer_daemon.dex")
-            if (fallback.exists()) {
-                return fallback.absolutePath
-            }
+            null
         }
-        return null
     }
 }

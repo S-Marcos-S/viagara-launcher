@@ -255,6 +255,7 @@ fun ViagaraNavHost(
     val backupFolderUri by app.prefs.backupFolderUri.collectAsState(initial = null)
     val backupFolderName by app.prefs.backupFolderName.collectAsState(initial = null)
     val isBetaTester by app.prefs.isBetaTester.collectAsState(initial = false)
+    val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
 
     val searchConfig = remember(
         searchButtonEnabled,
@@ -542,6 +543,13 @@ fun ViagaraNavHost(
                     scope.launch {
                         app.prefs.setIsBetaTester(enabled)
                         UpdateManager.checkForUpdates(scope, force = true, context = context)
+                    }
+                },
+                telemetryEnabled = telemetryEnabled,
+                onSetTelemetryEnabled = { enabled ->
+                    scope.launch {
+                        app.prefs.setTelemetryEnabled(enabled)
+                        dev.viagaralauncher.telemetry.TelemetryManager.applyConsent(context, enabled)
                     }
                 },
                 onBack = { navController.popBackStack() },
