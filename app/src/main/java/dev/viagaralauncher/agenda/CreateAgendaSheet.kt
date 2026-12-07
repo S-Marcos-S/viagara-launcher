@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -64,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -76,6 +79,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.viagaralauncher.R
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import java.time.Instant
 import java.time.LocalDate
@@ -668,13 +672,23 @@ fun CreateAgendaSheet(
                         )
                     }
 
-                    DropdownMenu(
+                    AgendaOptionsMenu(
                         expanded = isRepetitionMenuExpanded,
                         onDismissRequest = { isRepetitionMenuExpanded = false }
                     ) {
                         repetitionOptions.forEach { opt ->
+                            val isSelected = opt == selectedRepetition
                             DropdownMenuItem(
-                                text = { Text(opt) },
+                                text = {
+                                    Text(
+                                        text = opt,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                colors = MenuDefaults.itemColors(
+                                    textColor = MaterialTheme.colorScheme.onSurface
+                                ),
                                 onClick = {
                                     selectedRepetition = opt
                                     isRepetitionMenuExpanded = false
@@ -748,11 +762,12 @@ fun CreateAgendaSheet(
                         )
                     }
 
-                    DropdownMenu(
+                    AgendaOptionsMenu(
                         expanded = isVisibilityExpanded,
                         onDismissRequest = { isVisibilityExpanded = false }
                     ) {
                         AgendaVisibilityLevel.values().forEach { lvl ->
+                            val isSelected = lvl == selectedVisibility
                             DropdownMenuItem(
                                 text = {
                                     Column {
@@ -762,7 +777,8 @@ fun CreateAgendaSheet(
                                                 AgendaVisibilityLevel.MEDIUM -> "Média"
                                                 AgendaVisibilityLevel.HIGH -> "Alta"
                                             },
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
                                             when (lvl) {
@@ -775,6 +791,9 @@ fun CreateAgendaSheet(
                                         )
                                     }
                                 },
+                                colors = MenuDefaults.itemColors(
+                                    textColor = MaterialTheme.colorScheme.onSurface
+                                ),
                                 onClick = {
                                     isVisibilityExpanded = false
                                     if (lvl == AgendaVisibilityLevel.LOW || visibilityService.hasOverlayPermission()) {
@@ -1142,13 +1161,23 @@ fun AgendaNotificationSelectorComponent(
                     )
                 }
 
-                DropdownMenu(
+                AgendaOptionsMenu(
                     expanded = isExpanded,
                     onDismissRequest = { isExpanded = false }
                 ) {
                     AgendaNotificationType.values().forEach { notifType ->
+                        val isSelected = notifType == settings.notificationType
                         DropdownMenuItem(
-                            text = { Text(notifType.getDescription()) },
+                            text = {
+                                Text(
+                                    text = notifType.getDescription(),
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            colors = MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.onSurface
+                            ),
                             onClick = {
                                 onSettingsChanged(
                                     settings.copy(
@@ -1235,4 +1264,30 @@ fun AgendaNotificationSelectorComponent(
             }
         }
     }
+}
+
+@Composable
+private fun AgendaOptionsMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    // Strip surface translucency (e.g. Glass theme) so menu items stay crisp over underlying sheet text.
+    val menuContainerColor = lerp(
+        colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+        colorScheme.primary.copy(alpha = 1f),
+        0.10f,
+    ).copy(alpha = 0.97f)
+
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        shape = RoundedCornerShape(14.dp),
+        containerColor = menuContainerColor,
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.38f)),
+        content = content,
+    )
 }

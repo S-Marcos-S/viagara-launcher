@@ -1,3 +1,3 @@
-### 🎨 Novidades da Versão v0.60.128
+### 📋 Novidades da Versão v0.60.129
 
-- **Alertas de Alta Visibilidade em Tela Cheia:** Corrigida a área transparente na barra inferior e aplicado o tema e a fonte ativos do aplicativo em toda a tela de alerta.
+- **Menus da Criação de Agendamentos:** Corrigido o fundo transparente nos menus de repetição, tempo do lembrete e visibilidade para manter as opções nítidas e legíveis em qualquer tema.
