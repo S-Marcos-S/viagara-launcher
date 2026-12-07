@@ -473,7 +473,10 @@ fun PixelHomeScreen(
     fun commitDrop(dragged: PixelGridItem, target: DragDropTarget) {
         when (target) {
             is DragDropTarget.RemoveZone -> {
-                val updated = currentLayout.filterNot { it.id == dragged.id }
+                val updated = currentLayout.filterNot {
+                    it.id == dragged.id ||
+                        (dragged.type == PixelItemType.WIDGET && dragged.widgetId > 0 && it.widgetId == dragged.widgetId)
+                }
                 onUpdateLayout(updated)
                 if (dragged.type == PixelItemType.WIDGET && dragged.widgetId > 0) {
                     onRemoveWidget(dragged.widgetId)
@@ -1779,7 +1782,11 @@ fun PixelHomeScreen(
                 },
                 onRemove = {
                     widgetMenuForItem = null
-                    onUpdateLayout(layoutItems.filterNot { it.id == wItem.id })
+                    onUpdateLayout(
+                        layoutItems.filterNot {
+                            it.id == wItem.id || (wItem.widgetId > 0 && it.widgetId == wItem.widgetId)
+                        },
+                    )
                     if (wItem.widgetId > 0) onRemoveWidget(wItem.widgetId)
                 },
                 onDismiss = { widgetMenuForItem = null },
@@ -2155,11 +2162,14 @@ private fun PixelGridWidgetCell(
                     .fillMaxSize()
                     .pointerInput(item.id, item.widgetId) {
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
                             var movedBeforeTimeout = false
                             val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
                                 while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
                                     if (!change.pressed) return@withTimeoutOrNull null
                                     if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
@@ -2173,32 +2183,41 @@ private fun PixelGridWidgetCell(
                                 isHoldingWidget = true
                                 var maxDragDist = 0f
                                 var dragging = false
+                                var endedCleanly = false
                                 val startRoot = Offset(
                                     containerBounds.left + down.position.x,
                                     containerBounds.top + down.position.y,
                                 )
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) {
-                                        isHoldingWidget = false
-                                        if (dragging) currentOnDragEnded() else currentOnLongPressMenu()
-                                        break
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        event.changes.forEach { it.consume() }
+                                        if (!change.pressed) {
+                                            endedCleanly = true
+                                            isHoldingWidget = false
+                                            if (dragging) currentOnDragEnded() else currentOnLongPressMenu()
+                                            break
+                                        }
+                                        val dist = (change.position - down.position).getDistance()
+                                        if (dist > maxDragDist) maxDragDist = dist
+                                        val rootPt = Offset(
+                                            containerBounds.left + change.position.x,
+                                            containerBounds.top + change.position.y,
+                                        )
+                                        if (!dragging && maxDragDist >= dragThresholdPx) {
+                                            dragging = true
+                                            isHoldingWidget = false
+                                            currentOnDragStarted(startRoot)
+                                        }
+                                        if (dragging) {
+                                            currentOnDragMoved(rootPt)
+                                        }
                                     }
-                                    val dist = (change.position - down.position).getDistance()
-                                    if (dist > maxDragDist) maxDragDist = dist
-                                    change.consume()
-                                    val rootPt = Offset(
-                                        containerBounds.left + change.position.x,
-                                        containerBounds.top + change.position.y,
-                                    )
-                                    if (!dragging && maxDragDist >= dragThresholdPx) {
-                                        dragging = true
-                                        isHoldingWidget = false
-                                        currentOnDragStarted(startRoot)
-                                    }
-                                    if (dragging) {
-                                        currentOnDragMoved(rootPt)
+                                } finally {
+                                    isHoldingWidget = false
+                                    if (!endedCleanly && dragging) {
+                                        currentOnDragEnded()
                                     }
                                 }
                             }
@@ -2213,6 +2232,7 @@ private fun PixelGridWidgetCell(
                     alignRight = false,
                     editMode = currentNowPlaying == null,
                     audioVisualizerEnabled = true,
+                    enableSwipeToDismiss = false,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                 )
             }
