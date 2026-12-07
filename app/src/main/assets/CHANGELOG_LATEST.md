@@ -1,4 +1,4 @@
-### ✨ Novidades da Versão v0.60.124
+### ✨ Novidades da Versão v0.60.125
 
-- **Agenda Renovada e Busca Inteligente:** Cabeçalho com saudação dinâmica ("Bom dia"/"Boa tarde"/"Boa noite"), botão compacto de recorrentes sem texto e pesquisa unificada com tolerância a acentos e erros de digitação.
-- **Backup Automático e Restauração Completa:** Correção na rotação e execução do backup automático, agora com restauração integral da agenda, recorrências, notificações e configurações extras.
+- **Menu na Lista de Apps e Tela de Processos:** Adicionado menu de três pontinhos no canto superior oposto ao alinhamento da lista e paginação horizontal fluida com animação para a tela completa de **Processos** (baseada no MAY Task Manager).
+- **Recursos de Processos:** Monitoramento ao vivo de apps em 1º/2º plano e processos do sistema com CPU%, RAM, impacto energético, busca (incluindo apps inativos), finalização de PID, força-parada e inspeção detalhada.

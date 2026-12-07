@@ -148,6 +148,7 @@ fun HomeRoute(
 
     var appListVisible by remember { mutableStateOf(false) }
     var appInspectorOpen by remember { mutableStateOf(false) }
+    var appProcessesOpen by remember { mutableStateOf(false) }
     val scrub = remember { ScrubState() }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var homeEditMode by remember { mutableStateOf(false) }
@@ -585,6 +586,7 @@ fun HomeRoute(
                 searchButtonEnabled = settings.searchButtonEnabled,
                 hapticsEnabled = settings.hapticsEnabled,
                 appInspectorEnabled = settings.appInspectorEnabled,
+                allInstalledApps = remember(appsByKey) { appsByKey.values.toList() },
                 onOpenSearch = {
                     closeAppList()
                     onNavigate("search")
@@ -594,6 +596,7 @@ fun HomeRoute(
                     onNavigate("network_monitor")
                 },
                 onInspectorVisibilityChange = { appInspectorOpen = it },
+                onProcessesPageChange = { appProcessesOpen = it },
             )
         }
 
@@ -639,7 +642,7 @@ fun HomeRoute(
 
         // Edge zones sit on top of everything, so one unbroken touch opens the list and then
         // scrubs it as the finger moves.
-        if (!homeEditMode && !showHomeOptions && !showAgendaSheet && !appInspectorOpen) {
+        if (!homeEditMode && !showHomeOptions && !showAgendaSheet && !appInspectorOpen && !appProcessesOpen) {
             val sides = remember(settings.edgeSide) {
                 when (settings.edgeSide) {
                     EdgeSide.LEFT -> listOf(EdgeSide.LEFT)

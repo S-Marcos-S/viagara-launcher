@@ -1297,4 +1297,26 @@
     <string name="agenda_search_no_results">Nenhum resultado encontrado para "%1$s"</string>
     <string name="agenda_search_type_prompt">Digite para pesquisar</string>
     <string name="agenda_search_hints">Pesquise em todos os agendamentos, concluídos, santos, feriados ou datas (dd/MM).</string>
+    <string name="app_list_menu_more">Mais opções</string>
+    <string name="app_list_menu_processes">Processos</string>
+    <string name="app_list_menu_search">Pesquisar apps</string>
+    <string name="app_list_menu_network">Monitor de rede</string>
+    <string name="app_list_menu_settings">Configurações</string>
+    <string name="task_manager_badge_foreground">1º Plano</string>
+    <string name="task_manager_badge_background">2º Plano</string>
+    <string name="task_manager_badge_system">Sistema</string>
+    <string name="task_manager_group_installed">Apps Instalados (Sem Execução)</string>
+    <string name="task_manager_status_inactive">Inativo</string>
+    <string name="task_manager_inactive_tap_to_analyze">Toque para inspecionar e analisar</string>
+    <string name="task_process_cpu_format">%1$.1f%%</string>
+    <string name="task_process_cpu_unavailable">--%</string>
+    <string name="power_impact_very_high">Muito Alto</string>
+    <string name="power_impact_high">Alto</string>
+    <string name="power_impact_medium">Médio</string>
+    <string name="power_impact_low">Baixo</string>
+    <string name="power_impact_minimal">Mínimo</string>
+    <string name="power_impact_unavailable">--</string>
+    <string name="action_hide">Ocultar</string>
+    <string name="action_show">Mostrar</string>
+    <string name="performance_card_settings_action">Abrir</string>
 </resources>
