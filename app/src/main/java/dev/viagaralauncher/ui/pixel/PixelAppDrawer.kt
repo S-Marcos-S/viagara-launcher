@@ -121,7 +121,7 @@ import androidx.core.graphics.toRect
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.notification.AppNotificationItem
-import dev.viagaralauncher.root.RootShell
+import dev.viagaralauncher.root.AppRootInspector
 import dev.viagaralauncher.root.ShizukuBridge
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.applist.AppInspectionTarget
@@ -184,8 +184,9 @@ fun PixelAppDrawer(
     val isGlassActive = LocalGlassThemeActive.current
 
     val shizukuStatus by ShizukuBridge.status.collectAsState()
-    val rootGranted by RootShell.hasRootFlow.collectAsState(initial = false)
-    val processesAvailable = appInspectorEnabled && (rootGranted || shizukuStatus.isReady)
+    val processesAvailable = remember(shizukuStatus, visible, appInspectorEnabled) {
+        appInspectorEnabled && AppRootInspector.isPrivilegePossible(context)
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var menuForApp by remember { mutableStateOf<AppInfo?>(null) }
@@ -717,7 +718,7 @@ fun PixelAppDrawer(
                             }
 
                             // Floating Letter Scrubber Bubble
-                            AnimatedVisibility(
+                            androidx.compose.animation.AnimatedVisibility(
                                 visible = activeScrubLetter != null,
                                 enter = fadeIn(tween(90)) + scaleIn(initialScale = 0.8f),
                                 exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.8f),

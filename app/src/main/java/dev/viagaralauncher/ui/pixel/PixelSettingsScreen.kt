@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -279,8 +280,9 @@ private fun PixelSettingsSection(
         )
         val shape = RoundedCornerShape(22.dp)
         if (isGlassActive) {
+            val cornerPx = with(LocalDensity.current) { 22.dp.toPx() }
             GlassSurface(
-                shape = shape,
+                cornerPx = cornerPx,
                 modifier = Modifier.fillMaxWidth().clip(shape),
                 content = { Column(modifier = Modifier.fillMaxWidth(), content = content) },
             )

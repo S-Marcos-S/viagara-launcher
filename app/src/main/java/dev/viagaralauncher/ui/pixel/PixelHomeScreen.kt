@@ -115,7 +115,7 @@ import dev.viagaralauncher.data.PixelGridSize
 import dev.viagaralauncher.data.PixelItemType
 import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.notification.AppNotificationItem
-import dev.viagaralauncher.root.RootShell
+import dev.viagaralauncher.root.AppRootInspector
 import dev.viagaralauncher.root.ShizukuBridge
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.service.SystemUi
@@ -223,8 +223,9 @@ fun PixelHomeScreen(
     val appWidgetManager = remember { AppWidgetManager.getInstance(context) }
 
     val shizukuStatus by ShizukuBridge.status.collectAsState()
-    val rootGranted by RootShell.hasRootFlow.collectAsState(initial = false)
-    val processesAvailable = appInspectorEnabled && (rootGranted || shizukuStatus.isReady)
+    val processesAvailable = remember(shizukuStatus, appInspectorEnabled) {
+        appInspectorEnabled && AppRootInspector.isPrivilegePossible(context)
+    }
 
     val foldersById = remember(folders) { folders.associateBy { it.id } }
 

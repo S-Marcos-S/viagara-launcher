@@ -455,7 +455,7 @@ fun PixelFolderDialog(
         ) {
             if (isGlassActive) {
                 GlassDialogContainer(
-                    shape = RoundedCornerShape(28.dp),
+                    cornerRadiusDp = 28.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     cardContent()
