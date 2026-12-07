@@ -87,6 +87,8 @@ import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.common.AppMenuDialog
 import dev.viagaralauncher.ui.common.AppMenuItem
 import dev.viagaralauncher.ui.common.FolderIconImage
+import dev.viagaralauncher.ui.common.LocalIconConfig
+import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
@@ -136,9 +138,11 @@ fun PixelFolderIcon(
         }
 
         if (!customIconRendered) {
-            val miniSize = ((sizeDp * 0.36f).toInt()).coerceIn(14, 24)
+            val iconShape = LocalIconConfig.current.iconShape
+            val folderShape = remember(iconShape) { iconShape.toComposeShape() }
+            val miniSize = ((sizeDp * 0.36f).toInt()).coerceIn(14, 34)
             Surface(
-                shape = CircleShape,
+                shape = folderShape,
                 color = colorScheme.surfaceVariant.copy(alpha = 0.72f),
                 border = BorderStroke(
                     width = if (isDropTarget) 2.dp else 1.dp,

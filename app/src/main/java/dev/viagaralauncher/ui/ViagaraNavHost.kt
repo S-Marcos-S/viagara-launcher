@@ -763,6 +763,8 @@ fun ViagaraNavHost(
         composable("settings/pixel") {
             PixelSettingsScreen(
                 gridSize = pixelGridSize,
+                iconSizeDp = iconSizeDp,
+                iconShape = iconShape,
                 showAtAGlance = pixelShowAtAGlance,
                 showSearchBar = pixelShowSearchBar,
                 showHomeLabels = pixelShowHomeLabels,
@@ -770,6 +772,8 @@ fun ViagaraNavHost(
                 showSuggestedApps = pixelShowSuggestedApps,
                 swipeDownShade = pixelSwipeDownShade,
                 onSetGridSize = { scope.launch { app.prefs.setPixelGridSize(it) } },
+                onSetIconSize = { scope.launch { app.prefs.setIconSizeDp(it) } },
+                onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
                 onSetShowAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(it) } },
                 onSetShowSearchBar = { scope.launch { app.prefs.setPixelShowSearchBar(it) } },
                 onSetShowHomeLabels = { scope.launch { app.prefs.setPixelShowHomeLabels(it) } },

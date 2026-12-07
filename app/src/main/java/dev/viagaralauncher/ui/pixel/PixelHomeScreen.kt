@@ -1026,10 +1026,14 @@ fun PixelHomeScreen(
                 val dockItems = remember(layoutItems) {
                     layoutItems.filter { it.page == PixelLayoutEngine.DOCK_PAGE }
                 }
+                val dockHeightDp = maxOf(
+                    if (showDockLabels) 88 else 72,
+                    iconSizeDp.coerceIn(36, 96) + if (showDockLabels) 28 else 16,
+                ).dp
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(if (showDockLabels) 88.dp else 72.dp)
+                        .height(dockHeightDp)
                         .padding(horizontal = 12.dp)
                         .onGloballyPositioned { dockBoundsInRoot = it.boundsInWindow() },
                 ) {
@@ -1821,7 +1825,7 @@ private fun PixelGridAppTile(
     val viewConfig = LocalViewConfiguration.current
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
-    val clampedIconSize = iconSizeDp.coerceIn(44, 56)
+    val clampedIconSize = iconSizeDp.coerceIn(36, 96)
 
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
     var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -1962,7 +1966,7 @@ private fun PixelGridFolderTile(
     val view = LocalView.current
     val viewConfig = LocalViewConfiguration.current
     val density = LocalDensity.current
-    val clampedIconSize = iconSizeDp.coerceIn(44, 56)
+    val clampedIconSize = iconSizeDp.coerceIn(36, 96)
 
     var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     val dragThresholdPx = with(density) { 14.dp.toPx() }

@@ -1,5 +1,4 @@
-### 🎵 Novidades da Versão v0.61.5
+### 🎨 Novidades da Versão v0.61.6
 
-- **Widget Now Playing Completo com Visualizador:** Novo widget nativo da launcher com capa do álbum, barra de progresso, botões Anterior/Play-Pause/Próxima e visualizador de ondas sonoras no fundo.
-- **Widgets no Modo Pixel Aprimorados:** Correção na renderização do conteúdo dos widgets na grade, bordas visíveis com 4 alças para redimensionamento livre, arraste direto com animação ao segurar o widget e opção de remover páginas nas opções da tela inicial.
-- **At a Glance Minimalista:** Exibe apenas o título da música tocando de forma limpa.
+- **Tamanho e Formato dos Ícones no Modo Pixel:** Adicionados controles diretos de **Tamanho dos ícones** (`36dp–96dp`) e **Formato dos ícones** (*Círculo*, *Estilo iOS*, *Material You*, *Quadrado*) em **Configurações Pixel Home**.
+- **Escala Desbloqueada na Grade, Dock e Pastas:** Removido o limite de `56dp` nos ícones do modo Pixel, com ajuste dinâmico da altura da dock e adaptação automática das pastas ao formato selecionado.

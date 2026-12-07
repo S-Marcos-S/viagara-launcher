@@ -960,7 +960,7 @@ private fun PixelDrawerAppTile(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
-    val clampedIconSize = iconSizeDp.coerceIn(44, 58)
+    val clampedIconSize = iconSizeDp.coerceIn(36, 96)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,

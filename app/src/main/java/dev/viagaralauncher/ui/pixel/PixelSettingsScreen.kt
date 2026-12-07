@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +31,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -49,7 +53,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.R
+import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.ui.settings.labelRes
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
@@ -64,6 +70,8 @@ import dev.viagaralauncher.ui.theme.glass.GlassSurface
 @Composable
 fun PixelSettingsScreen(
     gridSize: PixelGridSize,
+    iconSizeDp: Int,
+    iconShape: IconShape,
     showAtAGlance: Boolean,
     showSearchBar: Boolean,
     showHomeLabels: Boolean,
@@ -71,6 +79,8 @@ fun PixelSettingsScreen(
     showSuggestedApps: Boolean,
     swipeDownShade: Boolean,
     onSetGridSize: (PixelGridSize) -> Unit,
+    onSetIconSize: (Int) -> Unit,
+    onSetIconShape: (IconShape) -> Unit,
     onSetShowAtAGlance: (Boolean) -> Unit,
     onSetShowSearchBar: (Boolean) -> Unit,
     onSetShowHomeLabels: (Boolean) -> Unit,
@@ -163,6 +173,66 @@ fun PixelSettingsScreen(
                     title = stringResource(R.string.pixel_settings_section_icons),
                     isGlassActive = isGlassActive,
                 ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_icon_size),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { onSetIconSize((iconSizeDp - 2).coerceIn(36, 96)) },
+                                enabled = iconSizeDp > 36,
+                            ) {
+                                Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.settings_less))
+                            }
+                            Text(
+                                text = "${iconSizeDp}dp",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colorScheme.primary,
+                            )
+                            IconButton(
+                                onClick = { onSetIconSize((iconSizeDp + 2).coerceIn(36, 96)) },
+                                enabled = iconSizeDp < 96,
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.settings_more))
+                            }
+                        }
+                        Slider(
+                            value = iconSizeDp.toFloat().coerceIn(36f, 96f),
+                            onValueChange = { onSetIconSize(it.toInt().coerceIn(36, 96)) },
+                            valueRange = 36f..96f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = colorScheme.primary,
+                                activeTrackColor = colorScheme.primary,
+                            ),
+                        )
+                    }
+                    PixelRowDivider()
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_icon_shape),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            IconShape.entries.forEach { shape ->
+                                FilterChip(
+                                    selected = iconShape == shape,
+                                    onClick = { onSetIconShape(shape) },
+                                    label = { Text(stringResource(shape.labelRes())) },
+                                )
+                            }
+                        }
+                    }
+                    PixelRowDivider()
                     PixelSwitchRow(
                         label = stringResource(R.string.pixel_settings_home_labels),
                         detail = stringResource(R.string.pixel_settings_home_labels_detail),
