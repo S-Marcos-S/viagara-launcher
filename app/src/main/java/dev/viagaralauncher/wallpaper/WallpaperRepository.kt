@@ -10,9 +10,14 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Build
+import android.util.Log
 import android.content.Intent
 import android.net.Uri
+import dev.viagaralauncher.BuildConfig
+import dev.viagaralauncher.security.SecurityValidators
+import dev.viagaralauncher.telemetry.TelemetryManager
 import dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -307,8 +312,13 @@ object WallpaperRepository {
 
             val array = root.optJSONArray("wallpapers") ?: return WallpaperCatalog(categories, emptyList())
             val list = mutableListOf<WallpaperItem>()
+            val seenIds = mutableSetOf<String>()
+            val seenLiveTitles = mutableSetOf<String>()
             for (i in 0 until array.length()) {
                 val obj = array.getJSONObject(i)
+                val id = obj.getString("id")
+                if (!seenIds.add(id)) continue
+
                 val tagsArray = obj.optJSONArray("tags")
                 val tags = mutableListOf<String>()
                 if (tagsArray != null) {
@@ -327,11 +337,21 @@ object WallpaperRepository {
 
                 val itemType = obj.optString("type", if (obj.optBoolean("is_live", false)) "video" else "image")
                 val isLive = obj.optBoolean("is_live", itemType == "video")
+                val name = obj.getString("name")
+
+                // Prevent duplicate live wallpapers:
+                // Skip if another live wallpaper with the same normalized title was already added
+                if (isLive || itemType == "video") {
+                    val normalizedTitle = name.trim().lowercase()
+                    if (normalizedTitle.isNotBlank() && !seenLiveTitles.add(normalizedTitle)) {
+                        continue
+                    }
+                }
 
                 list.add(
                     WallpaperItem(
-                        id = obj.getString("id"),
-                        name = obj.getString("name"),
+                        id = id,
+                        name = name,
                         author = obj.optString("author", "Wallpaper HD/4K (Amanda)"),
                         authorUrl = obj.optString("author_url", "https://t.me/amandinhawallpaper").takeIf { it.isNotBlank() },
                         thumbnailUrl = obj.getString("thumbnail_url"),
@@ -381,11 +401,15 @@ object WallpaperRepository {
         }
 
         runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 25000
-                requestMethod = "GET"
-            }
+            val conn = SecurityValidators.openHttpsWithRedirects(
+                urlString = url,
+                connectTimeoutMs = 12000,
+                readTimeoutMs = 25000,
+                headers = mapOf(
+                    "User-Agent" to "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}",
+                    "Accept" to "*/*",
+                ),
+            )
             if (conn.responseCode == 200) {
                 val tempFile = File(cacheDir(context), "${hash}.tmp")
                 conn.inputStream.use { input ->
@@ -393,17 +417,120 @@ object WallpaperRepository {
                         input.copyTo(output)
                     }
                 }
+                conn.disconnect()
                 if (tempFile.exists() && tempFile.length() > 0) {
                     tempFile.renameTo(file)
                     file
-                } else null
-            } else null
-        }.getOrNull()
+                } else {
+                    null
+                }
+            } else {
+                Log.w("WallpaperRepository", "Failed to download $url, response code: ${conn.responseCode}")
+                conn.disconnect()
+                null
+            }
+        }.getOrElse { e ->
+            Log.e("WallpaperRepository", "Exception downloading $url: ${e.message}")
+            null
+        }
     }
 
-    suspend fun getCachedOrDownloadBitmap(context: Context, url: String): Bitmap? = withContext(Dispatchers.IO) {
-        val file = getCachedOrDownloadFile(context, url) ?: return@withContext null
-        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    const val MAX_CANVAS_BITMAP_BYTES: Long = 80 * 1024 * 1024L // 80 MB (safe headroom under Canvas.MAX_BITMAP_SIZE = 100MB)
+
+    fun calculateInSampleSize(
+        rawWidth: Int,
+        rawHeight: Int,
+        reqWidth: Int,
+        reqHeight: Int,
+        maxByteLimit: Long = MAX_CANVAS_BITMAP_BYTES,
+    ): Int {
+        if (rawWidth <= 0 || rawHeight <= 0) return 1
+        var inSampleSize = 1
+
+        if (rawHeight > reqHeight || rawWidth > reqWidth) {
+            val halfH = rawHeight / 2
+            val halfW = rawWidth / 2
+            while ((halfH / inSampleSize) >= reqHeight && (halfW / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2
+            }
+        }
+
+        // Guarantee that decoded memory does not exceed maxByteLimit
+        while (inSampleSize <= 64 &&
+            ((rawWidth.toLong() / inSampleSize) * (rawHeight.toLong() / inSampleSize) * 4L) > maxByteLimit
+        ) {
+            inSampleSize *= 2
+        }
+
+        return inSampleSize.coerceAtLeast(1)
+    }
+
+    fun decodeSampledBitmapFromFile(
+        filePath: String,
+        reqWidth: Int,
+        reqHeight: Int,
+        maxByteLimit: Long = MAX_CANVAS_BITMAP_BYTES,
+    ): Bitmap? {
+        val file = File(filePath)
+        if (!file.exists() || !file.canRead() || file.length() == 0L) return null
+
+        val options = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        BitmapFactory.decodeFile(filePath, options)
+
+        val rawW = options.outWidth
+        val rawH = options.outHeight
+        if (rawW <= 0 || rawH <= 0) return null
+
+        val inSampleSize = calculateInSampleSize(rawW, rawH, reqWidth, reqHeight, maxByteLimit)
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+
+        val decoded = runCatching { BitmapFactory.decodeFile(filePath, decodeOptions) }.getOrNull()
+            ?: return null
+
+        // Defense-in-depth clamp: if unexpected byte count still exceeds maxByteLimit, scale safely
+        if (decoded.allocationByteCount > maxByteLimit) {
+            val ratio = sqrt(maxByteLimit.toDouble() / decoded.allocationByteCount.toDouble())
+            val safeW = (decoded.width * ratio).toInt().coerceAtLeast(1)
+            val safeH = (decoded.height * ratio).toInt().coerceAtLeast(1)
+            val clamped = runCatching {
+                Bitmap.createScaledBitmap(decoded, safeW, safeH, true)
+            }.getOrNull()
+            if (clamped != null && clamped !== decoded) {
+                decoded.recycle()
+                return clamped
+            }
+        }
+
+        return decoded
+    }
+
+    suspend fun getCachedOrDownloadBitmap(
+        context: Context,
+        url: String,
+        fallbackUrl: String? = null,
+        reqWidth: Int = 0,
+        reqHeight: Int = 0,
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        var file = getCachedOrDownloadFile(context, url)
+        if (file == null && !fallbackUrl.isNullOrBlank() && fallbackUrl != url) {
+            Log.w("WallpaperRepository", "Primary URL failed ($url), attempting fallback ($fallbackUrl)")
+            file = getCachedOrDownloadFile(context, fallbackUrl)
+        }
+        if (file == null) return@withContext null
+
+        val (screenW, screenH) = WallpaperGlassProvider.getRealWindowSize(context)
+        val baseW = if (screenW > 0f) screenW.toInt() else 1080
+        val baseH = if (screenH > 0f) screenH.toInt() else 2400
+        val targetW = if (reqWidth > 0) reqWidth else maxOf(baseW * 2, 2160)
+        val targetH = if (reqHeight > 0) reqHeight else maxOf(baseH * 2, 3840)
+
+        decodeSampledBitmapFromFile(file.absolutePath, targetW, targetH)
     }
 
     fun isBitmapFramedToDisplay(
@@ -449,10 +576,15 @@ object WallpaperRepository {
         if (bmpW <= 0f || bmpH <= 0f) return src
 
         // If the bitmap is already framed to screen aspect ratio and no user transform is applied, return src directly
+        // ONLY if it does not exceed safe canvas limits or 4K height
         if (scale == 1f && offsetX == 0f && offsetY == 0f) {
             val screenAspect = viewW / viewH
             val bmpAspect = bmpW / bmpH
-            if (kotlin.math.abs(screenAspect - bmpAspect) < 0.015f && bmpH >= 1920f) {
+            if (kotlin.math.abs(screenAspect - bmpAspect) < 0.015f &&
+                bmpH >= 1920f &&
+                bmpH <= 3840f &&
+                src.allocationByteCount <= MAX_CANVAS_BITMAP_BYTES
+            ) {
                 return src
             }
         }
@@ -488,7 +620,7 @@ object WallpaperRepository {
         item: WallpaperItem,
         flags: Int,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val bitmap = getCachedOrDownloadBitmap(context, item.fullUrl)
+        val bitmap = getCachedOrDownloadBitmap(context, item.fullUrl, item.thumbnailUrl)
             ?: return@withContext Result.failure(IllegalStateException("Could not download wallpaper bitmap"))
         val framedBitmap = frameBitmapToDisplay(context, bitmap)
         val result = applyWallpaper(context, item, framedBitmap, flags)
@@ -505,78 +637,90 @@ object WallpaperRepository {
         bitmap: Bitmap,
         flags: Int,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val effectiveBitmap = bitmap
-            val wm = WallpaperManager.getInstance(context)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                try {
-                    wm.setBitmap(effectiveBitmap, null, true, flags)
-                } catch (e: Exception) {
-                    if (flags != WallpaperManager.FLAG_SYSTEM) {
-                        wm.setBitmap(effectiveBitmap, null, true, WallpaperManager.FLAG_SYSTEM)
-                    } else {
-                        throw e
+        DailyWallpaperManager.markInternalChangeStart()
+        try {
+            runCatching {
+                val effectiveBitmap = bitmap
+                val wm = WallpaperManager.getInstance(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    try {
+                        wm.setBitmap(effectiveBitmap, null, true, flags)
+                    } catch (e: Exception) {
+                        if (flags != WallpaperManager.FLAG_SYSTEM) {
+                            wm.setBitmap(effectiveBitmap, null, true, WallpaperManager.FLAG_SYSTEM)
+                        } else {
+                            throw e
+                        }
                     }
+                } else {
+                    wm.setBitmap(effectiveBitmap)
                 }
-            } else {
-                wm.setBitmap(effectiveBitmap)
-            }
 
-            // Immediately extract primary color from the applied wallpaper
-            val extractedColor: Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                runCatching {
-                    android.app.WallpaperColors.fromBitmap(effectiveBitmap)?.primaryColor?.toArgb()
+                // Immediately extract primary color from the applied wallpaper
+                val extractedColor: Int? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    runCatching {
+                        android.app.WallpaperColors.fromBitmap(effectiveBitmap)?.primaryColor?.toArgb()
+                    }.getOrNull()
+                } else null ?: runCatching {
+                    android.graphics.Color.parseColor(item.primaryColorHex)
                 }.getOrNull()
-            } else null ?: runCatching {
-                android.graphics.Color.parseColor(item.primaryColorHex)
-            }.getOrNull()
 
-            if (extractedColor != null) {
-                _currentPrimaryColor.value = extractedColor
+                if (extractedColor != null) {
+                    _currentPrimaryColor.value = extractedColor
+                }
+
+                DailyWallpaperManager.onWallpaperApplied(context, item.id)
+                TelemetryManager.trackEvent("wallpaper_applied", mapOf("is_live" to item.isLive))
+                notifyWallpaperChanged()
+                Unit
             }
-
-            DailyWallpaperManager.onWallpaperApplied(context, item.id)
-            notifyWallpaperChanged()
-            Unit
+        } finally {
+            DailyWallpaperManager.markInternalChangeEnd()
         }
     }
 
     @SuppressLint("MissingPermission")
     suspend fun applyWallpaper(context: Context, fullUrl: String, flags: Int): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            val rawBitmap = getCachedOrDownloadBitmap(context, fullUrl)
-                ?: throw IllegalStateException("Could not download wallpaper bitmap")
-            val bitmap = frameBitmapToDisplay(context, rawBitmap)
+        DailyWallpaperManager.markInternalChangeStart()
+        try {
+            runCatching {
+                val rawBitmap = getCachedOrDownloadBitmap(context, fullUrl)
+                    ?: throw IllegalStateException("Could not download wallpaper bitmap")
+                val bitmap = frameBitmapToDisplay(context, rawBitmap)
 
-            val wm = WallpaperManager.getInstance(context)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                try {
-                    wm.setBitmap(bitmap, null, true, flags)
-                } catch (e: Exception) {
-                    if (flags != WallpaperManager.FLAG_SYSTEM) {
-                        wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM)
-                    } else {
-                        throw e
+                val wm = WallpaperManager.getInstance(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    try {
+                        wm.setBitmap(bitmap, null, true, flags)
+                    } catch (e: Exception) {
+                        if (flags != WallpaperManager.FLAG_SYSTEM) {
+                            wm.setBitmap(bitmap, null, true, WallpaperManager.FLAG_SYSTEM)
+                        } else {
+                            throw e
+                        }
+                    }
+                } else {
+                    wm.setBitmap(bitmap)
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    runCatching {
+                        android.app.WallpaperColors.fromBitmap(bitmap)?.primaryColor?.toArgb()?.let {
+                            _currentPrimaryColor.value = it
+                        }
                     }
                 }
-            } else {
-                wm.setBitmap(bitmap)
-            }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                runCatching {
-                    android.app.WallpaperColors.fromBitmap(bitmap)?.primaryColor?.toArgb()?.let {
-                        _currentPrimaryColor.value = it
-                    }
+                if (bitmap !== rawBitmap && !rawBitmap.isRecycled) {
+                    rawBitmap.recycle()
                 }
-            }
 
-            if (bitmap !== rawBitmap && !rawBitmap.isRecycled) {
-                rawBitmap.recycle()
+                DailyWallpaperManager.recordCurrentWallpaperIds(context)
+                notifyWallpaperChanged()
+                Unit
             }
-
-            notifyWallpaperChanged()
-            Unit
+        } finally {
+            DailyWallpaperManager.markInternalChangeEnd()
         }
     }
 

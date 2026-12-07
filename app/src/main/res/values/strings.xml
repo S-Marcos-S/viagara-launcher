@@ -1362,4 +1362,32 @@
     <string name="settings_privilege_badge_authorize">Authorize</string>
     <string name="settings_privilege_badge_start">Start</string>
     <string name="shizuku_open_app">Open Shizuku</string>
+
+    <!-- Wallpapers FOSS Enhancements -->
+    <string name="wallpaper_add_submission_desc">Submit new wallpapers via GitHub</string>
+    <string name="daily_wallpaper_target_title">Screens</string>
+    <string name="daily_wallpaper_target_both">Both</string>
+    <string name="daily_wallpaper_target_home">Home</string>
+    <string name="daily_wallpaper_target_lock">Lock</string>
+    <string name="daily_wallpaper_stop_external_title">Pause if changed externally</string>
+    <string name="daily_wallpaper_stop_external_desc">Stops auto change on screens with an external wallpaper</string>
+    <string name="wallpaper_download_multiple_starting">Starting download of %1$d wallpapers…</string>
+    <string name="wallpaper_selected_count">%1$d selected</string>
+    <string name="wallpaper_select_all">Select all</string>
+    <string name="wallpaper_deselect_all">Deselect all</string>
+    <string name="wallpaper_download_selected">Download selected</string>
+    <string name="wallpaper_download_cancel">Cancel</string>
+    <string name="wallpaper_download_cancelled">Download cancelled</string>
+    <string name="action_scroll_to_top">Scroll to top</string>
+    <string name="wallpaper_settings_title">Wallpaper Settings</string>
+    <string name="settings_section_daily_wallpaper">Daily Wallpaper</string>
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_storage_title">App storage</string>
+    <string name="settings_storage_cache_label">Cache</string>
+    <string name="settings_storage_total_label">Total used</string>
+    <string name="settings_storage_clear_cache">Clear cache</string>
+    <string name="settings_storage_cache_cleared">Cache cleared successfully</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_wallpaper_notifications_title">New wallpapers notifications</string>
+    <string name="settings_wallpaper_notifications_desc">Receive notifications when new wallpapers are added to the catalog</string>
 </resources>

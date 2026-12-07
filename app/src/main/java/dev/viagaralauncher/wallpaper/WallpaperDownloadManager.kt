@@ -16,13 +16,16 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
+import dev.viagaralauncher.security.SecurityValidators
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -33,22 +36,31 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 object WallpaperDownloadManager {
 
+    const val ACTION_CANCEL_DOWNLOAD = "dev.viagaralauncher.action.CANCEL_DOWNLOAD"
     private const val CHANNEL_ID = "wallpaper_downloads_channel"
     private const val NOTIFICATION_ID = 4005
+    private const val CANCEL_REQUEST_CODE = 4006
 
     private val downloadScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val queueChannel = Channel<WallpaperDownloadTask>(Channel.UNLIMITED)
     private val isWorkerRunning = AtomicBoolean(false)
+    private val isCancelled = AtomicBoolean(false)
+
+    @Volatile
+    private var workerJob: Job? = null
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
 
     // Set of wallpaper IDs currently active (queued or downloading)
     private val activeItemIds = ConcurrentHashMap.newKeySet<String>()
@@ -79,6 +91,7 @@ object WallpaperDownloadManager {
             return
         }
 
+        isCancelled.set(false)
         activeItemIds.add(item.id)
         val currentActive = activeCount.incrementAndGet()
         batchTotal.incrementAndGet()
@@ -100,15 +113,93 @@ object WallpaperDownloadManager {
         startWorkerIfNeeded(appCtx)
     }
 
+    fun downloadWallpapers(context: Context, items: List<WallpaperItem>) {
+        if (items.isEmpty()) return
+        val appCtx = context.applicationContext
+
+        val itemsToQueue = items.filter { !activeItemIds.contains(it.id) }
+        if (itemsToQueue.isEmpty()) {
+            mainHandler.post {
+                Toast.makeText(
+                    appCtx,
+                    appCtx.getString(R.string.wallpaper_download_already_queued),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+
+        isCancelled.set(false)
+        itemsToQueue.forEach { item ->
+            activeItemIds.add(item.id)
+            activeCount.incrementAndGet()
+            batchTotal.incrementAndGet()
+            queueChannel.trySend(WallpaperDownloadTask(appCtx, item))
+        }
+
+        mainHandler.post {
+            val message = if (itemsToQueue.size == 1) {
+                appCtx.getString(R.string.wallpaper_download_starting, itemsToQueue.first().name)
+            } else {
+                appCtx.getString(R.string.wallpaper_download_multiple_starting, itemsToQueue.size)
+            }
+            Toast.makeText(appCtx, message, Toast.LENGTH_SHORT).show()
+        }
+
+        ensureChannelCreated(appCtx)
+        postInitialProgressNotification(appCtx, itemsToQueue.first(), activeCount.get())
+        startWorkerIfNeeded(appCtx)
+    }
+
+    fun cancelAllDownloads(context: Context) {
+        val wasActive = isWorkerRunning.get() || activeCount.get() > 0
+        isCancelled.set(true)
+
+        // Drain any tasks remaining in queue channel
+        while (queueChannel.tryReceive().isSuccess) {
+            // drained
+        }
+
+        // Abort active HTTP connection immediately to unblock network IO
+        runCatching { activeConnection?.disconnect() }
+
+        // Cancel running worker coroutine
+        workerJob?.cancel()
+        workerJob = null
+
+        // Reset state and clear tracking structures
+        activeItemIds.clear()
+        batchCompleted.set(0)
+        batchTotal.set(0)
+        activeCount.set(0)
+        isWorkerRunning.set(false)
+
+        cancelNotification(context)
+
+        if (wasActive) {
+            mainHandler.post {
+                Toast.makeText(
+                    context.applicationContext,
+                    context.getString(R.string.wallpaper_download_cancelled),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     private fun startWorkerIfNeeded(context: Context) {
         if (isWorkerRunning.compareAndSet(false, true)) {
-            downloadScope.launch {
+            workerJob = downloadScope.launch {
                 var lastSavedUri: Uri? = null
                 var lastSavedMimeType = "image/png"
                 var lastSavedName: String? = null
 
                 try {
                     while (true) {
+                        if (isCancelled.get()) {
+                            break
+                        }
+
                         val task = queueChannel.tryReceive().getOrNull()
                         if (task == null) {
                             break
@@ -132,6 +223,10 @@ object WallpaperDownloadManager {
                             )
                         } catch (e: Exception) {
                             error = e
+                        }
+
+                        if (isCancelled.get()) {
+                            break
                         }
 
                         activeItemIds.remove(item.id)
@@ -160,6 +255,7 @@ object WallpaperDownloadManager {
                     }
                 } finally {
                     isWorkerRunning.set(false)
+                    val wasCancelled = isCancelled.getAndSet(false)
 
                     val completedCount = batchCompleted.get()
 
@@ -169,7 +265,7 @@ object WallpaperDownloadManager {
                     activeCount.set(0)
                     activeItemIds.clear()
 
-                    if (completedCount > 0 && lastSavedName != null) {
+                    if (!wasCancelled && completedCount > 0 && lastSavedName != null) {
                         postCompletedNotification(
                             context = context,
                             completedCount = completedCount,
@@ -193,6 +289,7 @@ object WallpaperDownloadManager {
         activeCount: Int,
     ): Uri? = withContext(Dispatchers.IO) {
         val cachedFile = WallpaperRepository.getCachedFile(context, item.fullUrl)
+            ?: WallpaperRepository.getCachedFile(context, item.thumbnailUrl)
         val isVideo = item.isLive || item.type == "video" || item.fullUrl.endsWith(".mp4", ignoreCase = true)
         val ext = getExtension(item.fullUrl, isVideo)
         val mimeType = getMimeType(item)
@@ -230,31 +327,84 @@ object WallpaperDownloadManager {
                 )
             }
         } else {
-            // Download from HTTPS fullUrl with strict HTTPS redirect validation
-            val conn = dev.viagaralauncher.security.SecurityValidators.openHttpsWithRedirects(
-                urlString = item.fullUrl,
-                connectTimeoutMs = 15000,
-                readTimeoutMs = 30000,
-                headers = mapOf(
-                    "User-Agent" to "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}",
-                    "Accept" to "*/*",
-                ),
-            )
+            // Attempt download from item.fullUrl; if HTTP 404 or fails, fallback to item.thumbnailUrl
+            var lastError: Exception? = null
+            var finalUri: Uri? = null
 
-            if (conn.responseCode != 200) {
-                val code = conn.responseCode
-                conn.disconnect()
-                throw IllegalStateException("Server returned HTTP $code")
+            val urlsToTry = if (item.thumbnailUrl.isNotBlank() && item.thumbnailUrl != item.fullUrl && !isVideo) {
+                listOf(item.fullUrl, item.thumbnailUrl)
+            } else {
+                listOf(item.fullUrl)
             }
 
-            val totalBytes = conn.contentLengthLong.takeIf { it > 0 } ?: 0L
+            for ((idx, downloadUrl) in urlsToTry.withIndex()) {
+                val isFallback = idx > 0
+                val targetExt = if (isFallback) getExtension(downloadUrl, false) else ext
+                val targetMime = if (isFallback) "image/webp" else mimeType
+                val targetFileName = "${cleanName}_${item.id}.$targetExt"
 
-            val cacheDir = File(context.cacheDir, "wallpaper_cache").apply { if (!exists()) mkdirs() }
-            val hash = urlHash(item.fullUrl)
-            val cacheTarget = File(cacheDir, hash)
-            val cacheTemp = File(cacheDir, "$hash.tmp")
+                try {
+                    finalUri = downloadFromUrl(
+                        context = context,
+                        downloadUrl = downloadUrl,
+                        originalFullUrl = item.fullUrl,
+                        fileName = targetFileName,
+                        mimeType = targetMime,
+                        isVideo = isVideo && !isFallback,
+                        onProgress = onProgress
+                    )
+                    if (finalUri != null) {
+                        break
+                    }
+                } catch (e: Exception) {
+                    lastError = e
+                    Log.w("WallpaperDownloadManager", "Download failed for $downloadUrl: ${e.message}")
+                }
+            }
 
-            val uri = conn.inputStream.use { input ->
+            if (finalUri == null) {
+                throw lastError ?: IllegalStateException("Failed to download wallpaper")
+            }
+            finalUri
+        }
+    }
+
+    private fun downloadFromUrl(
+        context: Context,
+        downloadUrl: String,
+        originalFullUrl: String,
+        fileName: String,
+        mimeType: String,
+        isVideo: Boolean,
+        onProgress: (Int) -> Unit,
+    ): Uri? {
+        if (isCancelled.get()) throw CancellationException("Download cancelled")
+        val conn = SecurityValidators.openHttpsWithRedirects(
+            urlString = downloadUrl,
+            connectTimeoutMs = 15000,
+            readTimeoutMs = 30000,
+            headers = mapOf(
+                "User-Agent" to "Mozilla/5.0 ViagaraLauncher/${BuildConfig.VERSION_NAME}",
+                "Accept" to "*/*",
+            ),
+        )
+
+        if (conn.responseCode != 200) {
+            val code = conn.responseCode
+            conn.disconnect()
+            throw IllegalStateException("Server returned HTTP $code")
+        }
+
+        activeConnection = conn
+        val totalBytes = conn.contentLengthLong.takeIf { it > 0 } ?: 0L
+
+        val cacheDir = File(context.cacheDir, "wallpaper_cache").apply { if (!exists()) mkdirs() }
+        val hash = urlHash(originalFullUrl)
+        val cacheTarget = File(cacheDir, hash)
+        val cacheTemp = File(cacheDir, "$hash.tmp")
+
+        val uri = try {
+            conn.inputStream.use { input ->
                 saveStreamToStorageAndCache(
                     context = context,
                     input = input,
@@ -266,15 +416,16 @@ object WallpaperDownloadManager {
                     onProgress = onProgress
                 )
             }
-
+        } finally {
+            activeConnection = null
             conn.disconnect()
-
-            if (cacheTemp.exists() && cacheTemp.length() > 0) {
-                cacheTemp.renameTo(cacheTarget)
-            }
-
-            uri
         }
+
+        if (cacheTemp.exists() && cacheTemp.length() > 0) {
+            cacheTemp.renameTo(cacheTarget)
+        }
+
+        return uri
     }
 
     private fun saveStreamToStorage(
@@ -417,6 +568,9 @@ object WallpaperDownloadManager {
         var lastPercent = -1
 
         while (input.read(buffer).also { bytesRead = it } != -1) {
+            if (isCancelled.get()) {
+                throw CancellationException("Download cancelled by user")
+            }
             output1.write(buffer, 0, bytesRead)
             output2?.write(buffer, 0, bytesRead)
             totalRead += bytesRead
@@ -469,6 +623,8 @@ object WallpaperDownloadManager {
         activeCount: Int,
         progressPercent: Int,
     ) {
+        if (isCancelled.get()) return
+
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val hasPermission = ContextCompat.checkSelfPermission(
@@ -493,6 +649,16 @@ object WallpaperDownloadManager {
                 "${item.name} • $progressPercent%"
             }
 
+            val cancelIntent = Intent(context, WallpaperDownloadCancelReceiver::class.java).apply {
+                action = ACTION_CANCEL_DOWNLOAD
+            }
+            val cancelPendingIntent = PendingIntent.getBroadcast(
+                context,
+                CANCEL_REQUEST_CODE,
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title)
@@ -502,6 +668,11 @@ object WallpaperDownloadManager {
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    context.getString(R.string.wallpaper_download_cancel),
+                    cancelPendingIntent
+                )
                 .build()
 
             notificationManager.notify(NOTIFICATION_ID, notification)

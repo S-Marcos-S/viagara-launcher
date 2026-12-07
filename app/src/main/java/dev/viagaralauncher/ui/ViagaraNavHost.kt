@@ -76,6 +76,7 @@ import dev.viagaralauncher.ui.settings.ManageFavoritesScreen
 import dev.viagaralauncher.ui.settings.SettingsScreen
 import dev.viagaralauncher.ui.settings.ThemesScreen
 import dev.viagaralauncher.ui.wallpaper.WallpaperPickerScreen
+import dev.viagaralauncher.ui.wallpaper.WallpaperSettingsScreen
 import dev.viagaralauncher.ui.theme.rememberContentColor
 import dev.viagaralauncher.update.UpdateManager
 import dev.viagaralauncher.widget.WidgetPickerActivity
@@ -698,6 +699,13 @@ fun ViagaraNavHost(
 
         composable("wallpapers") {
             WallpaperPickerScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate("wallpapers/settings") },
+            )
+        }
+
+        composable("wallpapers/settings") {
+            WallpaperSettingsScreen(
                 onBack = { navController.popBackStack() },
             )
         }

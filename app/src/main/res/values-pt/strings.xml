@@ -1337,4 +1337,32 @@
     <string name="settings_privilege_badge_authorize">Autorizar</string>
     <string name="settings_privilege_badge_start">Iniciar</string>
     <string name="shizuku_open_app">Abrir Shizuku</string>
+
+    <!-- Wallpapers FOSS Enhancements -->
+    <string name="wallpaper_add_submission_desc">Enviar novos papéis de parede pelo GitHub</string>
+    <string name="daily_wallpaper_target_title">Telas</string>
+    <string name="daily_wallpaper_target_both">Ambas</string>
+    <string name="daily_wallpaper_target_home">Inicial</string>
+    <string name="daily_wallpaper_target_lock">Bloqueio</string>
+    <string name="daily_wallpaper_stop_external_title">Pausar se alterado externamente</string>
+    <string name="daily_wallpaper_stop_external_desc">Para a troca na tela que receber outro wallpaper fora do app</string>
+    <string name="wallpaper_download_multiple_starting">Iniciando download de %1$d papéis de parede…</string>
+    <string name="wallpaper_selected_count">%1$d selecionados</string>
+    <string name="wallpaper_select_all">Selecionar todos</string>
+    <string name="wallpaper_deselect_all">Desmarcar todos</string>
+    <string name="wallpaper_download_selected">Baixar selecionados</string>
+    <string name="wallpaper_download_cancel">Cancelar</string>
+    <string name="wallpaper_download_cancelled">Download cancelado</string>
+    <string name="action_scroll_to_top">Voltar ao topo</string>
+    <string name="wallpaper_settings_title">Configurações de Wallpapers</string>
+    <string name="settings_section_daily_wallpaper">Papel de Parede Diário</string>
+    <string name="settings_section_storage">Armazenamento</string>
+    <string name="settings_storage_title">Armazenamento do app</string>
+    <string name="settings_storage_cache_label">Cache</string>
+    <string name="settings_storage_total_label">Total em uso</string>
+    <string name="settings_storage_clear_cache">Limpar cache</string>
+    <string name="settings_storage_cache_cleared">Cache limpo com sucesso</string>
+    <string name="settings_section_notifications">Notificações</string>
+    <string name="settings_wallpaper_notifications_title">Notificações de novos papéis de parede</string>
+    <string name="settings_wallpaper_notifications_desc">Receba avisos quando novos wallpapers forem adicionados ao catálogo</string>
 </resources>

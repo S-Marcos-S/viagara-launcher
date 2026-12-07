@@ -179,6 +179,11 @@ class Prefs(private val context: Context) {
         val DAILY_WALLPAPER_LAST_TIMESTAMP = longPreferencesKey("daily_wallpaper_last_timestamp")
         val DAILY_WALLPAPER_CURRENT_ID = stringPreferencesKey("daily_wallpaper_current_id")
         val DAILY_WALLPAPER_INDEX = intPreferencesKey("daily_wallpaper_index")
+        val DAILY_WALLPAPER_TARGET = stringPreferencesKey("daily_wallpaper_target")
+        val DAILY_WALLPAPER_STOP_ON_EXTERNAL_CHANGE = booleanPreferencesKey("daily_wallpaper_stop_on_external_change")
+        val DAILY_WALLPAPER_LAST_SYSTEM_ID = intPreferencesKey("daily_wallpaper_last_system_id")
+        val DAILY_WALLPAPER_LAST_LOCK_ID = intPreferencesKey("daily_wallpaper_last_lock_id")
+        val WALLPAPER_NOTIFICATIONS_ENABLED = booleanPreferencesKey("wallpaper_notifications_enabled")
         val IS_BETA_TESTER = booleanPreferencesKey("is_beta_tester")
         val WALLPAPER_COLUMNS = intPreferencesKey("wallpaper_columns")
         val TELEMETRY_ENABLED = booleanPreferencesKey("telemetry_enabled")
@@ -351,6 +356,11 @@ class Prefs(private val context: Context) {
     val dailyWallpaperLastTimestamp: Flow<Long> = data.map { it[Keys.DAILY_WALLPAPER_LAST_TIMESTAMP] ?: 0L }.distinctUntilChanged()
     val dailyWallpaperCurrentId: Flow<String> = data.map { it[Keys.DAILY_WALLPAPER_CURRENT_ID] ?: "" }.distinctUntilChanged()
     val dailyWallpaperIndex: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_INDEX] ?: 0 }.distinctUntilChanged()
+    val dailyWallpaperTarget: Flow<String> = data.map { it[Keys.DAILY_WALLPAPER_TARGET] ?: "both" }.distinctUntilChanged()
+    val dailyWallpaperStopOnExternalChange: Flow<Boolean> = data.map { it[Keys.DAILY_WALLPAPER_STOP_ON_EXTERNAL_CHANGE] ?: true }.distinctUntilChanged()
+    val dailyWallpaperLastSystemId: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_LAST_SYSTEM_ID] ?: -1 }.distinctUntilChanged()
+    val dailyWallpaperLastLockId: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_LAST_LOCK_ID] ?: -1 }.distinctUntilChanged()
+    val wallpaperNotificationsEnabled: Flow<Boolean> = data.map { it[Keys.WALLPAPER_NOTIFICATIONS_ENABLED] ?: true }.distinctUntilChanged()
     val isBetaTester: Flow<Boolean> = data.map { it[Keys.IS_BETA_TESTER] ?: false }.distinctUntilChanged()
     val wallpaperColumns: Flow<Int> = data.map { (it[Keys.WALLPAPER_COLUMNS] ?: 2).coerceIn(2, 4) }.distinctUntilChanged()
     val telemetryEnabled: Flow<Boolean> = data.map { it[Keys.TELEMETRY_ENABLED] ?: false }.distinctUntilChanged()
@@ -865,6 +875,26 @@ class Prefs(private val context: Context) {
 
     suspend fun setDailyWallpaperIndex(v: Int) {
         context.dataStore.edit { it[Keys.DAILY_WALLPAPER_INDEX] = v }
+    }
+
+    suspend fun setDailyWallpaperTarget(v: String) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_TARGET] = v }
+    }
+
+    suspend fun setDailyWallpaperStopOnExternalChange(v: Boolean) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_STOP_ON_EXTERNAL_CHANGE] = v }
+    }
+
+    suspend fun setDailyWallpaperLastSystemId(v: Int) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_LAST_SYSTEM_ID] = v }
+    }
+
+    suspend fun setDailyWallpaperLastLockId(v: Int) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_LAST_LOCK_ID] = v }
+    }
+
+    suspend fun setWallpaperNotificationsEnabled(v: Boolean) {
+        context.dataStore.edit { it[Keys.WALLPAPER_NOTIFICATIONS_ENABLED] = v }
     }
 
     suspend fun setIsBetaTester(v: Boolean) {

@@ -51,8 +51,8 @@ android {
     defaultConfig {
         applicationId = "dev.viagaralauncher"
         minSdk = 26
-        versionCode = 306
-        versionName = "0.61.1"
+        versionCode = 307
+        versionName = "0.61.2"
 
         buildConfigField("String", "GIT_SHA", "\"$gitCommitSha\"")
         buildConfigField("Long", "BUILD_TIME_MILLIS", "${buildTimeMillis}L")
@@ -145,6 +145,7 @@ dependencies {
 
     implementation("androidx.navigation:navigation-compose:2.8.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // Open-source opt-in telemetry and error monitoring (Aptabase + GlitchTip/Sentry SDK)
     implementation("com.github.aptabase:aptabase-kotlin:0.0.8")

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dev.viagaralauncher.data.AppFont
@@ -38,6 +42,16 @@ class MainActivity : ComponentActivity() {
     private var homeIntentTick by mutableStateOf(0)
     private var latestHideStatusBar: Boolean? = null
     private var isStatusBarPeekActive: Boolean = false
+
+    private val wallpaperChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (context != null) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkExternalWallpaperChanges(context)
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -151,7 +165,11 @@ class MainActivity : ComponentActivity() {
         }
         dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherResume()
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherResume(this)
-        dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
+        if (dev.viagaralauncher.wallpaper.DailyWallpaperManager.isLiveWallpaperPickerActive) {
+            dev.viagaralauncher.wallpaper.DailyWallpaperManager.onLiveWallpaperReturned(this)
+        } else {
+            dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
+        }
         dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider.refreshWallpaper(this)
         lifecycleScope.launch(Dispatchers.IO) {
             dev.viagaralauncher.agenda.AgendaRepository(this@MainActivity).performRollover()
@@ -236,6 +254,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                wallpaperChangeReceiver,
+                IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         val app = application as ViagaraApp
         app.widgetHost.startListening()
         lifecycleScope.launch(Dispatchers.IO) {
@@ -248,6 +274,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        runCatching {
+            unregisterReceiver(wallpaperChangeReceiver)
+        }
         (application as ViagaraApp).widgetHost.stopListening()
         // The fader holds a static controller for this window; don't outlive the Activity.
         StatusBarFader.release()

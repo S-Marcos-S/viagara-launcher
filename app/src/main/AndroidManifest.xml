@@ -50,6 +50,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.ViagaraLauncher"
         android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
         android:largeHeap="true">
 
         <meta-data
@@ -163,9 +164,14 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="dev.viagaralauncher.action.CHECK_WALLPAPERS" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".wallpaper.WallpaperDownloadCancelReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".battery.DrainNotificationReceiver"
