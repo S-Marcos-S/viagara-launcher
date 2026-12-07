@@ -1,0 +1,2283 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.viagaralauncher.ui.pixel
+
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+import dev.viagaralauncher.R
+import dev.viagaralauncher.ViagaraApp
+import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.data.Folder
+import dev.viagaralauncher.data.PixelGridItem
+import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.PixelItemType
+import dev.viagaralauncher.data.PixelLayoutEngine
+import dev.viagaralauncher.notification.AppNotificationItem
+import dev.viagaralauncher.root.RootShell
+import dev.viagaralauncher.root.ShizukuBridge
+import dev.viagaralauncher.service.HapticUtil
+import dev.viagaralauncher.service.SystemUi
+import dev.viagaralauncher.ui.applist.AppInspectionTarget
+import dev.viagaralauncher.ui.applist.AppRootInspectorOverlay
+import dev.viagaralauncher.ui.common.AppIcon
+import dev.viagaralauncher.ui.common.AppMenuDialog
+import dev.viagaralauncher.ui.common.AppMenuItem
+import dev.viagaralauncher.ui.common.EditAppDialog
+import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.dynamicBorderColor
+import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
+import dev.viagaralauncher.util.AppUninstallManager
+import dev.viagaralauncher.widget.LongPressFrameLayout
+import dev.viagaralauncher.widget.WidgetSlotActions
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private sealed interface DragDropTarget {
+    data object None : DragDropTarget
+    data object RemoveZone : DragDropTarget
+    data object UninstallZone : DragDropTarget
+    data class Cell(
+        val page: Int,
+        val row: Int,
+        val col: Int,
+        val folderMergeTarget: PixelGridItem? = null,
+        val canPlace: Boolean = true,
+    ) : DragDropTarget
+}
+
+private data class PixelDragState(
+    val item: PixelGridItem,
+    val pointerInRoot: Offset,
+    val startPointerInRoot: Offset,
+    val isDraggingActive: Boolean,
+)
+
+/**
+ * Full Pixel Launcher workspace with multi-page horizontal grid, Pixel At a Glance header,
+ * Android widgets placed directly on grid cells with 4-handle resizing and repositioning,
+ * drag-and-drop across workspace/dock/pages, drag-to-merge folders, top Remove/Uninstall
+ * zones, page indicator dots, Hotseat dock, bottom Pixel search bar, and swipe-up app drawer.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PixelHomeScreen(
+    app: ViagaraApp,
+    homeIntentTick: Int,
+    gridSize: PixelGridSize,
+    layoutItems: List<PixelGridItem>,
+    appsByKey: Map<String, AppInfo>,
+    folders: List<Folder>,
+    favoriteKeys: Set<String>,
+    hiddenApps: Set<String>,
+    nameOverrides: Map<String, String>,
+    notificationsByPackage: Map<String, List<AppNotificationItem>>,
+    showAtAGlance: Boolean,
+    showSearchBar: Boolean,
+    showHomeLabels: Boolean,
+    showDockLabels: Boolean,
+    showSuggestedApps: Boolean,
+    swipeDownShade: Boolean,
+    nowPlayingEnabled: Boolean,
+    showAppNotifications: Boolean,
+    doubleTapToLock: Boolean,
+    hapticsEnabled: Boolean,
+    iconSizeDp: Int,
+    dimWallpaperAlpha: Float,
+    dimHomeAlpha: Float,
+    contentColor: Color,
+    appInspectorEnabled: Boolean,
+    widgetActions: WidgetSlotActions,
+    onUpdateLayout: (List<PixelGridItem>) -> Unit,
+    onLaunch: (AppInfo, Rect?) -> Unit,
+    onDoubleTapLock: (Offset) -> Unit,
+    onUpsertFolder: (Folder) -> Unit,
+    onDeleteFolder: (String) -> Unit,
+    onRemoveWidget: (Int) -> Unit,
+    onOpenAgenda: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenPixelSettings: () -> Unit,
+    onOpenHomeOptions: () -> Unit,
+    onOpenNetworkMonitor: () -> Unit,
+    onOpenWallpapers: () -> Unit,
+    onToggleFavorite: (AppInfo) -> Unit,
+    onHideApp: (AppInfo) -> Unit,
+    onRenameApp: (AppInfo, String?) -> Unit,
+    onChangeAppIcon: (AppInfo) -> Unit,
+    extraEmptyPageRequested: Boolean = false,
+    onConsumeExtraEmptyPage: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
+    val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+    val isGlassActive = LocalGlassThemeActive.current
+    val appWidgetManager = remember { AppWidgetManager.getInstance(context) }
+
+    val shizukuStatus by ShizukuBridge.status.collectAsState()
+    val rootGranted by RootShell.hasRootFlow.collectAsState(initial = false)
+    val processesAvailable = appInspectorEnabled && (rootGranted || shizukuStatus.isReady)
+
+    val foldersById = remember(folders) { folders.associateBy { it.id } }
+
+    var drawerVisible by remember { mutableStateOf(false) }
+    var drawerDragOffsetY by remember { mutableFloatStateOf(0f) }
+    var viewportSize by remember { mutableStateOf(IntSize(1, 1)) }
+
+    var activeFolderId by remember { mutableStateOf<String?>(null) }
+    var menuForItem by remember { mutableStateOf<PixelGridItem?>(null) }
+    var widgetMenuForItem by remember { mutableStateOf<PixelGridItem?>(null) }
+    var editAppTarget by remember { mutableStateOf<AppInfo?>(null) }
+    var inspectorTarget by remember { mutableStateOf<AppInspectionTarget?>(null) }
+
+    var resizingWidgetId by remember { mutableStateOf<String?>(null) }
+    var movingWidgetId by remember { mutableStateOf<String?>(null) }
+    var dragState by remember { mutableStateOf<PixelDragState?>(null) }
+    var showTrailingBlankPage by remember { mutableStateOf(false) }
+
+    // Bounds recorded in root coordinates for precise hit-testing during drag & drop
+    var workspaceBoundsInRoot by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var dockBoundsInRoot by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var removeZoneBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var uninstallZoneBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+
+    val widgetReportedSizesDp = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
+
+    val basePageCount = remember(layoutItems) {
+        maxOf(1, PixelLayoutEngine.pageCount(layoutItems))
+    }
+    val effectivePageCount = remember(basePageCount, dragState, movingWidgetId, showTrailingBlankPage) {
+        if (dragState?.isDraggingActive == true || movingWidgetId != null || showTrailingBlankPage) {
+            basePageCount + 1
+        } else {
+            basePageCount
+        }
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = 0,
+        pageCount = { effectivePageCount },
+    )
+
+    // Scroll to newly added blank page when requested via Home Options
+    LaunchedEffect(extraEmptyPageRequested) {
+        if (extraEmptyPageRequested) {
+            showTrailingBlankPage = true
+            onConsumeExtraEmptyPage()
+            delay(60L)
+            pagerState.animateScrollToPage(basePageCount)
+        }
+    }
+
+    // Clamp pager index if trailing page disappears
+    LaunchedEffect(effectivePageCount) {
+        if (pagerState.currentPage >= effectivePageCount) {
+            pagerState.scrollToPage((effectivePageCount - 1).coerceAtLeast(0))
+        }
+    }
+
+    // Pressing Home key closes drawer/popups/edit overlays and snaps smoothly to Page 0
+    LaunchedEffect(homeIntentTick) {
+        if (homeIntentTick > 0) {
+            drawerVisible = false
+            drawerDragOffsetY = 0f
+            activeFolderId = null
+            menuForItem = null
+            widgetMenuForItem = null
+            resizingWidgetId = null
+            movingWidgetId = null
+            dragState = null
+            showTrailingBlankPage = false
+            if (pagerState.currentPage != 0) {
+                pagerState.animateScrollToPage(0)
+            }
+        }
+    }
+
+    BackHandler(
+        enabled = resizingWidgetId != null ||
+            movingWidgetId != null ||
+            activeFolderId != null ||
+            pagerState.currentPage != 0,
+    ) {
+        when {
+            resizingWidgetId != null -> resizingWidgetId = null
+            movingWidgetId != null -> movingWidgetId = null
+            activeFolderId != null -> activeFolderId = null
+            pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
+        }
+    }
+
+    // Auto-flip pager when dragging near left/right edge of screen
+    val isDraggingActive = dragState?.isDraggingActive == true
+    val dragX = dragState?.pointerInRoot?.x ?: -1f
+    LaunchedEffect(isDraggingActive, dragX, viewportSize.width, pagerState.currentPage, effectivePageCount) {
+        if (!isDraggingActive || viewportSize.width <= 0) return@LaunchedEffect
+        val edgeMarginPx = with(density) { 42.dp.toPx() }
+        if (dragX in 0f..edgeMarginPx && pagerState.currentPage > 0) {
+            delay(420L)
+            pagerState.animateScrollToPage(pagerState.currentPage - 1)
+        } else if (dragX >= viewportSize.width - edgeMarginPx && pagerState.currentPage < effectivePageCount - 1) {
+            delay(420L)
+            pagerState.animateScrollToPage(pagerState.currentPage + 1)
+        }
+    }
+
+    // Evaluate current drop target from pointer position
+    val currentDropTarget: DragDropTarget = remember(
+        dragState,
+        workspaceBoundsInRoot,
+        dockBoundsInRoot,
+        removeZoneBounds,
+        uninstallZoneBounds,
+        pagerState.currentPage,
+        layoutItems,
+        gridSize,
+        showAtAGlance,
+    ) {
+        val state = dragState
+        if (state == null || !state.isDraggingActive) {
+            DragDropTarget.None
+        } else {
+            val pt = state.pointerInRoot
+            when {
+                removeZoneBounds != androidx.compose.ui.geometry.Rect.Zero && removeZoneBounds.contains(pt) ->
+                    DragDropTarget.RemoveZone
+
+                state.item.type == PixelItemType.APP &&
+                    uninstallZoneBounds != androidx.compose.ui.geometry.Rect.Zero &&
+                    uninstallZoneBounds.contains(pt) ->
+                    DragDropTarget.UninstallZone
+
+                state.item.type != PixelItemType.WIDGET &&
+                    dockBoundsInRoot != androidx.compose.ui.geometry.Rect.Zero &&
+                    dockBoundsInRoot.contains(pt) -> {
+                    val colWidth = (dockBoundsInRoot.width / gridSize.cols).coerceAtLeast(1f)
+                    val targetCol = ((pt.x - dockBoundsInRoot.left) / colWidth).toInt().coerceIn(0, gridSize.cols - 1)
+                    val existing = PixelLayoutEngine.findItemAt(
+                        items = layoutItems,
+                        page = PixelLayoutEngine.DOCK_PAGE,
+                        row = 0,
+                        col = targetCol,
+                        ignoreItemId = state.item.id,
+                    )
+                    val mergeTarget = existing?.takeIf {
+                        state.item.type == PixelItemType.APP &&
+                            (it.type == PixelItemType.APP || it.type == PixelItemType.FOLDER)
+                    }
+                    DragDropTarget.Cell(
+                        page = PixelLayoutEngine.DOCK_PAGE,
+                        row = 0,
+                        col = targetCol,
+                        folderMergeTarget = mergeTarget,
+                        canPlace = mergeTarget != null || existing == null,
+                    )
+                }
+
+                workspaceBoundsInRoot != androidx.compose.ui.geometry.Rect.Zero &&
+                    workspaceBoundsInRoot.contains(pt) -> {
+                    val page = pagerState.currentPage
+                    val cellW = (workspaceBoundsInRoot.width / gridSize.cols).coerceAtLeast(1f)
+                    val cellH = (workspaceBoundsInRoot.height / gridSize.rows).coerceAtLeast(1f)
+                    val col = ((pt.x - workspaceBoundsInRoot.left) / cellW).toInt()
+                        .coerceIn(0, (gridSize.cols - state.item.spanX).coerceAtLeast(0))
+                    val minRow = PixelLayoutEngine.reservedTopRows(page, showAtAGlance)
+                    val maxRow = (gridSize.rows - state.item.spanY).coerceAtLeast(minRow)
+                    val row = ((pt.y - workspaceBoundsInRoot.top) / cellH).toInt().coerceIn(minRow, maxRow)
+
+                    val hoveredCol = ((pt.x - workspaceBoundsInRoot.left) / cellW).toInt().coerceIn(0, gridSize.cols - 1)
+                    val hoveredRow = ((pt.y - workspaceBoundsInRoot.top) / cellH).toInt().coerceIn(minRow, gridSize.rows - 1)
+                    val existing = PixelLayoutEngine.findItemAt(
+                        items = layoutItems,
+                        page = page,
+                        row = hoveredRow,
+                        col = hoveredCol,
+                        ignoreItemId = state.item.id,
+                    )
+                    val mergeTarget = existing?.takeIf {
+                        state.item.type == PixelItemType.APP &&
+                            (it.type == PixelItemType.APP || it.type == PixelItemType.FOLDER)
+                    }
+                    val canPlace = if (mergeTarget != null) {
+                        true
+                    } else {
+                        PixelLayoutEngine.canPlaceItem(
+                            items = layoutItems,
+                            page = page,
+                            row = row,
+                            col = col,
+                            spanX = state.item.spanX,
+                            spanY = state.item.spanY,
+                            cols = gridSize.cols,
+                            rows = gridSize.rows,
+                            atAGlanceEnabled = showAtAGlance,
+                            ignoreItemId = state.item.id,
+                        )
+                    }
+                    DragDropTarget.Cell(
+                        page = page,
+                        row = if (mergeTarget != null) mergeTarget.row else row,
+                        col = if (mergeTarget != null) mergeTarget.col else col,
+                        folderMergeTarget = mergeTarget,
+                        canPlace = canPlace,
+                    )
+                }
+
+                else -> DragDropTarget.None
+            }
+        }
+    }
+
+    val currentLayout by rememberUpdatedState(layoutItems)
+    val currentFolders by rememberUpdatedState(foldersById)
+
+    fun commitDrop(dragged: PixelGridItem, target: DragDropTarget) {
+        when (target) {
+            is DragDropTarget.RemoveZone -> {
+                val updated = currentLayout.filterNot { it.id == dragged.id }
+                onUpdateLayout(updated)
+                if (dragged.type == PixelItemType.WIDGET && dragged.widgetId > 0) {
+                    onRemoveWidget(dragged.widgetId)
+                }
+            }
+
+            is DragDropTarget.UninstallZone -> {
+                dragged.appKey?.let { key ->
+                    appsByKey[key]?.let { AppUninstallManager.uninstallStandard(context, it.packageName) }
+                }
+            }
+
+            is DragDropTarget.Cell -> {
+                val mergeTarget = target.folderMergeTarget
+                if (mergeTarget != null && dragged.type == PixelItemType.APP && dragged.appKey != null) {
+                    when (mergeTarget.type) {
+                        PixelItemType.APP -> {
+                            val existingKey = mergeTarget.appKey ?: return
+                            val newFolderId = "px_${UUID.randomUUID().toString().take(8)}"
+                            val newFolder = Folder(
+                                id = newFolderId,
+                                name = context.getString(R.string.pixel_folder_default_name),
+                                apps = listOf(existingKey, dragged.appKey).distinct(),
+                            )
+                            onUpsertFolder(newFolder)
+                            val updated = currentLayout
+                                .filterNot { it.id == dragged.id }
+                                .map {
+                                    if (it.id == mergeTarget.id) {
+                                        it.copy(
+                                            type = PixelItemType.FOLDER,
+                                            appKey = null,
+                                            folderId = newFolderId,
+                                        )
+                                    } else {
+                                        it
+                                    }
+                                }
+                            onUpdateLayout(updated)
+                        }
+
+                        PixelItemType.FOLDER -> {
+                            val folder = mergeTarget.folderId?.let { currentFolders[it] } ?: return
+                            val updatedFolder = folder.copy(
+                                apps = (folder.apps + dragged.appKey).distinct(),
+                            )
+                            onUpsertFolder(updatedFolder)
+                            onUpdateLayout(currentLayout.filterNot { it.id == dragged.id })
+                        }
+
+                        PixelItemType.WIDGET -> Unit
+                    }
+                } else if (target.canPlace) {
+                    val moved = PixelLayoutEngine.moveItem(
+                        items = currentLayout,
+                        itemId = dragged.id,
+                        targetPage = target.page,
+                        targetRow = target.row,
+                        targetCol = target.col,
+                        cols = gridSize.cols,
+                        rows = gridSize.rows,
+                        atAGlanceEnabled = showAtAGlance,
+                    )
+                    if (moved != null) {
+                        onUpdateLayout(moved)
+                    }
+                }
+            }
+
+            DragDropTarget.None -> Unit
+        }
+        showTrailingBlankPage = false
+    }
+
+    val swipeTriggerPx = with(density) { 80.dp.toPx() }
+    val statusTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportSize = it }
+            // Unconsumed vertical swipe gestures on home background (open Drawer / expand Notification Shade)
+            .pointerInput(drawerVisible, swipeDownShade, resizingWidgetId, dragState?.isDraggingActive) {
+                if (drawerVisible || resizingWidgetId != null || dragState?.isDraggingActive == true) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var trackingUp = false
+                    var shadeTriggered = false
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (trackingUp) {
+                                if (-drawerDragOffsetY >= swipeTriggerPx) {
+                                    drawerVisible = true
+                                }
+                                drawerDragOffsetY = 0f
+                            }
+                            break
+                        }
+                        if (change.isConsumed) {
+                            if (trackingUp) {
+                                drawerDragOffsetY = 0f
+                                trackingUp = false
+                            }
+                            continue
+                        }
+                        val delta = change.position - change.previousPosition
+                        totalDx += delta.x
+                        totalDy += delta.y
+
+                        if (!trackingUp && abs(totalDy) > viewConfig.touchSlop && abs(totalDy) > abs(totalDx) * 1.25f) {
+                            if (totalDy < 0f) {
+                                trackingUp = true
+                            } else if (totalDy > swipeTriggerPx && swipeDownShade && !shadeTriggered) {
+                                shadeTriggered = true
+                                change.consume()
+                                HapticUtil.tick(view, hapticsEnabled)
+                                SystemUi.expandNotificationShade(context)
+                            }
+                        }
+
+                        if (trackingUp) {
+                            change.consume()
+                            drawerDragOffsetY = (drawerDragOffsetY + delta.y).coerceAtMost(0f)
+                        }
+                    }
+                }
+            },
+    ) {
+        val homeAlpha by animateFloatAsState(
+            targetValue = if (drawerVisible) 0f else 1f,
+            animationSpec = tween(durationMillis = 190),
+            label = "pixelHomeAlpha",
+        )
+
+        // Keep workspace composed underneath drawer so AppWidgetHostViews never lose layout
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = homeAlpha }
+                .then(
+                    if (drawerVisible) {
+                        Modifier.pointerInput(Unit) {
+                            awaitEachGesture {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
+                                    if (event.changes.none { it.pressed }) break
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (dimHomeAlpha > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = dimHomeAlpha)),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = statusTopPadding + 8.dp, bottom = navBottomPadding + 6.dp),
+            ) {
+                // Multi-page Workspace Pager
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .onGloballyPositioned { workspaceBoundsInRoot = it.boundsInWindow() },
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = dragState?.isDraggingActive != true && resizingWidgetId == null,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { pageIndex ->
+                        var pagePixelSize by remember { mutableStateOf(IntSize(1, 1)) }
+                        val cellW = (pagePixelSize.width.toFloat() / gridSize.cols).coerceAtLeast(1f)
+                        val cellH = (pagePixelSize.height.toFloat() / gridSize.rows).coerceAtLeast(1f)
+
+                        val pageItems = remember(layoutItems, pageIndex) {
+                            layoutItems.filter { it.page == pageIndex }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onSizeChanged { pagePixelSize = it }
+                                .combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        if (resizingWidgetId != null) resizingWidgetId = null
+                                        else if (movingWidgetId != null) movingWidgetId = null
+                                    },
+                                    onDoubleClick = {
+                                        if (doubleTapToLock) {
+                                            onDoubleTapLock(
+                                                Offset(
+                                                    viewportSize.width * 0.5f,
+                                                    viewportSize.height * 0.5f,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    onLongClick = {
+                                        if (dragState?.isDraggingActive != true &&
+                                            resizingWidgetId == null &&
+                                            movingWidgetId == null
+                                        ) {
+                                            HapticUtil.tick(view, hapticsEnabled)
+                                            onOpenHomeOptions()
+                                        }
+                                    },
+                                ),
+                        ) {
+                            // Drag target cell highlight OR Widget Move placement grid
+                            if (dragState?.isDraggingActive == true) {
+                                val target = currentDropTarget
+                                if (target is DragDropTarget.Cell && target.page == pageIndex) {
+                                    val dragged = dragState!!.item
+                                    val highlightX = (target.col * cellW).roundToInt()
+                                    val highlightY = (target.row * cellH).roundToInt()
+                                    val highlightW = with(density) {
+                                        ((if (target.folderMergeTarget != null) 1 else dragged.spanX) * cellW).toDp()
+                                    }
+                                    val highlightH = with(density) {
+                                        ((if (target.folderMergeTarget != null) 1 else dragged.spanY) * cellH).toDp()
+                                    }
+                                    val boxColor = when {
+                                        target.folderMergeTarget != null -> colorScheme.primary.copy(alpha = 0.28f)
+                                        target.canPlace -> Color.White.copy(alpha = 0.22f)
+                                        else -> colorScheme.error.copy(alpha = 0.28f)
+                                    }
+                                    val borderColor = when {
+                                        target.folderMergeTarget != null -> colorScheme.primary
+                                        target.canPlace -> Color.White.copy(alpha = 0.7f)
+                                        else -> colorScheme.error
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .offset { IntOffset(highlightX, highlightY) }
+                                            .size(highlightW, highlightH)
+                                            .padding(4.dp)
+                                            .clip(
+                                                if (target.folderMergeTarget != null) CircleShape
+                                                else RoundedCornerShape(18.dp),
+                                            )
+                                            .background(boxColor)
+                                            .border(
+                                                width = 1.5.dp,
+                                                color = borderColor,
+                                                shape = if (target.folderMergeTarget != null) CircleShape
+                                                else RoundedCornerShape(18.dp),
+                                            ),
+                                    )
+                                }
+                            }
+
+                            if (movingWidgetId != null) {
+                                val movingItem = layoutItems.find { it.id == movingWidgetId }
+                                if (movingItem != null) {
+                                    val minRow = PixelLayoutEngine.reservedTopRows(pageIndex, showAtAGlance)
+                                    for (r in minRow until gridSize.rows) {
+                                        for (c in 0 until gridSize.cols) {
+                                            val valid = PixelLayoutEngine.canPlaceItem(
+                                                items = layoutItems,
+                                                page = pageIndex,
+                                                row = r,
+                                                col = c,
+                                                spanX = movingItem.spanX,
+                                                spanY = movingItem.spanY,
+                                                cols = gridSize.cols,
+                                                rows = gridSize.rows,
+                                                atAGlanceEnabled = showAtAGlance,
+                                                ignoreItemId = movingItem.id,
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset {
+                                                        IntOffset((c * cellW).roundToInt(), (r * cellH).roundToInt())
+                                                    }
+                                                    .size(
+                                                        with(density) { cellW.toDp() },
+                                                        with(density) { cellH.toDp() },
+                                                    )
+                                                    .padding(4.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (valid) colorScheme.primary.copy(alpha = 0.14f)
+                                                        else Color.White.copy(alpha = 0.04f),
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (valid) colorScheme.primary.copy(alpha = 0.5f)
+                                                        else Color.White.copy(alpha = 0.1f),
+                                                        RoundedCornerShape(12.dp),
+                                                    )
+                                                    .then(
+                                                        if (valid) {
+                                                            Modifier.clickable {
+                                                                val moved = PixelLayoutEngine.moveItem(
+                                                                    items = layoutItems,
+                                                                    itemId = movingItem.id,
+                                                                    targetPage = pageIndex,
+                                                                    targetRow = r,
+                                                                    targetCol = c,
+                                                                    cols = gridSize.cols,
+                                                                    rows = gridSize.rows,
+                                                                    atAGlanceEnabled = showAtAGlance,
+                                                                )
+                                                                if (moved != null) onUpdateLayout(moved)
+                                                                movingWidgetId = null
+                                                                showTrailingBlankPage = false
+                                                            }
+                                                        } else Modifier,
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Pixel At a Glance Header anchored on Page 0, Row 0
+                            if (pageIndex == 0 && showAtAGlance) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset { IntOffset(0, 0) }
+                                        .size(
+                                            width = with(density) { pagePixelSize.width.toDp() },
+                                            height = with(density) { cellH.toDp() },
+                                        )
+                                        .padding(horizontal = 8.dp),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    PixelAtAGlance(
+                                        contentColor = contentColor,
+                                        nowPlayingEnabled = nowPlayingEnabled,
+                                        onOpenAgenda = onOpenAgenda,
+                                    )
+                                }
+                            }
+
+                            // Grid Items on this workspace page
+                            pageItems.forEach { item ->
+                                key(item.id) {
+                                    val xPx = (item.col * cellW).roundToInt()
+                                    val yPx = (item.row * cellH).roundToInt()
+                                    val wDp = with(density) { (item.spanX * cellW).toDp() }
+                                    val hDp = with(density) { (item.spanY * cellH).toDp() }
+                                    val isBeingDragged = dragState?.isDraggingActive == true && dragState?.item?.id == item.id
+                                    val isDropMergeTarget = (currentDropTarget as? DragDropTarget.Cell)
+                                        ?.folderMergeTarget?.id == item.id
+
+                                    Box(
+                                        modifier = Modifier
+                                            .offset { IntOffset(xPx, yPx) }
+                                            .size(wDp, hDp)
+                                            .graphicsLayer { alpha = if (isBeingDragged) 0f else 1f },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        when (item.type) {
+                                            PixelItemType.APP -> {
+                                                val appInfo = item.appKey?.let { appsByKey[it] }
+                                                if (appInfo != null) {
+                                                    PixelGridAppTile(
+                                                        item = item,
+                                                        appInfo = appInfo,
+                                                        displayName = nameOverrides[appInfo.key] ?: appInfo.label,
+                                                        iconSizeDp = iconSizeDp,
+                                                        showLabel = showHomeLabels,
+                                                        labelColor = contentColor,
+                                                        hasNotification = showAppNotifications &&
+                                                            !notificationsByPackage[appInfo.packageName].isNullOrEmpty(),
+                                                        hapticsEnabled = hapticsEnabled,
+                                                        onLaunch = { bounds -> onLaunch(appInfo, bounds) },
+                                                        onDragStarted = { rootPt ->
+                                                            dragState = PixelDragState(item, rootPt, rootPt, true)
+                                                        },
+                                                        onDragMoved = { rootPt ->
+                                                            dragState = dragState?.copy(pointerInRoot = rootPt)
+                                                        },
+                                                        onDragEnded = {
+                                                            val active = dragState
+                                                            dragState = null
+                                                            if (active != null) commitDrop(active.item, currentDropTarget)
+                                                        },
+                                                        onLongPressMenu = {
+                                                            dragState = null
+                                                            menuForItem = item
+                                                        },
+                                                    )
+                                                }
+                                            }
+
+                                            PixelItemType.FOLDER -> {
+                                                val folder = item.folderId?.let { foldersById[it] }
+                                                if (folder != null) {
+                                                    val hasNotif = showAppNotifications && folder.apps.any { key ->
+                                                        val pkg = appsByKey[key]?.packageName ?: return@any false
+                                                        !notificationsByPackage[pkg].isNullOrEmpty()
+                                                    }
+                                                    PixelGridFolderTile(
+                                                        item = item,
+                                                        folder = folder,
+                                                        appsByKey = appsByKey,
+                                                        iconSizeDp = iconSizeDp,
+                                                        showLabel = showHomeLabels,
+                                                        labelColor = contentColor,
+                                                        hasNotification = hasNotif,
+                                                        isDropTarget = isDropMergeTarget,
+                                                        hapticsEnabled = hapticsEnabled,
+                                                        onOpenFolder = { activeFolderId = folder.id },
+                                                        onDragStarted = { rootPt ->
+                                                            dragState = PixelDragState(item, rootPt, rootPt, true)
+                                                        },
+                                                        onDragMoved = { rootPt ->
+                                                            dragState = dragState?.copy(pointerInRoot = rootPt)
+                                                        },
+                                                        onDragEnded = {
+                                                            val active = dragState
+                                                            dragState = null
+                                                            if (active != null) commitDrop(active.item, currentDropTarget)
+                                                        },
+                                                        onLongPressMenu = {
+                                                            dragState = null
+                                                            menuForItem = item
+                                                        },
+                                                    )
+                                                }
+                                            }
+
+                                            PixelItemType.WIDGET -> {
+                                                PixelGridWidgetCell(
+                                                    item = item,
+                                                    app = app,
+                                                    appWidgetManager = appWidgetManager,
+                                                    reportedSizesDp = widgetReportedSizesDp,
+                                                    hapticsEnabled = hapticsEnabled,
+                                                    isResizing = resizingWidgetId == item.id,
+                                                    onLongPress = { widgetMenuForItem = item },
+                                                    onResizeStep = { dCol, dRow, dSpanX, dSpanY ->
+                                                        val resized = PixelLayoutEngine.resizeWidget(
+                                                            items = layoutItems,
+                                                            itemId = item.id,
+                                                            newCol = item.col + dCol,
+                                                            newRow = item.row + dRow,
+                                                            newSpanX = item.spanX + dSpanX,
+                                                            newSpanY = item.spanY + dSpanY,
+                                                            cols = gridSize.cols,
+                                                            rows = gridSize.rows,
+                                                            atAGlanceEnabled = showAtAGlance,
+                                                        )
+                                                        if (resized != null) {
+                                                            HapticUtil.tick(view, hapticsEnabled)
+                                                            onUpdateLayout(resized)
+                                                        }
+                                                    },
+                                                    onFinishResize = { resizingWidgetId = null },
+                                                    cellW = cellW,
+                                                    cellH = cellH,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Page Indicator Dots
+                if (effectivePageCount > 1) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        repeat(effectivePageCount) { idx ->
+                            val isSelected = pagerState.currentPage == idx
+                            val isTrailingEmpty = idx >= basePageCount
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .size(if (isSelected) 8.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isSelected -> contentColor
+                                            isTrailingEmpty -> contentColor.copy(alpha = 0.22f)
+                                            else -> contentColor.copy(alpha = 0.42f)
+                                        },
+                                    )
+                                    .clickable {
+                                        scope.launch { pagerState.animateScrollToPage(idx) }
+                                    },
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                // Hotseat Dock (Page == -1)
+                val dockItems = remember(layoutItems) {
+                    layoutItems.filter { it.page == PixelLayoutEngine.DOCK_PAGE }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (showDockLabels) 88.dp else 72.dp)
+                        .padding(horizontal = 12.dp)
+                        .onGloballyPositioned { dockBoundsInRoot = it.boundsInWindow() },
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (colIndex in 0 until gridSize.cols) {
+                            val item = dockItems.firstOrNull { it.col == colIndex }
+                            val isDropTargetCell = (currentDropTarget as? DragDropTarget.Cell)
+                                ?.let { it.page == PixelLayoutEngine.DOCK_PAGE && it.col == colIndex } == true
+                            val isMerge = (currentDropTarget as? DragDropTarget.Cell)?.folderMergeTarget != null && isDropTargetCell
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
+                                    .then(
+                                        if (isDropTargetCell) {
+                                            Modifier
+                                                .padding(4.dp)
+                                                .clip(if (isMerge) CircleShape else RoundedCornerShape(18.dp))
+                                                .background(
+                                                    if (isMerge) colorScheme.primary.copy(alpha = 0.28f)
+                                                    else Color.White.copy(alpha = 0.22f),
+                                                )
+                                                .border(
+                                                    1.5.dp,
+                                                    if (isMerge) colorScheme.primary else Color.White.copy(alpha = 0.7f),
+                                                    if (isMerge) CircleShape else RoundedCornerShape(18.dp),
+                                                )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (item != null) {
+                                    key(item.id) {
+                                        val isBeingDragged = dragState?.isDraggingActive == true && dragState?.item?.id == item.id
+                                        Box(
+                                            modifier = Modifier.graphicsLayer { alpha = if (isBeingDragged) 0f else 1f },
+                                        ) {
+                                            when (item.type) {
+                                                PixelItemType.APP -> {
+                                                    val appInfo = item.appKey?.let { appsByKey[it] }
+                                                    if (appInfo != null) {
+                                                        PixelGridAppTile(
+                                                            item = item,
+                                                            appInfo = appInfo,
+                                                            displayName = nameOverrides[appInfo.key] ?: appInfo.label,
+                                                            iconSizeDp = iconSizeDp,
+                                                            showLabel = showDockLabels,
+                                                            labelColor = contentColor,
+                                                            hasNotification = showAppNotifications &&
+                                                                !notificationsByPackage[appInfo.packageName].isNullOrEmpty(),
+                                                            hapticsEnabled = hapticsEnabled,
+                                                            onLaunch = { bounds -> onLaunch(appInfo, bounds) },
+                                                            onDragStarted = { rootPt ->
+                                                                dragState = PixelDragState(item, rootPt, rootPt, true)
+                                                            },
+                                                            onDragMoved = { rootPt ->
+                                                                dragState = dragState?.copy(pointerInRoot = rootPt)
+                                                            },
+                                                            onDragEnded = {
+                                                                val active = dragState
+                                                                dragState = null
+                                                                if (active != null) commitDrop(active.item, currentDropTarget)
+                                                            },
+                                                            onLongPressMenu = {
+                                                                dragState = null
+                                                                menuForItem = item
+                                                            },
+                                                        )
+                                                    }
+                                                }
+
+                                                PixelItemType.FOLDER -> {
+                                                    val folder = item.folderId?.let { foldersById[it] }
+                                                    if (folder != null) {
+                                                        val hasNotif = showAppNotifications && folder.apps.any { key ->
+                                                            val pkg = appsByKey[key]?.packageName ?: return@any false
+                                                            !notificationsByPackage[pkg].isNullOrEmpty()
+                                                        }
+                                                        PixelGridFolderTile(
+                                                            item = item,
+                                                            folder = folder,
+                                                            appsByKey = appsByKey,
+                                                            iconSizeDp = iconSizeDp,
+                                                            showLabel = showDockLabels,
+                                                            labelColor = contentColor,
+                                                            hasNotification = hasNotif,
+                                                            isDropTarget = isMerge,
+                                                            hapticsEnabled = hapticsEnabled,
+                                                            onOpenFolder = { activeFolderId = folder.id },
+                                                            onDragStarted = { rootPt ->
+                                                                dragState = PixelDragState(item, rootPt, rootPt, true)
+                                                            },
+                                                            onDragMoved = { rootPt ->
+                                                                dragState = dragState?.copy(pointerInRoot = rootPt)
+                                                            },
+                                                            onDragEnded = {
+                                                                val active = dragState
+                                                                dragState = null
+                                                                if (active != null) commitDrop(active.item, currentDropTarget)
+                                                            },
+                                                            onLongPressMenu = {
+                                                                dragState = null
+                                                                menuForItem = item
+                                                            },
+                                                        )
+                                                    }
+                                                }
+
+                                                PixelItemType.WIDGET -> Unit
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Pixel Search Pill
+                if (showSearchBar) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (isGlassActive) dynamicSurfaceColor(alpha = 0.65f) else colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.18f)),
+                        tonalElevation = 3.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .height(50.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(onClick = onOpenSearch)
+                                .padding(start = 18.dp, end = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = stringResource(R.string.pixel_search_bar_hint),
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = stringResource(R.string.pixel_search_bar_hint),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = onOpenAgenda) {
+                                Icon(
+                                    imageVector = Icons.Filled.CalendarToday,
+                                    contentDescription = stringResource(R.string.pixel_agenda_shortcut),
+                                    tint = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            IconButton(onClick = { drawerVisible = true }) {
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowUp,
+                                    contentDescription = stringResource(R.string.pixel_open_drawer),
+                                    tint = colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Active Drag Top Drop Bar: Remove & Uninstall
+            AnimatedVisibility(
+                visible = dragState?.isDraggingActive == true,
+                enter = fadeIn(tween(150)) + slideInVertically { -it },
+                exit = fadeOut(tween(140)) + slideOutVertically { -it },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTopPadding + 8.dp, start = 16.dp, end = 16.dp)
+                    .zIndex(15f),
+            ) {
+                val activeDrag = dragState
+                val removeHover = currentDropTarget is DragDropTarget.RemoveZone
+                val uninstallHover = currentDropTarget is DragDropTarget.UninstallZone
+                val canUninstall = activeDrag?.item?.type == PixelItemType.APP
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = if (removeHover) colorScheme.secondaryContainer else colorScheme.surface.copy(alpha = 0.9f),
+                        border = BorderStroke(
+                            width = if (removeHover) 2.dp else 1.dp,
+                            color = if (removeHover) colorScheme.primary else dynamicBorderColor(alpha = 0.25f),
+                        ),
+                        tonalElevation = 6.dp,
+                        modifier = Modifier
+                            .onGloballyPositioned { removeZoneBounds = it.boundsInWindow() }
+                            .height(42.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = null,
+                                tint = if (removeHover) colorScheme.primary else colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.pixel_drop_remove),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (removeHover) colorScheme.primary else colorScheme.onSurface,
+                            )
+                        }
+                    }
+
+                    if (canUninstall) {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = if (uninstallHover) colorScheme.errorContainer else colorScheme.surface.copy(alpha = 0.9f),
+                            border = BorderStroke(
+                                width = if (uninstallHover) 2.dp else 1.dp,
+                                color = if (uninstallHover) colorScheme.error else dynamicBorderColor(alpha = 0.25f),
+                            ),
+                            tonalElevation = 6.dp,
+                            modifier = Modifier
+                                .onGloballyPositioned { uninstallZoneBounds = it.boundsInWindow() }
+                                .height(42.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = if (uninstallHover) colorScheme.onErrorContainer else colorScheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_uninstall),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (uninstallHover) colorScheme.onErrorContainer else colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Moving Widget Banner
+            AnimatedVisibility(
+                visible = movingWidgetId != null,
+                enter = fadeIn() + slideInVertically { -it },
+                exit = fadeOut() + slideOutVertically { -it },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = statusTopPadding + 10.dp)
+                    .zIndex(16f),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = colorScheme.primaryContainer,
+                    tonalElevation = 6.dp,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.pixel_move_widget_hint),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.onPrimaryContainer,
+                        )
+                        IconButton(
+                            onClick = {
+                                movingWidgetId = null
+                                showTrailingBlankPage = false
+                            },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Floating Ghost Icon Under Finger While Dragging
+            val ghostDrag = dragState
+            if (ghostDrag != null && ghostDrag.isDraggingActive) {
+                val halfIconPx = with(density) { (iconSizeDp.dp * 0.65f).toPx() }
+                Box(
+                    modifier = Modifier
+                        .zIndex(25f)
+                        .offset {
+                            IntOffset(
+                                (ghostDrag.pointerInRoot.x - halfIconPx).roundToInt(),
+                                (ghostDrag.pointerInRoot.y - halfIconPx).roundToInt(),
+                            )
+                        }
+                        .graphicsLayer {
+                            scaleX = 1.15f
+                            scaleY = 1.15f
+                            alpha = 0.88f
+                        },
+                ) {
+                    when (ghostDrag.item.type) {
+                        PixelItemType.APP -> {
+                            ghostDrag.item.appKey?.let { appsByKey[it] }?.let { appInfo ->
+                                AppIcon(app = appInfo, sizeDp = iconSizeDp)
+                            }
+                        }
+
+                        PixelItemType.FOLDER -> {
+                            ghostDrag.item.folderId?.let { foldersById[it] }?.let { folder ->
+                                PixelFolderIcon(
+                                    folder = folder,
+                                    appsByKey = appsByKey,
+                                    sizeDp = iconSizeDp,
+                                )
+                            }
+                        }
+
+                        PixelItemType.WIDGET -> Unit
+                    }
+                }
+            }
+        }
+
+        // Fullscreen Pixel Swipe-Up App Drawer
+        PixelAppDrawer(
+            visible = drawerVisible,
+            allApps = appsByKey.values.toList(),
+            hiddenApps = hiddenApps,
+            favoriteKeys = favoriteKeys,
+            nameOverrides = nameOverrides,
+            notificationsByPackage = notificationsByPackage,
+            cols = gridSize.cols,
+            iconSizeDp = iconSizeDp,
+            showSuggestedApps = showSuggestedApps,
+            showAppNotifications = showAppNotifications,
+            hapticsEnabled = hapticsEnabled,
+            appInspectorEnabled = appInspectorEnabled,
+            dimWallpaperAlpha = dimWallpaperAlpha,
+            openProgressOffsetY = if (drawerDragOffsetY < 0f) {
+                (viewportSize.height.toFloat() + drawerDragOffsetY).coerceAtLeast(0f)
+            } else {
+                0f
+            },
+            onDismiss = { drawerVisible = false },
+            onLaunch = { appInfo, bounds -> onLaunch(appInfo, bounds) },
+            onAddToHome = { appInfo ->
+                val updated = PixelLayoutEngine.addAppToWorkspace(
+                    items = layoutItems,
+                    appKey = appInfo.key,
+                    cols = gridSize.cols,
+                    rows = gridSize.rows,
+                    atAGlanceEnabled = showAtAGlance,
+                    preferredPage = pagerState.currentPage,
+                )
+                onUpdateLayout(updated)
+                drawerVisible = false
+            },
+            onToggleFavorite = onToggleFavorite,
+            onHideApp = onHideApp,
+            onRenameApp = onRenameApp,
+            onChangeAppIcon = onChangeAppIcon,
+            onOpenSettings = {
+                drawerVisible = false
+                onOpenSettings()
+            },
+            onOpenPixelSettings = {
+                drawerVisible = false
+                onOpenPixelSettings()
+            },
+            onOpenSearch = {
+                drawerVisible = false
+                onOpenSearch()
+            },
+            onOpenNetworkMonitor = {
+                drawerVisible = false
+                onOpenNetworkMonitor()
+            },
+            onOpenWallpapers = {
+                drawerVisible = false
+                onOpenWallpapers()
+            },
+            modifier = Modifier.zIndex(30f),
+        )
+
+        // Active Open Folder Popup
+        val activeFolder = activeFolderId?.let { foldersById[it] }
+        if (activeFolder != null) {
+            PixelFolderDialog(
+                folder = activeFolder,
+                appsByKey = appsByKey,
+                nameOverrides = nameOverrides,
+                notificationsByPackage = notificationsByPackage,
+                showAppNotifications = showAppNotifications,
+                hapticsEnabled = hapticsEnabled,
+                onDismiss = { activeFolderId = null },
+                onLaunchApp = onLaunch,
+                onRenameFolder = { folder, newName ->
+                    onUpsertFolder(folder.copy(name = newName))
+                },
+                onRemoveAppFromFolder = { folder, targetApp ->
+                    val remaining = folder.apps.filterNot { it == targetApp.key }
+                    if (remaining.size <= 1) {
+                        val survivor = remaining.firstOrNull()
+                        val folderGridItem = layoutItems.find { it.folderId == folder.id }
+                        if (folderGridItem != null && survivor != null) {
+                            onUpdateLayout(
+                                layoutItems.map {
+                                    if (it.id == folderGridItem.id) {
+                                        it.copy(type = PixelItemType.APP, appKey = survivor, folderId = null)
+                                    } else {
+                                        it
+                                    }
+                                },
+                            )
+                        } else {
+                            onUpdateLayout(layoutItems.filterNot { it.folderId == folder.id })
+                        }
+                        onDeleteFolder(folder.id)
+                        activeFolderId = null
+                    } else {
+                        onUpsertFolder(folder.copy(apps = remaining))
+                    }
+                },
+                onMoveAppOutToHome = { folder, targetApp ->
+                    val remaining = folder.apps.filterNot { it == targetApp.key }
+                    var updatedLayout = layoutItems
+                    if (remaining.size <= 1) {
+                        val survivor = remaining.firstOrNull()
+                        updatedLayout = updatedLayout.mapNotNull { item ->
+                            if (item.folderId == folder.id) {
+                                if (survivor != null) item.copy(type = PixelItemType.APP, appKey = survivor, folderId = null)
+                                else null
+                            } else {
+                                item
+                            }
+                        }
+                        onDeleteFolder(folder.id)
+                        activeFolderId = null
+                    } else {
+                        onUpsertFolder(folder.copy(apps = remaining))
+                    }
+                    updatedLayout = PixelLayoutEngine.addAppToWorkspace(
+                        items = updatedLayout,
+                        appKey = targetApp.key,
+                        cols = gridSize.cols,
+                        rows = gridSize.rows,
+                        atAGlanceEnabled = showAtAGlance,
+                        preferredPage = pagerState.currentPage,
+                    )
+                    onUpdateLayout(updatedLayout)
+                },
+                onDissolveFolder = { folder ->
+                    val folderItem = layoutItems.find { it.folderId == folder.id }
+                    var updated = layoutItems.filterNot { it.folderId == folder.id }
+                    val appsToPlace = folder.apps
+                    if (folderItem != null && appsToPlace.isNotEmpty()) {
+                        updated = updated + folderItem.copy(
+                            type = PixelItemType.APP,
+                            appKey = appsToPlace.first(),
+                            folderId = null,
+                        )
+                        appsToPlace.drop(1).forEach { extraKey ->
+                            updated = PixelLayoutEngine.addAppToWorkspace(
+                                items = updated,
+                                appKey = extraKey,
+                                cols = gridSize.cols,
+                                rows = gridSize.rows,
+                                atAGlanceEnabled = showAtAGlance,
+                                preferredPage = maxOf(0, folderItem.page),
+                            )
+                        }
+                    }
+                    onUpdateLayout(updated)
+                    onDeleteFolder(folder.id)
+                    activeFolderId = null
+                },
+            )
+        }
+
+        // Context Menu for Home/Dock App or Folder
+        menuForItem?.let { item ->
+            when (item.type) {
+                PixelItemType.APP -> {
+                    val target = item.appKey?.let { appsByKey[it] }
+                    if (target != null) {
+                        val displayName = nameOverrides[target.key] ?: target.label
+                        val isFav = target.key in favoriteKeys
+                        AppMenuDialog(
+                            app = target,
+                            displayName = displayName,
+                            onDismissRequest = { menuForItem = null },
+                            items = buildList {
+                                add(
+                                    AppMenuItem(
+                                        title = stringResource(R.string.pixel_drop_remove),
+                                        icon = Icons.Filled.Close,
+                                        onClick = {
+                                            menuForItem = null
+                                            onUpdateLayout(layoutItems.filterNot { it.id == item.id })
+                                        },
+                                    ),
+                                )
+                                add(
+                                    AppMenuItem(
+                                        title = stringResource(if (isFav) R.string.applist_remove_favorite else R.string.applist_add_favorite),
+                                        icon = Icons.Filled.Star,
+                                        onClick = {
+                                            menuForItem = null
+                                            onToggleFavorite(target)
+                                        },
+                                    ),
+                                )
+                                if (processesAvailable) {
+                                    add(
+                                        AppMenuItem(
+                                            title = stringResource(R.string.action_root_inspect_app),
+                                            icon = Icons.Filled.BugReport,
+                                            onClick = {
+                                                menuForItem = null
+                                                inspectorTarget = AppInspectionTarget(target, displayName)
+                                            },
+                                        ),
+                                    )
+                                }
+                                add(
+                                    AppMenuItem(
+                                        title = stringResource(R.string.action_edit_icon_and_name),
+                                        icon = Icons.Filled.Edit,
+                                        onClick = {
+                                            menuForItem = null
+                                            editAppTarget = target
+                                        },
+                                    ),
+                                )
+                                add(
+                                    AppMenuItem(
+                                        title = stringResource(R.string.applist_hide),
+                                        icon = Icons.Filled.VisibilityOff,
+                                        onClick = {
+                                            menuForItem = null
+                                            onHideApp(target)
+                                        },
+                                        isDestructive = true,
+                                    ),
+                                )
+                                add(
+                                    AppMenuItem(
+                                        title = stringResource(R.string.action_app_info),
+                                        icon = Icons.Filled.Info,
+                                        onClick = {
+                                            menuForItem = null
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        Uri.fromParts("package", target.packageName, null),
+                                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                )
+                                            }
+                                        },
+                                    ),
+                                )
+                                add(
+                                    AppMenuItem(
+                                        title = stringResource(R.string.action_uninstall),
+                                        icon = Icons.Filled.Delete,
+                                        onClick = {
+                                            menuForItem = null
+                                            AppUninstallManager.uninstallStandard(context, target.packageName)
+                                        },
+                                        isDestructive = true,
+                                    ),
+                                )
+                            },
+                        )
+                    } else {
+                        menuForItem = null
+                    }
+                }
+
+                PixelItemType.FOLDER -> {
+                    val folder = item.folderId?.let { foldersById[it] }
+                    if (folder != null) {
+                        PixelFolderContextDialog(
+                            folder = folder,
+                            onOpen = {
+                                menuForItem = null
+                                activeFolderId = folder.id
+                            },
+                            onDissolve = {
+                                menuForItem = null
+                                val folderItem = layoutItems.find { it.folderId == folder.id }
+                                var updated = layoutItems.filterNot { it.folderId == folder.id }
+                                if (folderItem != null && folder.apps.isNotEmpty()) {
+                                    updated = updated + folderItem.copy(
+                                        type = PixelItemType.APP,
+                                        appKey = folder.apps.first(),
+                                        folderId = null,
+                                    )
+                                    folder.apps.drop(1).forEach { extraKey ->
+                                        updated = PixelLayoutEngine.addAppToWorkspace(
+                                            items = updated,
+                                            appKey = extraKey,
+                                            cols = gridSize.cols,
+                                            rows = gridSize.rows,
+                                            atAGlanceEnabled = showAtAGlance,
+                                            preferredPage = maxOf(0, folderItem.page),
+                                        )
+                                    }
+                                }
+                                onUpdateLayout(updated)
+                                onDeleteFolder(folder.id)
+                            },
+                            onRemove = {
+                                menuForItem = null
+                                onUpdateLayout(layoutItems.filterNot { it.id == item.id })
+                            },
+                            onDismiss = { menuForItem = null },
+                        )
+                    } else {
+                        menuForItem = null
+                    }
+                }
+
+                PixelItemType.WIDGET -> {
+                    menuForItem = null
+                }
+            }
+        }
+
+        // Widget Long-Press Action Dialog
+        widgetMenuForItem?.let { wItem ->
+            val provider = remember(wItem.widgetId) {
+                runCatching { appWidgetManager.getAppWidgetInfo(wItem.widgetId) }.getOrNull()
+            }
+            PixelWidgetMenuDialog(
+                hasConfigure = provider?.configure != null,
+                onResize = {
+                    widgetMenuForItem = null
+                    resizingWidgetId = wItem.id
+                },
+                onMove = {
+                    widgetMenuForItem = null
+                    movingWidgetId = wItem.id
+                },
+                onConfigure = {
+                    widgetMenuForItem = null
+                    widgetActions.onWidgetSettings(wItem.widgetId)
+                },
+                onAppInfo = {
+                    widgetMenuForItem = null
+                    widgetActions.onAppInfo(wItem.widgetId)
+                },
+                onRemove = {
+                    widgetMenuForItem = null
+                    onUpdateLayout(layoutItems.filterNot { it.id == wItem.id })
+                    if (wItem.widgetId > 0) onRemoveWidget(wItem.widgetId)
+                },
+                onDismiss = { widgetMenuForItem = null },
+            )
+        }
+
+        editAppTarget?.let { target ->
+            val currentName = nameOverrides[target.key] ?: target.label
+            EditAppDialog(
+                currentName = currentName,
+                onConfirmName = { newName ->
+                    editAppTarget = null
+                    onRenameApp(target, newName)
+                },
+                onChangeIcon = {
+                    editAppTarget = null
+                    onChangeAppIcon(target)
+                },
+                onDismiss = { editAppTarget = null },
+            )
+        }
+
+        AppRootInspectorOverlay(
+            target = inspectorTarget,
+            onDismiss = { inspectorTarget = null },
+            onOpenNetworkMonitor = onOpenNetworkMonitor,
+        )
+    }
+}
+
+@Composable
+private fun PixelGridAppTile(
+    item: PixelGridItem,
+    appInfo: AppInfo,
+    displayName: String,
+    iconSizeDp: Int,
+    showLabel: Boolean,
+    labelColor: Color,
+    hasNotification: Boolean,
+    hapticsEnabled: Boolean,
+    onLaunch: (Rect?) -> Unit,
+    onDragStarted: (Offset) -> Unit,
+    onDragMoved: (Offset) -> Unit,
+    onDragEnded: () -> Unit,
+    onLongPressMenu: () -> Unit,
+) {
+    val view = LocalView.current
+    val viewConfig = LocalViewConfiguration.current
+    val density = LocalDensity.current
+    val colorScheme = MaterialTheme.colorScheme
+    val clampedIconSize = iconSizeDp.coerceIn(44, 56)
+
+    var itemBounds by remember { mutableStateOf<Rect?>(null) }
+    var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val dragThresholdPx = with(density) { 14.dp.toPx() }
+
+    val textShadow = remember(labelColor) {
+        val darkText = (labelColor.red * 0.299f + labelColor.green * 0.587f + labelColor.blue * 0.114f) < 0.5f
+        Shadow(
+            color = if (darkText) Color.White.copy(alpha = 0.2f) else Color.Black.copy(alpha = 0.5f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 3.5f,
+        )
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val win = coords.boundsInWindow()
+                rootBounds = win
+                itemBounds = Rect(win.left.toInt(), win.top.toInt(), win.right.toInt(), win.bottom.toInt())
+            }
+            .pointerInput(item.id, appInfo.key) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var movedBeforeTimeout = false
+
+                    val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                            if (!change.pressed) return@withTimeoutOrNull null
+                            if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
+                                movedBeforeTimeout = true
+                                return@withTimeoutOrNull false
+                            }
+                        }
+                    }
+
+                    if (longPressed == null && !movedBeforeTimeout) {
+                        // Released cleanly before long-press timeout -> normal tap
+                        onLaunch(itemBounds)
+                        return@awaitEachGesture
+                    }
+
+                    if (longPressed == false || movedBeforeTimeout) {
+                        return@awaitEachGesture
+                    }
+
+                    // Long press elapsed cleanly without movement -> start drag & track movement
+                    HapticUtil.tick(view, hapticsEnabled)
+                    var maxDragDist = 0f
+                    val startRoot = Offset(rootBounds.left + down.position.x, rootBounds.top + down.position.y)
+                    var draggingReported = false
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (draggingReported) {
+                                onDragEnded()
+                            } else {
+                                onLongPressMenu()
+                            }
+                            break
+                        }
+                        val dist = (change.position - down.position).getDistance()
+                        if (dist > maxDragDist) maxDragDist = dist
+                        change.consume()
+
+                        val currentRoot = Offset(
+                            rootBounds.left + change.position.x,
+                            rootBounds.top + change.position.y,
+                        )
+                        if (!draggingReported && maxDragDist >= dragThresholdPx) {
+                            draggingReported = true
+                            onDragStarted(startRoot)
+                        }
+                        if (draggingReported) {
+                            onDragMoved(currentRoot)
+                        }
+                    }
+                }
+            }
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+    ) {
+        Box {
+            AppIcon(app = appInfo, sizeDp = clampedIconSize)
+            if (hasNotification) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.primary)
+                        .border(1.5.dp, Color.White, CircleShape),
+                )
+            }
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.sp,
+                    shadow = textShadow,
+                ),
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PixelGridFolderTile(
+    item: PixelGridItem,
+    folder: Folder,
+    appsByKey: Map<String, AppInfo>,
+    iconSizeDp: Int,
+    showLabel: Boolean,
+    labelColor: Color,
+    hasNotification: Boolean,
+    isDropTarget: Boolean,
+    hapticsEnabled: Boolean,
+    onOpenFolder: () -> Unit,
+    onDragStarted: (Offset) -> Unit,
+    onDragMoved: (Offset) -> Unit,
+    onDragEnded: () -> Unit,
+    onLongPressMenu: () -> Unit,
+) {
+    val view = LocalView.current
+    val viewConfig = LocalViewConfiguration.current
+    val density = LocalDensity.current
+    val clampedIconSize = iconSizeDp.coerceIn(44, 56)
+
+    var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val dragThresholdPx = with(density) { 14.dp.toPx() }
+
+    val textShadow = remember(labelColor) {
+        val darkText = (labelColor.red * 0.299f + labelColor.green * 0.587f + labelColor.blue * 0.114f) < 0.5f
+        Shadow(
+            color = if (darkText) Color.White.copy(alpha = 0.2f) else Color.Black.copy(alpha = 0.5f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 3.5f,
+        )
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootBounds = it.boundsInWindow() }
+            .pointerInput(item.id, folder.id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var movedBeforeTimeout = false
+
+                    val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                            if (!change.pressed) return@withTimeoutOrNull null
+                            if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
+                                movedBeforeTimeout = true
+                                return@withTimeoutOrNull false
+                            }
+                        }
+                    }
+
+                    if (longPressed == null && !movedBeforeTimeout) {
+                        onOpenFolder()
+                        return@awaitEachGesture
+                    }
+                    if (longPressed == false || movedBeforeTimeout) {
+                        return@awaitEachGesture
+                    }
+
+                    HapticUtil.tick(view, hapticsEnabled)
+                    var maxDragDist = 0f
+                    val startRoot = Offset(rootBounds.left + down.position.x, rootBounds.top + down.position.y)
+                    var draggingReported = false
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (draggingReported) onDragEnded() else onLongPressMenu()
+                            break
+                        }
+                        val dist = (change.position - down.position).getDistance()
+                        if (dist > maxDragDist) maxDragDist = dist
+                        change.consume()
+
+                        val currentRoot = Offset(
+                            rootBounds.left + change.position.x,
+                            rootBounds.top + change.position.y,
+                        )
+                        if (!draggingReported && maxDragDist >= dragThresholdPx) {
+                            draggingReported = true
+                            onDragStarted(startRoot)
+                        }
+                        if (draggingReported) {
+                            onDragMoved(currentRoot)
+                        }
+                    }
+                }
+            }
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+    ) {
+        PixelFolderIcon(
+            folder = folder,
+            appsByKey = appsByKey,
+            sizeDp = clampedIconSize,
+            hasNotification = hasNotification,
+            isDropTarget = isDropTarget,
+        )
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = folder.name,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.sp,
+                    shadow = textShadow,
+                ),
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PixelGridWidgetCell(
+    item: PixelGridItem,
+    app: ViagaraApp,
+    appWidgetManager: AppWidgetManager,
+    reportedSizesDp: MutableMap<Int, Pair<Int, Int>>,
+    hapticsEnabled: Boolean,
+    isResizing: Boolean,
+    cellW: Float,
+    cellH: Float,
+    onLongPress: () -> Unit,
+    onResizeStep: (dCol: Int, dRow: Int, dSpanX: Int, dSpanY: Int) -> Unit,
+    onFinishResize: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val colorScheme = MaterialTheme.colorScheme
+    val providerInfo = remember(item.widgetId) {
+        runCatching { appWidgetManager.getAppWidgetInfo(item.widgetId) }.getOrNull()
+    }
+    var slotSizeDp by remember(item.widgetId) { mutableStateOf(0 to 0) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(4.dp),
+    ) {
+        if (providerInfo != null) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .onSizeChanged { sz ->
+                        slotSizeDp = with(density) { sz.width.toDp().value.toInt() to sz.height.toDp().value.toInt() }
+                    },
+                factory = { ctx ->
+                    val hostView = runCatching {
+                        app.widgetHost.createView(ctx, item.widgetId, providerInfo).apply {
+                            setAppWidget(item.widgetId, providerInfo)
+                            setPadding(0, 0, 0, 0)
+                        }
+                    }.getOrNull()
+                    LongPressFrameLayout(ctx).apply {
+                        clipChildren = false
+                        clipToPadding = false
+                        if (hostView != null) {
+                            addView(
+                                hostView,
+                                android.widget.FrameLayout.LayoutParams(
+                                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                                ),
+                            )
+                        }
+                        this.onLongPress = { _, _ ->
+                            HapticUtil.tick(this, hapticsEnabled)
+                            onLongPress()
+                        }
+                    }
+                },
+                update = { container ->
+                    val hostView = container.getChildAt(0) as? AppWidgetHostView
+                    runCatching {
+                        hostView?.setPadding(0, 0, 0, 0)
+                        hostView?.setAppWidget(item.widgetId, providerInfo)
+                    }
+                    val (wDp, hDp) = slotSizeDp
+                    if (hostView != null && wDp > 0 && hDp > 0 && reportedSizesDp[item.widgetId] != slotSizeDp) {
+                        reportedSizesDp[item.widgetId] = slotSizeDp
+                        val options = runCatching {
+                            AppWidgetManager.getInstance(container.context).getAppWidgetOptions(item.widgetId)
+                        }.getOrNull() ?: Bundle()
+                        runCatching {
+                            hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
+                        }
+                    }
+                    container.onLongPress = { _, _ ->
+                        HapticUtil.tick(container, hapticsEnabled)
+                        onLongPress()
+                    }
+                },
+            )
+        } else {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White.copy(alpha = 0.09f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onLongPress),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.widget_unavailable),
+                        fontSize = 11.sp,
+                        color = Color.White.copy(alpha = 0.8f),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+
+        // Interactive 4-handle Resize Frame
+        if (isResizing) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(2.5.dp, colorScheme.primary, RoundedCornerShape(16.dp))
+                    .background(colorScheme.primary.copy(alpha = 0.08f)),
+            ) {
+                // Done Pill in Top Right
+                Surface(
+                    shape = CircleShape,
+                    color = colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clickable(onClick = onFinishResize),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = stringResource(R.string.action_done),
+                        tint = colorScheme.onPrimary,
+                        modifier = Modifier.padding(6.dp).size(16.dp),
+                    )
+                }
+
+                // Right Handle (+ / - spanX)
+                ResizeHandleDot(
+                    alignment = Alignment.CenterEnd,
+                    cellStepPx = cellW,
+                    horizontal = true,
+                    onStep = { step -> onResizeStep(0, 0, step, 0) },
+                )
+                // Left Handle (col + step, spanX - step)
+                ResizeHandleDot(
+                    alignment = Alignment.CenterStart,
+                    cellStepPx = cellW,
+                    horizontal = true,
+                    onStep = { step -> onResizeStep(step, 0, -step, 0) },
+                )
+                // Bottom Handle (+ / - spanY)
+                ResizeHandleDot(
+                    alignment = Alignment.BottomCenter,
+                    cellStepPx = cellH,
+                    horizontal = false,
+                    onStep = { step -> onResizeStep(0, 0, 0, step) },
+                )
+                // Top Handle (row + step, spanY - step)
+                ResizeHandleDot(
+                    alignment = Alignment.TopCenter,
+                    cellStepPx = cellH,
+                    horizontal = false,
+                    onStep = { step -> onResizeStep(0, step, 0, -step) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.ResizeHandleDot(
+    alignment: Alignment,
+    cellStepPx: Float,
+    horizontal: Boolean,
+    onStep: (Int) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    var accum by remember { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .align(alignment)
+            .size(28.dp)
+            .pointerInput(cellStepPx, horizontal) {
+                detectDragGestures(
+                    onDragStart = { accum = 0f },
+                    onDragEnd = { accum = 0f },
+                    onDragCancel = { accum = 0f },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        accum += if (horizontal) dragAmount.x else dragAmount.y
+                        val threshold = (cellStepPx * 0.65f).coerceAtLeast(32f)
+                        while (accum >= threshold) {
+                            accum -= threshold
+                            onStep(1)
+                        }
+                        while (accum <= -threshold) {
+                            accum += threshold
+                            onStep(-1)
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(colorScheme.primary)
+                .border(2.dp, colorScheme.onPrimary, CircleShape),
+        )
+    }
+}
+
+@Composable
+private fun PixelFolderContextDialog(
+    folder: Folder,
+    onOpen: () -> Unit,
+    onDissolve: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
+        title = { Text(folder.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButtonRow(
+                    icon = Icons.Filled.FolderOpen,
+                    label = stringResource(R.string.pixel_folder_open),
+                    onClick = onOpen,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.OpenInFull,
+                    label = stringResource(R.string.pixel_folder_dissolve),
+                    onClick = onDissolve,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.Close,
+                    label = stringResource(R.string.pixel_drop_remove),
+                    onClick = onRemove,
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PixelWidgetMenuDialog(
+    hasConfigure: Boolean,
+    onResize: () -> Unit,
+    onMove: () -> Unit,
+    onConfigure: () -> Unit,
+    onAppInfo: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Tune, contentDescription = null) },
+        title = { Text(stringResource(R.string.pixel_widget_options)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButtonRow(
+                    icon = Icons.Filled.OpenInFull,
+                    label = stringResource(R.string.pixel_widget_resize),
+                    onClick = onResize,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.OpenWith,
+                    label = stringResource(R.string.pixel_widget_move),
+                    onClick = onMove,
+                )
+                if (hasConfigure) {
+                    TextButtonRow(
+                        icon = Icons.Filled.Tune,
+                        label = stringResource(R.string.pixel_widget_configure),
+                        onClick = onConfigure,
+                    )
+                }
+                TextButtonRow(
+                    icon = Icons.Filled.Info,
+                    label = stringResource(R.string.action_app_info),
+                    onClick = onAppInfo,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.Delete,
+                    label = stringResource(R.string.pixel_drop_remove),
+                    onClick = onRemove,
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun TextButtonRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}

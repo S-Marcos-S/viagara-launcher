@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Download
@@ -111,6 +112,9 @@ fun HomeOptionsBottomSheet(
     onOpenThemes: () -> Unit = {},
     onOpenWallpaperPicker: () -> Unit = {},
     onEditLayout: () -> Unit = {},
+    isPixelMode: Boolean = false,
+    onAddPage: () -> Unit = {},
+    onOpenPixelSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -444,6 +448,14 @@ fun HomeOptionsBottomSheet(
                     Spacer(Modifier.height(10.dp))
                 }
 
+                if (isPixelMode) {
+                    OptionItem(
+                        icon = Icons.Filled.Tune,
+                        label = stringResource(R.string.pixel_settings_title),
+                        onClick = { onDismiss(); onOpenPixelSettings() },
+                    )
+                }
+
                 OptionItem(
                     icon = Icons.Filled.Settings,
                     label = stringResource(R.string.settings_title),
@@ -463,28 +475,36 @@ fun HomeOptionsBottomSheet(
                 )
 
                 OptionItem(
-                    icon = Icons.Filled.Checklist,
-                    label = stringResource(R.string.home_choose_favorites),
-                    onClick = { onDismiss(); onManageFavorites() },
-                )
-
-                OptionItem(
                     icon = Icons.Filled.Widgets,
                     label = stringResource(R.string.widget_add),
                     onClick = { onDismiss(); onAddWidget() },
                 )
 
-                OptionItem(
-                    icon = Icons.Filled.Tune,
-                    label = stringResource(R.string.action_edit_layout),
-                    onClick = { onDismiss(); onEditLayout() },
-                )
+                if (isPixelMode) {
+                    OptionItem(
+                        icon = Icons.Filled.AddBox,
+                        label = stringResource(R.string.pixel_add_page),
+                        onClick = { onDismiss(); onAddPage() },
+                    )
+                } else {
+                    OptionItem(
+                        icon = Icons.Filled.Checklist,
+                        label = stringResource(R.string.home_choose_favorites),
+                        onClick = { onDismiss(); onManageFavorites() },
+                    )
 
-                OptionItem(
-                    icon = Icons.Filled.Schedule,
-                    label = stringResource(R.string.settings_clock_style),
-                    onClick = { onDismiss(); onOpenClockStyle() },
-                )
+                    OptionItem(
+                        icon = Icons.Filled.Tune,
+                        label = stringResource(R.string.action_edit_layout),
+                        onClick = { onDismiss(); onEditLayout() },
+                    )
+
+                    OptionItem(
+                        icon = Icons.Filled.Schedule,
+                        label = stringResource(R.string.settings_clock_style),
+                        onClick = { onDismiss(); onOpenClockStyle() },
+                    )
+                }
 
                 Spacer(Modifier.height(8.dp))
             }

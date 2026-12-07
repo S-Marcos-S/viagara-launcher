@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.viagaralauncher.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PixelLayoutTest {
+
+    @Test
+    fun `page 0 reserves row 0 when At a Glance is enabled`() {
+        assertEquals(1, PixelLayoutEngine.reservedTopRows(page = 0, atAGlanceEnabled = true))
+        assertEquals(0, PixelLayoutEngine.reservedTopRows(page = 0, atAGlanceEnabled = false))
+        assertEquals(0, PixelLayoutEngine.reservedTopRows(page = 1, atAGlanceEnabled = true))
+    }
+
+    @Test
+    fun `cannot place item in reserved At a Glance row on page 0`() {
+        val allowed = PixelLayoutEngine.canPlaceItem(
+            items = emptyList(),
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 1,
+            spanY = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertFalse(allowed)
+
+        val allowedPage1 = PixelLayoutEngine.canPlaceItem(
+            items = emptyList(),
+            page = 1,
+            row = 0,
+            col = 0,
+            spanX = 1,
+            spanY = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertTrue(allowedPage1)
+    }
+
+    @Test
+    fun `multi-span widget collision detection blocks overlapping placement`() {
+        val widget = PixelGridItem(
+            id = "w1",
+            type = PixelItemType.WIDGET,
+            page = 0,
+            row = 1,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+            widgetId = 42,
+        )
+
+        val overlaps = PixelLayoutEngine.canPlaceItem(
+            items = listOf(widget),
+            page = 0,
+            row = 2,
+            col = 1,
+            spanX = 1,
+            spanY = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertFalse(overlaps)
+
+        val adjacent = PixelLayoutEngine.canPlaceItem(
+            items = listOf(widget),
+            page = 0,
+            row = 1,
+            col = 2,
+            spanX = 2,
+            spanY = 2,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertTrue(adjacent)
+    }
+
+    @Test
+    fun `findFirstEmptyCell overflows to next page when current page is full`() {
+        val items = mutableListOf<PixelGridItem>()
+        for (r in 1 until 5) {
+            for (c in 0 until 4) {
+                items += PixelGridItem(
+                    id = "a_${r}_$c",
+                    type = PixelItemType.APP,
+                    page = 0,
+                    row = r,
+                    col = c,
+                    appKey = "pkg/$r$c",
+                )
+            }
+        }
+
+        val placement = PixelLayoutEngine.findFirstEmptyCell(
+            items = items,
+            startPage = 0,
+            spanX = 1,
+            spanY = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertEquals(1, placement.page)
+        assertEquals(0, placement.row)
+        assertEquals(0, placement.col)
+    }
+
+    @Test
+    fun `moveItem relocates across workspace and Hotseat dock`() {
+        val app = PixelGridItem(
+            id = "app1",
+            type = PixelItemType.APP,
+            page = 0,
+            row = 1,
+            col = 0,
+            appKey = "com.example/Main",
+        )
+        val movedToDock = PixelLayoutEngine.moveItem(
+            items = listOf(app),
+            itemId = "app1",
+            targetPage = PixelLayoutEngine.DOCK_PAGE,
+            targetRow = 0,
+            targetCol = 2,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(movedToDock)
+        assertEquals(PixelLayoutEngine.DOCK_PAGE, movedToDock!!.single().page)
+        assertEquals(2, movedToDock.single().col)
+
+        val invalidWidget = PixelGridItem(
+            id = "w1",
+            type = PixelItemType.WIDGET,
+            page = 0,
+            row = 1,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+            widgetId = 10,
+        )
+        val widgetInDock = PixelLayoutEngine.moveItem(
+            items = listOf(invalidWidget),
+            itemId = "w1",
+            targetPage = PixelLayoutEngine.DOCK_PAGE,
+            targetRow = 0,
+            targetCol = 0,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNull(widgetInDock)
+    }
+
+    @Test
+    fun `resizeWidget updates span when unobstructed and rejects collision`() {
+        val widget = PixelGridItem(
+            id = "w1",
+            type = PixelItemType.WIDGET,
+            page = 0,
+            row = 1,
+            col = 0,
+            spanX = 2,
+            spanY = 1,
+            widgetId = 5,
+        )
+        val blocker = PixelGridItem(
+            id = "a1",
+            type = PixelItemType.APP,
+            page = 0,
+            row = 2,
+            col = 1,
+            appKey = "com.blocker/Main",
+        )
+
+        val grownHorizontal = PixelLayoutEngine.resizeWidget(
+            items = listOf(widget, blocker),
+            itemId = "w1",
+            newRow = 1,
+            newCol = 0,
+            newSpanX = 4,
+            newSpanY = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(grownHorizontal)
+        assertEquals(4, grownHorizontal!!.first { it.id == "w1" }.spanX)
+
+        val blockedVertical = PixelLayoutEngine.resizeWidget(
+            items = listOf(widget, blocker),
+            itemId = "w1",
+            newRow = 1,
+            newCol = 0,
+            newSpanX = 2,
+            newSpanY = 2,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNull(blockedVertical)
+    }
+
+    @Test
+    fun `reconcileLayout reflows colliding items when grid shrinks or At a Glance toggles`() {
+        val dockItem = PixelGridItem(
+            id = "dock5",
+            type = PixelItemType.APP,
+            page = PixelLayoutEngine.DOCK_PAGE,
+            row = 0,
+            col = 4,
+            appKey = "com.five/Main",
+        )
+        val topItem = PixelGridItem(
+            id = "top0",
+            type = PixelItemType.APP,
+            page = 0,
+            row = 0,
+            col = 0,
+            appKey = "com.top/Main",
+        )
+
+        val reconciled = PixelLayoutEngine.reconcileLayout(
+            items = listOf(dockItem, topItem),
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+
+        val movedDock = reconciled.first { it.id == "dock5" }
+        assertTrue(movedDock.col in 0 until 4)
+
+        val movedTop = reconciled.first { it.id == "top0" }
+        assertTrue(movedTop.page > 0 || movedTop.row >= 1)
+    }
+
+    @Test
+    fun `pruneInvalidItems removes uninstalled apps, missing folders, and orphaned widgets`() {
+        val items = listOf(
+            PixelGridItem(id = "a_ok", type = PixelItemType.APP, page = 0, row = 1, col = 0, appKey = "valid/App"),
+            PixelGridItem(id = "a_dead", type = PixelItemType.APP, page = 0, row = 1, col = 1, appKey = "removed/App"),
+            PixelGridItem(id = "f_ok", type = PixelItemType.FOLDER, page = 0, row = 1, col = 2, folderId = "f1"),
+            PixelGridItem(id = "f_dead", type = PixelItemType.FOLDER, page = 0, row = 1, col = 3, folderId = "f99"),
+            PixelGridItem(id = "w_ok", type = PixelItemType.WIDGET, page = 0, row = 2, col = 0, widgetId = 7),
+            PixelGridItem(id = "w_dead", type = PixelItemType.WIDGET, page = 0, row = 3, col = 0, widgetId = 8),
+        )
+
+        val pruned = PixelLayoutEngine.pruneInvalidItems(
+            items = items,
+            validAppKeys = setOf("valid/App"),
+            validFolderIds = setOf("f1"),
+            validWidgetIds = setOf(7),
+        )
+
+        assertEquals(listOf("a_ok", "f_ok", "w_ok"), pruned.map { it.id })
+    }
+
+    @Test
+    fun `computeWidgetSpan respects target cells and fallback sizes`() {
+        assertEquals(3 to 2, PixelLayoutEngine.computeWidgetSpan(0, 0, 3, 2, cols = 4, rows = 5, atAGlanceEnabled = true))
+        val clamped = PixelLayoutEngine.computeWidgetSpan(0, 0, 6, 8, cols = 4, rows = 5, atAGlanceEnabled = true)
+        assertEquals(4 to 4, clamped)
+    }
+
+    @Test
+    fun `addAppToWorkspace appends app without overlap`() {
+        val initial = listOf(
+            PixelGridItem(id = "a1", type = PixelItemType.APP, page = 0, row = 1, col = 0, appKey = "p/1"),
+        )
+        val updated = PixelLayoutEngine.addAppToWorkspace(
+            items = initial,
+            appKey = "p/2",
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertEquals(2, updated.size)
+        val added = updated.last()
+        assertEquals(0, added.page)
+        assertEquals(1, added.row)
+        assertEquals(1, added.col)
+    }
+
+    @Test
+    fun `encode and decode preserve all layout item fields`() {
+        val items = listOf(
+            PixelGridItem(id = "1", type = PixelItemType.APP, page = -1, row = 0, col = 1, appKey = "a/B"),
+            PixelGridItem(id = "2", type = PixelItemType.FOLDER, page = 0, row = 1, col = 2, folderId = "fld1"),
+            PixelGridItem(id = "3", type = PixelItemType.WIDGET, page = 1, row = 0, col = 0, spanX = 4, spanY = 2, widgetId = 19),
+        )
+
+        val decoded = PixelLayoutEngine.decode(PixelLayoutEngine.encode(items))
+        assertEquals(items, decoded)
+        assertTrue(PixelLayoutEngine.decode("not json").isEmpty())
+    }
+}
