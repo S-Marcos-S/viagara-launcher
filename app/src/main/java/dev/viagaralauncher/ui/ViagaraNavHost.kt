@@ -61,7 +61,9 @@ import dev.viagaralauncher.ui.common.IconPickerScreen
 import dev.viagaralauncher.ui.common.clearIconCache
 import dev.viagaralauncher.ui.common.encodePackOverride
 import dev.viagaralauncher.ui.common.warmIconCache
+import dev.viagaralauncher.backup.BackupAlarmReceiver
 import dev.viagaralauncher.backup.BackupFrequency
+import dev.viagaralauncher.backup.BackupManager
 import dev.viagaralauncher.ui.home.FavoriteEntry
 import dev.viagaralauncher.ui.home.HomeRoute
 import dev.viagaralauncher.ui.home.HomeSettings
@@ -713,8 +715,21 @@ fun ViagaraNavHost(
                 onSetBackupFolder = { uri, name ->
                     scope.launch { app.prefs.setBackupFolder(uri, name) }
                 },
-                onSetAutoBackupEnabled = { scope.launch { app.prefs.setAutoBackupEnabled(it) } },
-                onSetAutoBackupFrequency = { scope.launch { app.prefs.setAutoBackupFrequency(it) } },
+                onSetAutoBackupEnabled = { enabled ->
+                    scope.launch {
+                        app.prefs.setAutoBackupEnabled(enabled)
+                        if (enabled) {
+                            BackupAlarmReceiver.schedulePeriodicCheck(app)
+                            BackupManager.checkAndRunAutoBackup(app, app.prefs)
+                        }
+                    }
+                },
+                onSetAutoBackupFrequency = { freq ->
+                    scope.launch {
+                        app.prefs.setAutoBackupFrequency(freq)
+                        BackupManager.checkAndRunAutoBackup(app, app.prefs)
+                    }
+                },
                 onSetBackupMaxKeep = { scope.launch { app.prefs.setBackupMaxKeep(it) } },
                 onSetBackupIncludeWallpaper = { scope.launch { app.prefs.setBackupIncludeWallpaper(it) } },
                 onBack = { navController.popBackStack() },

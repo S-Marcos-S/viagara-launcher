@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +119,10 @@ fun BackupSettingsScreen(
 
     fun refreshList() {
         backupList = BackupManager.listBackups(context, backupFolderUri)
+    }
+
+    LaunchedEffect(lastAutoBackupTimestamp, backupFolderUri) {
+        refreshList()
     }
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -871,8 +876,13 @@ private fun BackupItemCard(
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.height(2.dp))
+                    val agendaSuffix = if ((meta?.agendaCount ?: 0) > 0) {
+                        " • ${meta!!.agendaCount} agenda"
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = "$dateFormatted • ${item.formattedSize}",
+                        text = "$dateFormatted • ${item.formattedSize}$agendaSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                     )

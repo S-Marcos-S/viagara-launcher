@@ -43,6 +43,7 @@ class AgendaNotificationService(private val context: Context) {
         const val EXTRA_ACTIVITY_TIME = "activity_time"
 
         private const val KEY_SENT = "notif_sent_"
+        private const val KEY_TRACKED_PENDING = "tracked_pending_id_"
         private const val DEDUP_WINDOW_MS = 60000L
     }
 
@@ -80,29 +81,57 @@ class AgendaNotificationService(private val context: Context) {
 
         val recurrenceService = AgendaRecurrenceService()
 
-        if (triggerTime <= System.currentTimeMillis() &&
-            activity.recurrenceRule != null &&
-            activity.recurrenceRule != "NONE" &&
-            activity.recurrenceRule.isNotEmpty() &&
-            !activity.id.contains("_")
-        ) {
-            cancelActivityNotifications(activity)
-            val baseDate = try { LocalDate.parse(activity.date) } catch (_: Exception) { LocalDate.now() }
-            val nextTwoYears = LocalDate.now().plusYears(2)
-            val instances = recurrenceService.generateRecurringInstances(activity, baseDate, nextTwoYears)
+        if (triggerTime <= System.currentTimeMillis() && !activity.id.contains("_")) {
+            if (recurrenceService.isRecurring(activity)) {
+                cancelActivityNotifications(activity)
+                val baseDate = try { LocalDate.parse(activity.date) } catch (_: Exception) { LocalDate.now() }
+                val nextTwoYears = LocalDate.now().plusYears(2)
+                val instances = recurrenceService.generateRecurringInstances(activity, baseDate, nextTwoYears)
 
-            val nextFutureInstance = instances
-                .filter { instance ->
-                    val instNotifTime = calculateNotificationTime(instance)
-                    getTriggerTime(instance.date, instNotifTime) > System.currentTimeMillis()
-                }
-                .minByOrNull { instance ->
-                    val instNotifTime = calculateNotificationTime(instance)
-                    getTriggerTime(instance.date, instNotifTime)
-                }
+                val nextFutureInstance = instances
+                    .filter { instance ->
+                        val instNotifTime = calculateNotificationTime(instance)
+                        getTriggerTime(instance.date, instNotifTime) > System.currentTimeMillis()
+                    }
+                    .minByOrNull { instance ->
+                        val instNotifTime = calculateNotificationTime(instance)
+                        getTriggerTime(instance.date, instNotifTime)
+                    }
 
-            if (nextFutureInstance != null) {
-                scheduleNotification(nextFutureInstance)
+                if (nextFutureInstance != null && nextFutureInstance.id != activity.id) {
+                    scheduleNotification(nextFutureInstance)
+                }
+                return
+            }
+
+            if (activity.activityType == AgendaActivityType.BIRTHDAY) {
+                cancelActivityNotifications(activity)
+                val baseDate = try { LocalDate.parse(activity.date) } catch (_: Exception) { LocalDate.now() }
+                val currentYear = LocalDate.now().year
+                val candidateInstances = (currentYear..(currentYear + 1)).mapNotNull { year ->
+                    val maxDay = LocalDate.of(year, baseDate.month, 1).lengthOfMonth()
+                    val occDate = LocalDate.of(year, baseDate.month, minOf(baseDate.dayOfMonth, maxDay))
+                    if (occDate.isBefore(baseDate) || activity.excludedDates.contains(occDate.toString())) {
+                        null
+                    } else {
+                        activity.copy(
+                            id = "${activity.id}_$occDate",
+                            date = occDate.toString()
+                        )
+                    }
+                }
+                val nextBirthday = candidateInstances
+                    .filter { occ ->
+                        val instNotifTime = calculateNotificationTime(occ)
+                        getTriggerTime(occ.date, instNotifTime) > System.currentTimeMillis()
+                    }
+                    .minByOrNull { occ ->
+                        val instNotifTime = calculateNotificationTime(occ)
+                        getTriggerTime(occ.date, instNotifTime)
+                    }
+                if (nextBirthday != null) {
+                    scheduleNotification(nextBirthday)
+                }
                 return
             }
         }
@@ -137,6 +166,9 @@ class AgendaNotificationService(private val context: Context) {
             return
         }
 
+        val baseId = activityIdForNotification.substringBefore("_")
+        prefs.edit().putString(KEY_TRACKED_PENDING + baseId, activityIdForNotification).apply()
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setExactAndAllowWhileIdle(
@@ -150,6 +182,22 @@ class AgendaNotificationService(private val context: Context) {
                     triggerTime,
                     pendingIntent
                 )
+            }
+        } catch (_: SecurityException) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerTime,
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.set(
+                        AlarmManager.RTC_WAKEUP,
+                        triggerTime,
+                        pendingIntent
+                    )
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error scheduling alarm for activity id=${activity.id}", e)
@@ -168,8 +216,24 @@ class AgendaNotificationService(private val context: Context) {
         )
         alarmManager.cancel(pendingIntent)
 
+        val baseId = activityId.substringBefore("_")
+        val trackedId = prefs.getString(KEY_TRACKED_PENDING + baseId, null)
+        if (!trackedId.isNullOrBlank() && trackedId != activityId) {
+            val trackedIntent = Intent(context, AgendaActionReceiver::class.java).apply {
+                action = ACTION_VIEW_ACTIVITY
+            }
+            val trackedPending = PendingIntent.getBroadcast(
+                context,
+                trackedId.hashCode(),
+                trackedIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.cancel(trackedPending)
+            notificationManager.cancel(trackedId.hashCode())
+        }
+        prefs.edit().remove(KEY_TRACKED_PENDING + baseId).apply()
+
         if (activityId.contains("_")) {
-            val baseId = activityId.split("_")[0]
             val baseIntent = Intent(context, AgendaActionReceiver::class.java).apply {
                 action = ACTION_VIEW_ACTIVITY
             }

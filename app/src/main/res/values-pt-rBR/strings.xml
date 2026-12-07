@@ -1287,4 +1287,14 @@
     <string name="agenda_delete_confirm_title">Excluir agendamento?</string>
     <string name="agenda_delete_confirm_message">Tem certeza de que deseja excluir "%1$s"?</string>
     <string name="agenda_delete_confirm_action">Excluir</string>
+    <string name="agenda_greeting_morning">Bom dia</string>
+    <string name="agenda_greeting_afternoon">Boa tarde</string>
+    <string name="agenda_greeting_evening">Boa noite</string>
+    <string name="agenda_search">Pesquisar</string>
+    <string name="agenda_search_placeholder">Pesquisar agendamentos, santos ou datas...</string>
+    <string name="agenda_search_clear">Limpar pesquisa</string>
+    <string name="agenda_search_results_count">%1$d resultados</string>
+    <string name="agenda_search_no_results">Nenhum resultado encontrado para "%1$s"</string>
+    <string name="agenda_search_type_prompt">Digite para pesquisar</string>
+    <string name="agenda_search_hints">Pesquise em todos os agendamentos, concluídos, santos, feriados ou datas (dd/MM).</string>
 </resources>

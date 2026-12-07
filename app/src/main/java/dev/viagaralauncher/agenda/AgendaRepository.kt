@@ -158,26 +158,70 @@ class AgendaRepository(private val context: Context) {
     }
 
     suspend fun exportAgendaJson(): String {
-        val active = activities.first()
+        val prefsSnapshot = context.agendaDataStore.data.first()
+        val active = parseActivitiesJson(prefsSnapshot[Keys.ACTIVITIES_JSON] ?: "[]")
             .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
-        val completed = completedActivities.first()
+        val completed = parseActivitiesJson(prefsSnapshot[Keys.COMPLETED_JSON] ?: "[]")
             .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
-        val deleted = deletedActivityIds.first()
-        val deletedTimestamps = deletedActivityTimestamps.first()
-        val root = JSONObject().apply {
-            put("backupVersion", "1.1")
-            put("appVersion", "ViagaraLauncher")
-            put("createdAt", LocalDate.now().toString())
-            put("activities", JSONArray().apply { active.forEach { put(it.toJson()) } })
-            put("completedActivities", JSONArray().apply { completed.forEach { put(it.toJson()) } })
-            put("deletedActivities", JSONArray().apply { deleted.forEach { put(it) } })
-            put("deletedActivityTimestamps", JSONObject().apply {
-                deletedTimestamps.forEach { (id, ts) ->
-                    if (id in deleted && ts > 0L) put(id, ts)
-                }
-            })
+        val deleted = parseDeletedIds(prefsSnapshot[Keys.DELETED_IDS_JSON] ?: "[]")
+        val deletedTimestamps = parseDeletedTimestamps(prefsSnapshot[Keys.DELETED_TIMESTAMPS_JSON] ?: "{}")
+        val settings = AgendaSettingsSnapshot(
+            hideRecurring = prefsSnapshot[Keys.HIDE_RECURRING] ?: false,
+            showSaints = prefsSnapshot[Keys.SHOW_SAINTS] ?: true,
+            showHolidays = prefsSnapshot[Keys.SHOW_HOLIDAYS] ?: true,
+            showCompletedInline = prefsSnapshot[Keys.SHOW_COMPLETED_INLINE] ?: true
+        )
+        return buildExportJson(active, completed, deleted, deletedTimestamps, settings)
+    }
+
+    /**
+     * Replaces local agenda state with a backed-up snapshot, restoring recurring series,
+     * exclusions, completed items, agenda settings, rollover state, alarms, widgets, and sync.
+     */
+    suspend fun restoreAgendaSnapshotJson(jsonStr: String): Int {
+        val snapshot = parseAgendaBackupSnapshot(jsonStr)
+            ?: throw IllegalArgumentException("Invalid agenda snapshot payload")
+
+        var previousToCancel: List<AgendaActivity> = emptyList()
+
+        context.agendaDataStore.edit { prefs ->
+            val oldActive = parseActivitiesJson(prefs[Keys.ACTIVITIES_JSON] ?: "[]")
+            val oldComp = parseActivitiesJson(prefs[Keys.COMPLETED_JSON] ?: "[]")
+            previousToCancel = oldActive + oldComp
+
+            prefs[Keys.ACTIVITIES_JSON] = activitiesToJson(snapshot.active)
+            prefs[Keys.COMPLETED_JSON] = activitiesToJson(snapshot.completed)
+            prefs[Keys.DELETED_IDS_JSON] = deletedIdsToJson(snapshot.deletedIds)
+            prefs[Keys.DELETED_TIMESTAMPS_JSON] = deletedTimestampsToJson(snapshot.deletedTimestamps)
+
+            snapshot.settings?.let { settings ->
+                prefs[Keys.HIDE_RECURRING] = settings.hideRecurring
+                prefs[Keys.SHOW_SAINTS] = settings.showSaints
+                prefs[Keys.SHOW_HOLIDAYS] = settings.showHolidays
+                prefs[Keys.SHOW_COMPLETED_INLINE] = settings.showCompletedInline
+            }
         }
-        return root.toString()
+
+        previousToCancel.forEach { old ->
+            notificationService.cancelActivityNotifications(old)
+        }
+
+        performRollover()
+
+        val currentActive = activities.first()
+        currentActive.forEach { act ->
+            if (!act.isCompleted &&
+                act.notificationSettings.isEnabled &&
+                act.notificationSettings.notificationType != AgendaNotificationType.NONE
+            ) {
+                notificationService.scheduleNotification(act)
+            }
+        }
+        notificationService.scheduleMidnightRollover()
+        AgendaListWidgetProvider.notifyDataChanged(context)
+        triggerSyncIfAvailable()
+
+        return snapshot.active.size + snapshot.completed.size
     }
 
     suspend fun importAgendaJson(jsonStr: String): Int {
@@ -270,6 +314,7 @@ class AgendaRepository(private val context: Context) {
                 notificationService.scheduleNotification(act)
             }
         }
+        notificationService.scheduleMidnightRollover()
 
         AgendaListWidgetProvider.notifyDataChanged(context)
         return if (mergeResult.importedCount > 0) mergeResult.importedCount else (parsedActive.size + parsedComp.size)
@@ -562,6 +607,21 @@ class AgendaRepository(private val context: Context) {
         val hasRolloverKey: Boolean
     )
 
+    internal data class AgendaSettingsSnapshot(
+        val hideRecurring: Boolean = false,
+        val showSaints: Boolean = true,
+        val showHolidays: Boolean = true,
+        val showCompletedInline: Boolean = true
+    )
+
+    internal data class AgendaBackupSnapshot(
+        val active: List<AgendaActivity>,
+        val completed: List<AgendaActivity>,
+        val deletedIds: Set<String>,
+        val deletedTimestamps: Map<String, Long>,
+        val settings: AgendaSettingsSnapshot? = null
+    )
+
     internal data class AgendaMergeResult(
         val active: List<AgendaActivity>,
         val completed: List<AgendaActivity>,
@@ -574,6 +634,118 @@ class AgendaRepository(private val context: Context) {
     companion object {
         private val INSTANCE_ID_REGEX = Regex("^(.+)_(\\d{4}-\\d{2}-\\d{2})(?:_(\\d{2}:\\d{2}))?$")
         private val TIME_FORMATTER = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+
+        internal fun buildExportJson(
+            active: List<AgendaActivity>,
+            completed: List<AgendaActivity>,
+            deletedIds: Set<String>,
+            deletedTimestamps: Map<String, Long>,
+            settings: AgendaSettingsSnapshot? = null
+        ): String {
+            val root = JSONObject().apply {
+                put("backupVersion", "1.1")
+                put("appVersion", "ViagaraLauncher")
+                put("createdAt", LocalDate.now().toString())
+                put("activities", JSONArray().apply { active.forEach { put(it.toJson()) } })
+                put("completedActivities", JSONArray().apply { completed.forEach { put(it.toJson()) } })
+                put("deletedActivities", JSONArray().apply { deletedIds.forEach { put(it) } })
+                put("deletedActivityTimestamps", JSONObject().apply {
+                    deletedTimestamps.forEach { (id, ts) ->
+                        if (id in deletedIds && ts > 0L) put(id, ts)
+                    }
+                })
+                if (settings != null) {
+                    put("agendaSettings", JSONObject().apply {
+                        put("hideRecurring", settings.hideRecurring)
+                        put("showSaints", settings.showSaints)
+                        put("showHolidays", settings.showHolidays)
+                        put("showCompletedInline", settings.showCompletedInline)
+                    })
+                }
+            }
+            return root.toString()
+        }
+
+        internal fun parseAgendaBackupSnapshot(jsonStr: String): AgendaBackupSnapshot? {
+            val trimmed = jsonStr.trim { it <= ' ' || it == '\u0000' }
+            if (trimmed.isEmpty() || !trimmed.startsWith("{")) return null
+
+            val root = try {
+                JSONObject(trimmed)
+            } catch (_: Exception) {
+                return null
+            }
+
+            val activeArr = root.optJSONArray("activities") ?: JSONArray()
+            val compArr = root.optJSONArray("completedActivities") ?: JSONArray()
+
+            val parsedActive = mutableListOf<AgendaActivity>()
+            for (i in 0 until activeArr.length()) {
+                val obj = activeArr.optJSONObject(i) ?: continue
+                runCatching { parseAgendaActivityFromAny(obj) }
+                    .getOrNull()
+                    ?.takeIf { it.id.isNotBlank() }
+                    ?.let { parsedActive.add(it) }
+            }
+
+            val parsedComp = mutableListOf<AgendaActivity>()
+            for (i in 0 until compArr.length()) {
+                val obj = compArr.optJSONObject(i) ?: continue
+                runCatching {
+                    parseAgendaActivityFromAny(obj).copy(isCompleted = true, showInCalendar = false)
+                }
+                    .getOrNull()
+                    ?.takeIf { it.id.isNotBlank() }
+                    ?.let { parsedComp.add(it) }
+            }
+
+            val parsedDeletedIds = mutableSetOf<String>()
+            val deletedArr = root.optJSONArray("deletedActivities")
+            if (deletedArr != null) {
+                for (i in 0 until deletedArr.length()) {
+                    val optObj = deletedArr.optJSONObject(i)
+                    if (optObj != null) {
+                        val origObj = optObj.optJSONObject("originalActivity")
+                        val origId = origObj?.optString("id") ?: optObj.optString("id")
+                        if (!origId.isNullOrEmpty() && origId != "null") parsedDeletedIds.add(origId)
+                    } else {
+                        val strId = deletedArr.optString(i)
+                        if (!strId.isNullOrEmpty() && strId != "null") parsedDeletedIds.add(strId)
+                    }
+                }
+            }
+
+            val parsedDeletedTs = mutableMapOf<String, Long>()
+            val tsObj = root.optJSONObject("deletedActivityTimestamps")
+            if (tsObj != null) {
+                val keys = tsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = tsObj.optLong(k, 0L)
+                    if (k in parsedDeletedIds && v > 0L) {
+                        parsedDeletedTs[k] = v
+                    }
+                }
+            }
+
+            val settingsObj = root.optJSONObject("agendaSettings")
+            val parsedSettings = settingsObj?.let {
+                AgendaSettingsSnapshot(
+                    hideRecurring = it.optBoolean("hideRecurring", false),
+                    showSaints = it.optBoolean("showSaints", true),
+                    showHolidays = it.optBoolean("showHolidays", true),
+                    showCompletedInline = it.optBoolean("showCompletedInline", true)
+                )
+            }
+
+            return AgendaBackupSnapshot(
+                active = parsedActive,
+                completed = parsedComp,
+                deletedIds = parsedDeletedIds,
+                deletedTimestamps = parsedDeletedTs,
+                settings = parsedSettings
+            )
+        }
 
         internal fun parseInstanceId(id: String): ParsedInstanceId? {
             val match = INSTANCE_ID_REGEX.matchEntire(id) ?: return null

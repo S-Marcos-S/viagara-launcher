@@ -1324,4 +1324,14 @@
     <string name="agenda_delete_confirm_title">Delete appointment?</string>
     <string name="agenda_delete_confirm_message">Are you sure you want to delete "%1$s"?</string>
     <string name="agenda_delete_confirm_action">Delete</string>
+    <string name="agenda_greeting_morning">Good morning</string>
+    <string name="agenda_greeting_afternoon">Good afternoon</string>
+    <string name="agenda_greeting_evening">Good evening</string>
+    <string name="agenda_search">Search</string>
+    <string name="agenda_search_placeholder">Search appointments, saints or dates...</string>
+    <string name="agenda_search_clear">Clear search</string>
+    <string name="agenda_search_results_count">%1$d results</string>
+    <string name="agenda_search_no_results">No results found for "%1$s"</string>
+    <string name="agenda_search_type_prompt">Type to search</string>
+    <string name="agenda_search_hints">Search across all appointments, completed items, saints, holidays or dates (dd/MM).</string>
 </resources>

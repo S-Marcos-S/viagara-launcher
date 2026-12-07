@@ -90,6 +90,19 @@ object AgendaCalendarInfoRepository {
         return list
     }
 
+    /**
+     * Returns all Catholic saints, national holidays, and commemorative dates across [baseYear]
+     * and `[baseYear] + 1` for full-agenda search matching Big Calendar's SearchService.
+     */
+    fun getAllSearchableCalendarInfos(context: Context, baseYear: Int): List<AgendaHolidayInfo> {
+        val holidays = getNationalHolidays(baseYear) +
+            getNationalHolidays(baseYear + 1) +
+            getCommemorativeDates(baseYear) +
+            getCommemorativeDates(baseYear + 1)
+        val saints = getSaintsByMonthDay(context).values.flatten()
+        return holidays + saints
+    }
+
     internal fun getNationalHolidays(year: Int): List<AgendaHolidayInfo> {
         val easter = getEasterDate(year)
         val goodFriday = easter.minusDays(2)

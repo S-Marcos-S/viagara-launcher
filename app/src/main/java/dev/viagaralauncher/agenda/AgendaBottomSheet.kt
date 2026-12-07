@@ -46,16 +46,20 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -66,6 +70,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,13 +88,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +154,7 @@ fun AgendaBottomSheet(
     val context = LocalContext.current
     val repository = remember { AgendaRepository(context) }
     val recurrenceService = remember { AgendaRecurrenceService() }
+    val searchService = remember(recurrenceService) { AgendaSearchService(recurrenceService) }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val isGlassActive = LocalGlassThemeActive.current
@@ -153,6 +165,8 @@ fun AgendaBottomSheet(
     val showCompletedInline by repository.showCompletedInline.collectAsState(initial = true)
 
     var selectedFilter by remember { mutableStateOf(AgendaFilter.ALL) }
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var editingActivity by remember { mutableStateOf<AgendaActivity?>(null) }
     var isCreatingNew by remember { mutableStateOf(false) }
     var createInitialType by remember { mutableStateOf(AgendaActivityType.TASK) }
@@ -164,7 +178,14 @@ fun AgendaBottomSheet(
 
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
-    BackHandler(enabled = isVisible, onBack = onDismiss)
+    BackHandler(enabled = isVisible) {
+        if (isSearchOpen) {
+            isSearchOpen = false
+            searchQuery = ""
+        } else {
+            onDismiss()
+        }
+    }
 
     fun refreshSyncAndRollover(showToast: Boolean = false) {
         scope.launch {
@@ -202,6 +223,8 @@ fun AgendaBottomSheet(
     LaunchedEffect(isVisible) {
         if (isVisible) {
             dragOffsetY = 0f
+            isSearchOpen = false
+            searchQuery = ""
             refreshSyncAndRollover(showToast = false)
         }
     }
@@ -227,6 +250,41 @@ fun AgendaBottomSheet(
 
     val today = remember(isVisible) { LocalDate.now() }
     val futureLimit = remember(today) { today.plusDays(60) }
+    val currentHour = remember(isVisible) { LocalTime.now().hour }
+    val greetingText = when (currentHour) {
+        in 5..11 -> stringResource(R.string.agenda_greeting_morning)
+        in 12..17 -> stringResource(R.string.agenda_greeting_afternoon)
+        else -> stringResource(R.string.agenda_greeting_evening)
+    }
+
+    val searchableCalendarInfos = remember(isSearchOpen, today) {
+        if (isSearchOpen) {
+            AgendaCalendarInfoRepository.getAllSearchableCalendarInfos(context, today.year)
+        } else {
+            emptyList()
+        }
+    }
+
+    val searchResults = remember(
+        isSearchOpen,
+        searchQuery,
+        rawActivities,
+        completedActivities,
+        searchableCalendarInfos,
+        today
+    ) {
+        if (isSearchOpen && searchQuery.isNotBlank()) {
+            searchService.search(
+                query = searchQuery,
+                activeActivities = rawActivities,
+                completedActivities = completedActivities,
+                calendarInfos = searchableCalendarInfos,
+                today = today
+            )
+        } else {
+            emptyList()
+        }
+    }
 
     val allOccurrences = remember(rawActivities, today, hideRecurring) {
         val list = mutableListOf<AgendaActivity>()
@@ -438,25 +496,36 @@ fun AgendaBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Sua agenda",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.Medium,
-                                        color = colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = today.format(DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", Locale("pt", "BR")))
-                                            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colorScheme.primary
-                                    )
-                                }
+                                Text(
+                                    text = greetingText,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
+                                    // Search Toggle Button
+                                    IconButton(
+                                        onClick = {
+                                            isSearchOpen = !isSearchOpen
+                                            if (!isSearchOpen) searchQuery = ""
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Search,
+                                            contentDescription = stringResource(R.string.agenda_search),
+                                            tint = if (isSearchOpen) colorScheme.primary else colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
+
                                     if (AgendaSyncService.isBigCalendarInstalled(context)) {
                                         IconButton(
                                             onClick = { refreshSyncAndRollover(showToast = true) },
@@ -492,48 +561,47 @@ fun AgendaBottomSheet(
                                         )
                                     }
 
-                                    // Minimalist Toggle for Recurring Activities
+                                    // Minimalist Icon-Only Toggle for Recurring Activities
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = CircleShape,
                                         color = if (hideRecurring) {
                                             colorScheme.primaryContainer
                                         } else {
                                             dynamicSurfaceColor(alpha = 0.42f)
                                         },
-                                        contentColor = if (hideRecurring) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+                                        contentColor = if (hideRecurring) colorScheme.primary else colorScheme.onSurfaceVariant,
                                         border = if (!hideRecurring) BorderStroke(1.dp, dynamicBorderColor(alpha = 0.25f)) else null,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .size(34.dp)
+                                            .clip(CircleShape)
                                             .clickable {
                                                 scope.launch {
                                                     repository.setHideRecurring(!hideRecurring)
                                                 }
                                             }
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Repeat,
                                                 contentDescription = if (hideRecurring) "Exibindo apenas pontuais" else "Ocultar recorrentes",
-                                                modifier = Modifier.size(16.dp),
+                                                modifier = Modifier.size(18.dp),
                                                 tint = if (hideRecurring) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                                            )
-                                            Text(
-                                                text = if (hideRecurring) "Pontuais" else "Recorrentes",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (hideRecurring) FontWeight.Bold else FontWeight.Normal
                                             )
                                         }
                                     }
 
-                                    IconButton(onClick = onDismiss) {
+                                    IconButton(
+                                        onClick = onDismiss,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.Close,
                                             contentDescription = "Fechar",
-                                            tint = colorScheme.onSurfaceVariant
+                                            tint = colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
@@ -662,141 +730,284 @@ fun AgendaBottomSheet(
                                 }
                             }
 
-                            // Filter Chips Row
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(AgendaFilter.entries) { filter ->
-                                    FilterChip(
-                                        label = filter.label,
-                                        selected = selectedFilter == filter,
-                                        onClick = { selectedFilter = filter }
-                                    )
-                                }
-                            }
+                            if (isSearchOpen) {
+                                AgendaSearchInputBar(
+                                    query = searchQuery,
+                                    onQueryChange = { searchQuery = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                                )
 
-                            // Content
-                            if (allDisplayDates.isEmpty()) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .padding(horizontal = 32.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Assignment,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(56.dp),
-                                        tint = colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                    )
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    Text(
-                                        text = if (selectedFilter == AgendaFilter.COMPLETED) {
-                                            "Nenhuma atividade concluída"
-                                        } else {
-                                            "Nenhum compromisso agendado"
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colorScheme.onSurface
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Toque no botão + abaixo para adicionar uma nova tarefa ou evento.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            } else {
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f),
-                                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 88.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (selectedFilter != AgendaFilter.COMPLETED && selectedFilter != AgendaFilter.SAINTS) {
-                                        item(key = "new_event_row") {
-                                            NewAgendaEventRow(
-                                                onClick = {
-                                                    createInitialType = when (selectedFilter) {
-                                                        AgendaFilter.EVENT -> AgendaActivityType.EVENT
-                                                        AgendaFilter.NOTE -> AgendaActivityType.NOTE
-                                                        AgendaFilter.BIRTHDAY -> AgendaActivityType.BIRTHDAY
-                                                        else -> AgendaActivityType.TASK
-                                                    }
-                                                    isCreatingNew = true
-                                                }
+                                when {
+                                    searchQuery.isBlank() -> {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .padding(horizontal = 32.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Search,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(56.dp),
+                                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                            )
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Text(
+                                                text = stringResource(R.string.agenda_search_type_prompt),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.agenda_search_hints),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                                textAlign = TextAlign.Center
                                             )
                                         }
                                     }
-
-                                    allDisplayDates.forEach { date ->
-                                        val infosForDate = calendarInfoByDate[date].orEmpty()
-                                        val itemsForDate = groupedActivitiesByDate[date].orEmpty()
-                                        if (infosForDate.isEmpty() && itemsForDate.isEmpty()) return@forEach
-
-                                        item(key = "header_$date") {
-                                            AgendaDateHeader(date = date, today = today)
-                                        }
-
-                                        items(
-                                            items = infosForDate,
-                                            key = { info -> "info_${date}_${info.type}_${info.name}" }
-                                        ) { info ->
-                                            CalendarInfoRow(
-                                                info = info,
-                                                onClick = { selectedHolidayInfo = info }
+                                    searchResults.isEmpty() -> {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .padding(horizontal = 32.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.agenda_search_no_results, searchQuery.trim()),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colorScheme.onSurfaceVariant,
+                                                textAlign = TextAlign.Center
                                             )
                                         }
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = stringResource(R.string.agenda_search_results_count, searchResults.size),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                                        )
 
-                                        items(
-                                            items = itemsForDate,
-                                            key = { "${selectedFilter.name}_${date}_${it.id}_${it.isCompleted}" }
-                                        ) { activity ->
-                                            val isExpanded = expandedItemId == activity.id
-                                            AgendaItemRow(
-                                                activity = activity,
-                                                isExpanded = isExpanded,
-                                                onToggleExpand = {
-                                                    expandedItemId = if (isExpanded) null else activity.id
-                                                },
-                                                onEdit = {
-                                                    expandedItemId = null
-                                                    editingActivity = activity
-                                                },
-                                                onToggleChecklistLine = { lineIdx ->
-                                                    val currentDesc = activity.description ?: return@AgendaItemRow
-                                                    val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
-                                                    scope.launch {
-                                                        repository.updateActivityDescription(activity, updatedDesc)
+                                        LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 88.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            items(
+                                                items = searchResults,
+                                                key = { result ->
+                                                    when (result) {
+                                                        is AgendaSearchService.ResultItem.ActivityResult ->
+                                                            "search_act_${result.activity.id}_${result.displayDate}_${result.activity.isCompleted}"
+                                                        is AgendaSearchService.ResultItem.HolidayResult ->
+                                                            "search_info_${result.info.type}_${result.info.date}_${result.info.name}"
                                                     }
-                                                },
-                                                onComplete = {
-                                                    expandedItemId = null
-                                                    if (AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)) {
-                                                        pendingCompleteActivity = activity
-                                                    } else {
-                                                        scope.launch {
-                                                            repository.markAsCompleted(activity.id)
-                                                        }
-                                                    }
-                                                },
-                                                onRevert = {
-                                                    expandedItemId = null
-                                                    scope.launch {
-                                                        repository.markAsIncomplete(activity)
-                                                    }
-                                                },
-                                                onRequestDelete = {
-                                                    expandedItemId = null
-                                                    pendingDeleteActivity = activity
                                                 }
-                                            )
+                                            ) { result ->
+                                                when (result) {
+                                                    is AgendaSearchService.ResultItem.ActivityResult -> {
+                                                        val activity = result.activity
+                                                        val isExpanded = expandedItemId == activity.id
+                                                        val dateLabel = result.displayDate?.let { formatSearchDateLabel(it, today) }
+                                                        AgendaItemRow(
+                                                            activity = activity,
+                                                            isExpanded = isExpanded,
+                                                            dateBadge = dateLabel,
+                                                            onToggleExpand = {
+                                                                expandedItemId = if (isExpanded) null else activity.id
+                                                            },
+                                                            onEdit = {
+                                                                expandedItemId = null
+                                                                editingActivity = activity
+                                                            },
+                                                            onToggleChecklistLine = { lineIdx ->
+                                                                val currentDesc = activity.description ?: return@AgendaItemRow
+                                                                val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
+                                                                scope.launch {
+                                                                    repository.updateActivityDescription(activity, updatedDesc)
+                                                                }
+                                                            },
+                                                            onComplete = {
+                                                                expandedItemId = null
+                                                                if (AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)) {
+                                                                    pendingCompleteActivity = activity
+                                                                } else {
+                                                                    scope.launch {
+                                                                        repository.markAsCompleted(activity.id)
+                                                                    }
+                                                                }
+                                                            },
+                                                            onRevert = {
+                                                                expandedItemId = null
+                                                                scope.launch {
+                                                                    repository.markAsIncomplete(activity)
+                                                                }
+                                                            },
+                                                            onRequestDelete = {
+                                                                expandedItemId = null
+                                                                pendingDeleteActivity = activity
+                                                            }
+                                                        )
+                                                    }
+                                                    is AgendaSearchService.ResultItem.HolidayResult -> {
+                                                        CalendarInfoRow(
+                                                            info = result.info,
+                                                            dateLabel = result.displayDate?.let { formatSearchDateLabel(it, today) },
+                                                            onClick = { selectedHolidayInfo = result.info }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Filter Chips Row
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(AgendaFilter.entries) { filter ->
+                                        FilterChip(
+                                            label = filter.label,
+                                            selected = selectedFilter == filter,
+                                            onClick = { selectedFilter = filter }
+                                        )
+                                    }
+                                }
+
+                                // Content
+                                if (allDisplayDates.isEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .padding(horizontal = 32.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Assignment,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(56.dp),
+                                            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Text(
+                                            text = if (selectedFilter == AgendaFilter.COMPLETED) {
+                                                "Nenhuma atividade concluída"
+                                            } else {
+                                                "Nenhum compromisso agendado"
+                                            },
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "Toque no botão + abaixo para adicionar uma nova tarefa ou evento.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f),
+                                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 88.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (selectedFilter != AgendaFilter.COMPLETED && selectedFilter != AgendaFilter.SAINTS) {
+                                            item(key = "new_event_row") {
+                                                NewAgendaEventRow(
+                                                    onClick = {
+                                                        createInitialType = when (selectedFilter) {
+                                                            AgendaFilter.EVENT -> AgendaActivityType.EVENT
+                                                            AgendaFilter.NOTE -> AgendaActivityType.NOTE
+                                                            AgendaFilter.BIRTHDAY -> AgendaActivityType.BIRTHDAY
+                                                            else -> AgendaActivityType.TASK
+                                                        }
+                                                        isCreatingNew = true
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        allDisplayDates.forEach { date ->
+                                            val infosForDate = calendarInfoByDate[date].orEmpty()
+                                            val itemsForDate = groupedActivitiesByDate[date].orEmpty()
+                                            if (infosForDate.isEmpty() && itemsForDate.isEmpty()) return@forEach
+
+                                            item(key = "header_$date") {
+                                                AgendaDateHeader(date = date, today = today)
+                                            }
+
+                                            items(
+                                                items = infosForDate,
+                                                key = { info -> "info_${date}_${info.type}_${info.name}" }
+                                            ) { info ->
+                                                CalendarInfoRow(
+                                                    info = info,
+                                                    onClick = { selectedHolidayInfo = info }
+                                                )
+                                            }
+
+                                            items(
+                                                items = itemsForDate,
+                                                key = { "${selectedFilter.name}_${date}_${it.id}_${it.isCompleted}" }
+                                            ) { activity ->
+                                                val isExpanded = expandedItemId == activity.id
+                                                AgendaItemRow(
+                                                    activity = activity,
+                                                    isExpanded = isExpanded,
+                                                    onToggleExpand = {
+                                                        expandedItemId = if (isExpanded) null else activity.id
+                                                    },
+                                                    onEdit = {
+                                                        expandedItemId = null
+                                                        editingActivity = activity
+                                                    },
+                                                    onToggleChecklistLine = { lineIdx ->
+                                                        val currentDesc = activity.description ?: return@AgendaItemRow
+                                                        val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
+                                                        scope.launch {
+                                                            repository.updateActivityDescription(activity, updatedDesc)
+                                                        }
+                                                    },
+                                                    onComplete = {
+                                                        expandedItemId = null
+                                                        if (AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)) {
+                                                            pendingCompleteActivity = activity
+                                                        } else {
+                                                            scope.launch {
+                                                                repository.markAsCompleted(activity.id)
+                                                            }
+                                                        }
+                                                    },
+                                                    onRevert = {
+                                                        expandedItemId = null
+                                                        scope.launch {
+                                                            repository.markAsIncomplete(activity)
+                                                        }
+                                                    },
+                                                    onRequestDelete = {
+                                                        expandedItemId = null
+                                                        pendingDeleteActivity = activity
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1089,10 +1300,84 @@ private fun AgendaDateHeader(date: LocalDate, today: LocalDate) {
     }
 }
 
+private fun formatSearchDateLabel(date: LocalDate, today: LocalDate): String {
+    val diff = ChronoUnit.DAYS.between(today, date).toInt()
+    val relative = when (diff) {
+        0 -> "Hoje"
+        1 -> "Amanhã"
+        -1 -> "Ontem"
+        else -> null
+    }
+    val formatted = date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    return if (relative != null) "$relative · $formatted" else formatted
+}
+
+@Composable
+private fun AgendaSearchInputBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val colorScheme = MaterialTheme.colorScheme
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.focusRequester(focusRequester),
+        placeholder = {
+            Text(
+                text = stringResource(R.string.agenda_search_placeholder),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = stringResource(R.string.agenda_search),
+                tint = colorScheme.onSurfaceVariant
+            )
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = stringResource(R.string.agenda_search_clear),
+                        tint = colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Text,
+            imeAction = ImeAction.Search
+        ),
+        keyboardActions = KeyboardActions(
+            onSearch = { focusManager.clearFocus() }
+        ),
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = colorScheme.primary,
+            unfocusedBorderColor = dynamicBorderColor(alpha = 0.35f),
+            focusedContainerColor = dynamicSurfaceColor(alpha = 0.45f),
+            unfocusedContainerColor = dynamicSurfaceColor(alpha = 0.35f)
+        )
+    )
+}
+
 @Composable
 private fun CalendarInfoRow(
     info: AgendaHolidayInfo,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    dateLabel: String? = null
 ) {
     val accentColor = when (info.type) {
         AgendaHolidayType.SAINT -> Color(0xFFFFA000)
@@ -1138,10 +1423,11 @@ private fun CalendarInfoRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = typeLabel,
+                    text = if (dateLabel != null) "$typeLabel · $dateLabel" else typeLabel,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Icon(
@@ -1188,6 +1474,7 @@ private fun NewAgendaEventRow(onClick: () -> Unit) {
 private fun AgendaItemRow(
     activity: AgendaActivity,
     isExpanded: Boolean,
+    dateBadge: String? = null,
     onToggleExpand: () -> Unit,
     onEdit: () -> Unit,
     onToggleChecklistLine: (Int) -> Unit,
@@ -1293,6 +1580,7 @@ private fun AgendaItemRow(
                         else -> null
                     }
                     val subtitleParts = buildList {
+                        if (dateBadge != null) add(dateBadge)
                         if (timeText != null) add(timeText)
                         if (!activity.recurrenceRule.isNullOrBlank() && activity.recurrenceRule != "NONE") add("Recorrente")
                         when (activity.visibility) {

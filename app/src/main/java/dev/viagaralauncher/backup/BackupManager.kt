@@ -13,11 +13,18 @@ import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.agenda.AgendaRepository
+import dev.viagaralauncher.battery.DrainNotificationManager
 import dev.viagaralauncher.data.Prefs
+import dev.viagaralauncher.network.NetSpeedSettings
+import dev.viagaralauncher.network.SpeedMonitorService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,8 +45,11 @@ object BackupManager {
     private const val PREFS_ENTRY = "preferences.json"
     private const val WALLPAPER_ENTRY = "wallpaper.png"
     private const val AGENDA_ENTRY = "agenda.json"
+    private const val EXTRA_SETTINGS_ENTRY = "extra_settings.json"
     private const val DAILY_HISTORY_ENTRY = "daily_history.json"
     private const val ANOMALY_HISTORY_ENTRY = "anomaly_history.json"
+
+    private val autoBackupMutex = Mutex()
 
     fun getBackupsDir(context: Context): File {
         val dir = File(context.filesDir, "backups")
@@ -148,16 +158,27 @@ object BackupManager {
 
             // 1. Export DataStore preferences to JSON
             val preferencesJson = prefs.exportAllPreferencesJson()
+            val prefCount = runCatching {
+                JSONObject(preferencesJson).optJSONArray("preferences")?.length() ?: 0
+            }.getOrDefault(0)
 
-            // 2. Export Agenda activities to JSON
+            // 2. Export Agenda activities & settings to JSON
             val agendaRepo = AgendaRepository(context)
             val agendaJson = agendaRepo.exportAgendaJson()
+            val agendaCount = runCatching {
+                val root = JSONObject(agendaJson)
+                (root.optJSONArray("activities")?.length() ?: 0) +
+                    (root.optJSONArray("completedActivities")?.length() ?: 0)
+            }.getOrDefault(0)
 
-            // 3. Extract wallpaper if requested
+            // 3. Export peripheral module settings (battery notification & net speed monitor)
+            val extraSettingsJson = exportExtraSettingsJson(context)
+
+            // 4. Extract wallpaper if requested
             val wallpaperBitmap = if (includeWallpaper) extractWallpaperBitmap(context) else null
             val hasWallpaper = wallpaperBitmap != null
 
-            // 6. Build metadata
+            // 5. Build metadata
             val meta = BackupMeta(
                 versionCode = BuildConfig.VERSION_CODE,
                 versionName = BuildConfig.VERSION_NAME,
@@ -165,7 +186,8 @@ object BackupManager {
                 formattedDate = prettyDateStr,
                 hasWallpaper = hasWallpaper,
                 type = type,
-                preferenceCount = 0,
+                preferenceCount = prefCount,
+                agendaCount = agendaCount,
             )
             val metaJson = JSONObject().apply {
                 put("versionCode", meta.versionCode)
@@ -174,9 +196,11 @@ object BackupManager {
                 put("formattedDate", meta.formattedDate)
                 put("hasWallpaper", meta.hasWallpaper)
                 put("type", meta.type.name)
+                put("preferenceCount", meta.preferenceCount)
+                put("agendaCount", meta.agendaCount)
             }.toString()
 
-            // 7. Write zip archive to OutputStream
+            // 6. Write zip archive to OutputStream
             context.contentResolver.openOutputStream(docUri)?.use { os ->
                 ZipOutputStream(os).use { zos ->
                     // Entry 1: meta.json
@@ -194,7 +218,12 @@ object BackupManager {
                     zos.write(agendaJson.toByteArray(Charsets.UTF_8))
                     zos.closeEntry()
 
-                    // Entry 4: wallpaper.png
+                    // Entry 4: extra_settings.json
+                    zos.putNextEntry(ZipEntry(EXTRA_SETTINGS_ENTRY))
+                    zos.write(extraSettingsJson.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+
+                    // Entry 5: wallpaper.png
                     if (wallpaperBitmap != null) {
                         zos.putNextEntry(ZipEntry(WALLPAPER_ENTRY))
                         val baos = ByteArrayOutputStream()
@@ -205,8 +234,8 @@ object BackupManager {
                 }
             } ?: throw IllegalStateException("Could not open output stream for created backup")
 
-            // 6. Prune backups in the tree folder
-            pruneOldBackupsInTree(context, treeUri, maxKeep)
+            // 7. Prune old Viagara backups in the tree folder (newest-first, never deleting this one)
+            pruneOldBackupsInTree(context, treeUri, maxKeep, protectedUri = docUri)
 
             // 7. Query size
             val size = getDocumentSize(context, docUri)
@@ -297,8 +326,7 @@ object BackupManager {
         var meta: BackupMeta? = null
         var preferencesJson: String? = null
         var agendaJson: String? = null
-        var dailyHistoryJson: String? = null
-        var anomalyHistoryJson: String? = null
+        var extraSettingsJson: String? = null
         var wallpaperBytes: ByteArray? = null
 
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
@@ -317,7 +345,8 @@ object BackupManager {
                             formattedDate = json.optString("formattedDate", ""),
                             hasWallpaper = json.optBoolean("hasWallpaper", false),
                             type = BackupType.fromName(json.optString("type")),
-                            preferenceCount = 0,
+                            preferenceCount = json.optInt("preferenceCount", json.optInt("itemCount", 0)),
+                            agendaCount = json.optInt("agendaCount", 0),
                         )
                     }
                     PREFS_ENTRY -> {
@@ -330,15 +359,14 @@ object BackupManager {
                             .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
                             .toString(Charsets.UTF_8)
                     }
-                    DAILY_HISTORY_ENTRY -> {
-                        dailyHistoryJson = dev.viagaralauncher.security.SecurityValidators
+                    EXTRA_SETTINGS_ENTRY -> {
+                        extraSettingsJson = dev.viagaralauncher.security.SecurityValidators
                             .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
                             .toString(Charsets.UTF_8)
                     }
+                    DAILY_HISTORY_ENTRY,
                     ANOMALY_HISTORY_ENTRY -> {
-                        anomalyHistoryJson = dev.viagaralauncher.security.SecurityValidators
-                            .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
-                            .toString(Charsets.UTF_8)
+                        // Legacy entries ignored gracefully
                     }
                     WALLPAPER_ENTRY -> {
                         wallpaperBytes = dev.viagaralauncher.security.SecurityValidators
@@ -358,11 +386,16 @@ object BackupManager {
             throw IllegalArgumentException("No preferences.json found in backup archive")
         }
 
-        // Apply agenda if present
+        // Apply peripheral module settings (network speed & battery monitor) if present
+        if (extraSettingsJson != null) {
+            importExtraSettingsJson(context, extraSettingsJson)
+        }
+
+        // Replace agenda state cleanly from snapshot, restoring recurring series, alerts & settings
         var importedAgendaCount = 0
         if (agendaJson != null) {
             val agendaRepo = AgendaRepository(context)
-            importedAgendaCount = agendaRepo.importAgendaJson(agendaJson)
+            importedAgendaCount = agendaRepo.restoreAgendaSnapshotJson(agendaJson)
         }
 
         if (meta != null) {
@@ -451,55 +484,71 @@ object BackupManager {
                 }
             }
         }
-        return list
+        return list.sortedByDescending { it.meta?.timestamp ?: it.lastModified }
     }
 
     /**
-     * Reads metadata without fully decompressing the backup from URI.
+     * Reads metadata without buffering full wallpaper/media entries into memory.
      */
     fun readMetaFromUri(context: Context, uri: Uri): BackupMeta? {
         return runCatching {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                stream.readBytes()
-            } ?: return null
+            context.contentResolver.openInputStream(uri)?.use { rawStream ->
+                val bis = BufferedInputStream(rawStream, 8192)
+                bis.mark(8)
+                val header = ByteArray(4)
+                val read = bis.read(header)
+                bis.reset()
 
-            if (bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() && bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()) {
-                ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        if (entry.name == META_ENTRY) {
-                            val text = zis.bufferedReader(Charsets.UTF_8).readText()
-                            val json = JSONObject(text)
+                if (read == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+                ) {
+                    ZipInputStream(bis).use { zis ->
+                        var entry = zis.nextEntry
+                        while (entry != null) {
+                            if (entry.name == META_ENTRY) {
+                                val text = dev.viagaralauncher.security.SecurityValidators
+                                    .readStreamBounded(zis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                                    .toString(Charsets.UTF_8)
+                                val json = JSONObject(text)
+                                return BackupMeta(
+                                    versionCode = json.optInt("versionCode", 1),
+                                    versionName = json.optString("versionName", ""),
+                                    timestamp = json.optLong("timestamp", 0L),
+                                    formattedDate = json.optString("formattedDate", ""),
+                                    hasWallpaper = json.optBoolean("hasWallpaper", false),
+                                    type = BackupType.fromName(json.optString("type")),
+                                    preferenceCount = json.optInt("preferenceCount", json.optInt("itemCount", 0)),
+                                    agendaCount = json.optInt("agendaCount", 0),
+                                )
+                            }
+                            zis.closeEntry()
+                            entry = zis.nextEntry
+                        }
+                    }
+                } else {
+                    val jsonText = dev.viagaralauncher.security.SecurityValidators
+                        .readStreamBounded(bis, MAX_ZIP_TEXT_ENTRY_BYTES)
+                        .toString(Charsets.UTF_8)
+                        .trim()
+                    if (jsonText.startsWith("{")) {
+                        val rootJson = JSONObject(jsonText)
+                        if (rootJson.has("activities") || rootJson.has("completedActivities")) {
+                            val activeCount = rootJson.optJSONArray("activities")?.length() ?: 0
+                            val compCount = rootJson.optJSONArray("completedActivities")?.length() ?: 0
                             return BackupMeta(
-                                versionCode = json.optInt("versionCode", 1),
-                                versionName = json.optString("versionName", ""),
-                                timestamp = json.optLong("timestamp", 0L),
-                                formattedDate = json.optString("formattedDate", ""),
-                                hasWallpaper = json.optBoolean("hasWallpaper", false),
-                                type = BackupType.fromName(json.optString("type")),
-                                preferenceCount = json.optInt("itemCount", 0),
+                                versionCode = 1,
+                                versionName = "BigCalendar",
+                                timestamp = System.currentTimeMillis(),
+                                formattedDate = rootJson.optString("createdAt", ""),
+                                hasWallpaper = false,
+                                type = BackupType.MANUAL,
+                                preferenceCount = 0,
+                                agendaCount = activeCount + compCount,
                             )
                         }
-                        entry = zis.nextEntry
-                    }
-                }
-            } else {
-                val jsonText = bytes.toString(Charsets.UTF_8).trim()
-                if (jsonText.startsWith("{")) {
-                    val rootJson = JSONObject(jsonText)
-                    if (rootJson.has("activities") || rootJson.has("completedActivities")) {
-                        val activeCount = rootJson.optJSONArray("activities")?.length() ?: 0
-                        val compCount = rootJson.optJSONArray("completedActivities")?.length() ?: 0
-                        return BackupMeta(
-                            versionCode = 1,
-                            versionName = "BigCalendar",
-                            timestamp = System.currentTimeMillis(),
-                            formattedDate = rootJson.optString("createdAt", ""),
-                            hasWallpaper = false,
-                            type = BackupType.MANUAL,
-                            preferenceCount = 0,
-                            agendaCount = activeCount + compCount,
-                        )
                     }
                 }
             }
@@ -533,22 +582,159 @@ object BackupManager {
         }
     }
 
+    internal data class PruneCandidate(
+        val id: String,
+        val displayName: String,
+        val timestamp: Long,
+        val isViagaraArchive: Boolean,
+    )
+
+    internal fun selectPruneIds(
+        candidates: List<PruneCandidate>,
+        maxKeep: Int,
+        protectedId: String? = null,
+    ): List<String> {
+        if (maxKeep <= 0) return emptyList()
+        val eligible = candidates
+            .filter { it.isViagaraArchive }
+            .sortedByDescending { it.timestamp }
+        if (eligible.size <= maxKeep) return emptyList()
+        return eligible
+            .drop(maxKeep)
+            .filter { it.id != protectedId }
+            .map { it.id }
+    }
+
     /**
-     * Enforces the maximum retention limit of backups in a tree folder.
+     * Enforces the maximum retention limit of Viagara backup archives in a tree folder,
+     * keeping the [maxKeep] newest archives and leaving unrelated JSON/files untouched.
      */
-    private fun pruneOldBackupsInTree(context: Context, treeUri: Uri, maxKeep: Int) {
+    private fun pruneOldBackupsInTree(
+        context: Context,
+        treeUri: Uri,
+        maxKeep: Int,
+        protectedUri: Uri? = null,
+    ) {
         if (maxKeep <= 0) return
         runCatching {
             val backups = listBackupsInTree(context, treeUri)
-            if (backups.size > maxKeep) {
-                val toDelete = backups.drop(maxKeep)
-                toDelete.forEach { item ->
-                    runCatching {
-                        DocumentsContract.deleteDocument(context.contentResolver, item.uri)
+            val protectedStr = protectedUri?.toString()
+            val candidates = backups.map { item ->
+                val isArchive = item.displayName.endsWith(BACKUP_EXTENSION) ||
+                    item.displayName.endsWith(LEGACY_BACKUP_EXTENSION) ||
+                    (item.displayName.endsWith(".zip") && item.meta != null)
+                PruneCandidate(
+                    id = item.uri.toString(),
+                    displayName = item.displayName,
+                    timestamp = item.meta?.timestamp ?: item.lastModified,
+                    isViagaraArchive = isArchive,
+                )
+            }
+            val idsToDelete = selectPruneIds(candidates, maxKeep, protectedStr).toSet()
+            backups.filter { it.uri.toString() in idsToDelete }.forEach { item ->
+                runCatching {
+                    DocumentsContract.deleteDocument(context.contentResolver, item.uri)
+                }
+            }
+        }
+    }
+
+    internal fun exportExtraSettingsJson(context: Context): String {
+        val root = JSONObject()
+        root.put("net_speed", exportSharedPrefsMap(context, "net_speed_indicator_prefs"))
+        root.put("battery_prefs", exportSharedPrefsMap(context, "battery_prefs"))
+        return root.toString()
+    }
+
+    internal fun importExtraSettingsJson(context: Context, jsonStr: String) {
+        val root = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return
+        root.optJSONObject("net_speed")?.let {
+            importSharedPrefsMap(context, "net_speed_indicator_prefs", it)
+        }
+        root.optJSONObject("battery_prefs")?.let {
+            importSharedPrefsMap(context, "battery_prefs", it)
+        }
+
+        // Reconcile long-running helper services with the restored settings
+        if (NetSpeedSettings(context).isEnabled) {
+            SpeedMonitorService.start(context)
+        } else {
+            SpeedMonitorService.stop(context)
+        }
+
+        val batteryNotifEnabled = DrainNotificationManager.isNotificationEnabled(context)
+        val drainManager = DrainNotificationManager.getInstance(context)
+        if (batteryNotifEnabled) {
+            drainManager.startNotification()
+        } else {
+            drainManager.stopNotification()
+        }
+    }
+
+    private fun exportSharedPrefsMap(context: Context, prefsName: String): JSONObject {
+        val sp = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+        val out = JSONObject()
+        for ((k, v) in sp.all) {
+            val entry = JSONObject()
+            when (v) {
+                is Boolean -> {
+                    entry.put("type", "BOOLEAN")
+                    entry.put("value", v)
+                }
+                is Int -> {
+                    entry.put("type", "INT")
+                    entry.put("value", v)
+                }
+                is Long -> {
+                    entry.put("type", "LONG")
+                    entry.put("value", v)
+                }
+                is Float -> {
+                    entry.put("type", "FLOAT")
+                    entry.put("value", v.toDouble())
+                }
+                is String -> {
+                    entry.put("type", "STRING")
+                    entry.put("value", v)
+                }
+                is Set<*> -> {
+                    entry.put("type", "STRING_SET")
+                    val arr = JSONArray()
+                    v.forEach { if (it is String) arr.put(it) }
+                    entry.put("value", arr)
+                }
+                else -> continue
+            }
+            out.put(k, entry)
+        }
+        return out
+    }
+
+    private fun importSharedPrefsMap(context: Context, prefsName: String, json: JSONObject) {
+        val editor = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val entry = json.optJSONObject(k) ?: continue
+            when (entry.optString("type")) {
+                "BOOLEAN" -> editor.putBoolean(k, entry.optBoolean("value"))
+                "INT" -> editor.putInt(k, entry.optInt("value"))
+                "LONG" -> editor.putLong(k, entry.optLong("value"))
+                "FLOAT" -> editor.putFloat(k, entry.optDouble("value").toFloat())
+                "STRING" -> editor.putString(k, entry.optString("value"))
+                "STRING_SET" -> {
+                    val arr = entry.optJSONArray("value")
+                    if (arr != null) {
+                        val set = mutableSetOf<String>()
+                        for (i in 0 until arr.length()) {
+                            set.add(arr.optString(i))
+                        }
+                        editor.putStringSet(k, set)
                     }
                 }
             }
         }
+        editor.apply()
     }
 
     private fun getDocumentSize(context: Context, docUri: Uri): Long {
@@ -570,36 +756,39 @@ object BackupManager {
 
     /**
      * Checks if an automatic backup is due and runs it if enabled and destination folder is set.
+     * Protected by [autoBackupMutex] so concurrent triggers never create duplicate backups.
      */
     suspend fun checkAndRunAutoBackup(context: Context, prefs: Prefs) = withContext(Dispatchers.IO) {
-        runCatching {
-            val enabled = prefs.autoBackupEnabled.first()
-            if (!enabled) return@runCatching
+        autoBackupMutex.withLock {
+            runCatching {
+                val enabled = prefs.autoBackupEnabled.first()
+                if (!enabled) return@runCatching
 
-            val folderUriStr = prefs.backupFolderUri.first()
-            if (folderUriStr.isNullOrBlank()) return@runCatching
+                val folderUriStr = prefs.backupFolderUri.first()
+                if (folderUriStr.isNullOrBlank()) return@runCatching
 
-            val treeUri = Uri.parse(folderUriStr)
-            if (!hasFolderPermission(context, treeUri)) return@runCatching
+                val treeUri = Uri.parse(folderUriStr)
+                if (!hasFolderPermission(context, treeUri)) return@runCatching
 
-            val freq = prefs.autoBackupFrequency.first()
-            val lastTime = prefs.lastAutoBackupTimestamp.first()
-            val intervalMillis = freq.days * 24L * 60L * 60L * 1000L
-            val now = System.currentTimeMillis()
+                val freq = prefs.autoBackupFrequency.first()
+                val lastTime = prefs.lastAutoBackupTimestamp.first()
+                val intervalMillis = freq.days * 24L * 60L * 60L * 1000L
+                val now = System.currentTimeMillis()
 
-            if (now - lastTime >= intervalMillis) {
-                val includeWallpaper = prefs.backupIncludeWallpaper.first()
-                val maxKeep = prefs.backupMaxKeep.first()
-                val result = createBackup(
-                    context = context,
-                    prefs = prefs,
-                    folderUriStr = folderUriStr,
-                    type = BackupType.AUTOMATIC,
-                    includeWallpaper = includeWallpaper,
-                    maxKeep = maxKeep,
-                )
-                if (result.isSuccess) {
-                    prefs.setLastAutoBackupTimestamp(now)
+                if (now - lastTime >= intervalMillis) {
+                    val includeWallpaper = prefs.backupIncludeWallpaper.first()
+                    val maxKeep = prefs.backupMaxKeep.first()
+                    val result = createBackup(
+                        context = context,
+                        prefs = prefs,
+                        folderUriStr = folderUriStr,
+                        type = BackupType.AUTOMATIC,
+                        includeWallpaper = includeWallpaper,
+                        maxKeep = maxKeep,
+                    )
+                    if (result.isSuccess) {
+                        prefs.setLastAutoBackupTimestamp(now)
+                    }
                 }
             }
         }

@@ -126,8 +126,9 @@ private object AgendaBroadcastHandler {
             baseActivity
         }
 
+        val notificationService = AgendaNotificationService(context)
         withContext(Dispatchers.Main) {
-            AgendaNotificationService(context).showNotification(realActivity)
+            notificationService.showNotification(realActivity)
         }
 
         if (isRecurring) {
@@ -136,13 +137,45 @@ private object AgendaBroadcastHandler {
             } catch (_: Exception) {
                 LocalDate.now()
             }
-            val nextOccurrence = recurrenceService.getNextOccurrence(baseActivity, currentLocalDate)
-            if (nextOccurrence != null) {
+            if (recurrenceService.isHourly(baseActivity)) {
+                val nowMs = System.currentTimeMillis()
+                val nextHourly = recurrenceService
+                    .generateRecurringInstances(baseActivity, currentLocalDate, currentLocalDate.plusDays(7))
+                    .filter { occ ->
+                        occ.id != activityId &&
+                            notificationService.getNotificationTriggerTimeMillis(occ) > nowMs
+                    }
+                    .minByOrNull { occ ->
+                        notificationService.getNotificationTriggerTimeMillis(occ)
+                    }
+                if (nextHourly != null) {
+                    notificationService.scheduleNotification(nextHourly)
+                }
+            } else {
+                val nextOccurrence = recurrenceService.getNextOccurrence(baseActivity, currentLocalDate)
+                if (nextOccurrence != null) {
+                    val nextActivity = baseActivity.copy(
+                        id = "${baseActivity.id}_$nextOccurrence",
+                        date = nextOccurrence.toString()
+                    )
+                    notificationService.scheduleNotification(nextActivity)
+                }
+            }
+        } else if (baseActivity.activityType == AgendaActivityType.BIRTHDAY) {
+            val currentLocalDate = try {
+                LocalDate.parse(alarmDate)
+            } catch (_: Exception) {
+                LocalDate.now()
+            }
+            val nextYear = currentLocalDate.year + 1
+            val maxDay = LocalDate.of(nextYear, currentLocalDate.month, 1).lengthOfMonth()
+            val nextBirthdayDate = LocalDate.of(nextYear, currentLocalDate.month, minOf(currentLocalDate.dayOfMonth, maxDay))
+            if (!baseActivity.excludedDates.contains(nextBirthdayDate.toString())) {
                 val nextActivity = baseActivity.copy(
-                    id = "${baseActivity.id}_$nextOccurrence",
-                    date = nextOccurrence.toString()
+                    id = "${baseActivity.id}_$nextBirthdayDate",
+                    date = nextBirthdayDate.toString()
                 )
-                AgendaNotificationService(context).scheduleNotification(nextActivity)
+                notificationService.scheduleNotification(nextActivity)
             }
         }
     }
