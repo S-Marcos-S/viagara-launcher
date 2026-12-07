@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -808,6 +809,20 @@ fun AgendaBottomSheet(
                 }
                 isCreatingNew = false
                 editingActivity = null
+            },
+            onDeleteActivity = { toDelete ->
+                scope.launch {
+                    repository.deleteActivity(toDelete.id)
+                }
+                isCreatingNew = false
+                editingActivity = null
+            },
+            onRevertCompletedActivity = { toRevert ->
+                scope.launch {
+                    repository.markAsIncomplete(toRevert)
+                }
+                isCreatingNew = false
+                editingActivity = null
             }
         )
     }
@@ -1112,16 +1127,19 @@ private fun AgendaItemRow(
             Spacer(modifier = Modifier.width(6.dp))
 
             if (activity.activityType == AgendaActivityType.TASK || activity.isCompleted) {
-                Checkbox(
-                    checked = activity.isCompleted,
-                    onCheckedChange = { onToggleComplete() },
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = indicatorColor,
-                        uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                    ),
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier.size(42.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Checkbox(
+                        checked = activity.isCompleted,
+                        onCheckedChange = { onToggleComplete() },
+                        colors = CheckboxDefaults.colors(
+                            checkedColor = indicatorColor,
+                            uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        )
+                    )
+                }
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -1173,26 +1191,40 @@ private fun AgendaItemRow(
             if (hasDescription) {
                 IconButton(
                     onClick = onToggleExpand,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (isExpanded) "Recolher" else "Expandir",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.size(18.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            if (activity.isCompleted) {
+                IconButton(
+                    onClick = onToggleComplete,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = "Reverter conclusão",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
             IconButton(
                 onClick = onDelete,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(42.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Delete,
                     contentDescription = "Excluir",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-                    modifier = Modifier.size(18.dp)
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

@@ -241,4 +241,19 @@ class AgendaSyncTest {
         assertFalse(AgendaChecklistHelper.hasUncheckedChecklistItems(toggled))
         assertTrue(toggled.startsWith("[x] Buy milk"))
     }
+
+    @Test
+    fun splitInstanceIdPreservesUnderscoresInBaseId() {
+        val parsed = AgendaRepository.splitInstanceId("ai_task_123_2026-12-07")
+        assertNotNull(parsed)
+        assertEquals("ai_task_123", parsed!!.first)
+        assertEquals("2026-12-07", parsed.second)
+
+        val hourlyParsed = AgendaRepository.splitInstanceId("base_1_2026-12-07_09:00")
+        assertNotNull(hourlyParsed)
+        assertEquals("base_1", hourlyParsed!!.first)
+        assertEquals("2026-12-07", hourlyParsed.second)
+
+        assertNull(AgendaRepository.splitInstanceId("ai_task_123"))
+    }
 }

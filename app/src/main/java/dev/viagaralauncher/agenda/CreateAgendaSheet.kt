@@ -29,8 +29,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -88,6 +90,8 @@ fun CreateAgendaSheet(
     onSaveActivity: (AgendaActivity) -> Unit,
     modifier: Modifier = Modifier,
     initialActivityType: AgendaActivityType = AgendaActivityType.TASK,
+    onDeleteActivity: ((AgendaActivity) -> Unit)? = null,
+    onRevertCompletedActivity: ((AgendaActivity) -> Unit)? = null,
 ) {
     val initialActivity = activityToEdit ?: AgendaActivity(
         id = java.util.UUID.randomUUID().toString(),
@@ -319,33 +323,68 @@ fun CreateAgendaSheet(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        if (title.isNotBlank()) {
-                            val updated = initialActivity.copy(
-                                title = title.trim(),
-                                description = descriptionFieldValue.text.trim().takeIf { it.isNotBlank() },
-                                date = selectedDate.toString(),
-                                categoryColor = selectedPriority,
-                                activityType = selectedActivityType,
-                                startTime = if (hasScheduledTime) startTime else null,
-                                endTime = if (hasScheduledTime) endTime else null,
-                                isAllDay = !hasScheduledTime,
-                                notificationSettings = notificationSettings,
-                                visibility = selectedVisibility,
-                                showInCalendar = showInCalendar,
-                                rollover = rollover,
-                                recurrenceRule = repetitionMapping[selectedRepetition]?.takeIf { it.isNotBlank() },
-                                lastModified = System.currentTimeMillis()
-                            )
-                            onSaveActivity(updated)
-                            onDismissRequest()
-                        }
-                    },
-                    enabled = title.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("Salvar")
+                    if (activityToEdit != null && initialActivity.isCompleted && onRevertCompletedActivity != null) {
+                        IconButton(
+                            onClick = {
+                                onRevertCompletedActivity(initialActivity)
+                                onDismissRequest()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = "Reverter conclusão",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    if (activityToEdit != null && onDeleteActivity != null) {
+                        IconButton(
+                            onClick = {
+                                onDeleteActivity(initialActivity)
+                                onDismissRequest()
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Excluir",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (title.isNotBlank()) {
+                                val updated = initialActivity.copy(
+                                    title = title.trim(),
+                                    description = descriptionFieldValue.text.trim().takeIf { it.isNotBlank() },
+                                    date = selectedDate.toString(),
+                                    categoryColor = selectedPriority,
+                                    activityType = selectedActivityType,
+                                    startTime = if (hasScheduledTime) startTime else null,
+                                    endTime = if (hasScheduledTime) endTime else null,
+                                    isAllDay = !hasScheduledTime,
+                                    notificationSettings = notificationSettings,
+                                    visibility = selectedVisibility,
+                                    showInCalendar = showInCalendar,
+                                    rollover = rollover,
+                                    recurrenceRule = repetitionMapping[selectedRepetition]?.takeIf { it.isNotBlank() },
+                                    lastModified = System.currentTimeMillis()
+                                )
+                                onSaveActivity(updated)
+                                onDismissRequest()
+                            }
+                        },
+                        enabled = title.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Salvar")
+                    }
                 }
             }
 

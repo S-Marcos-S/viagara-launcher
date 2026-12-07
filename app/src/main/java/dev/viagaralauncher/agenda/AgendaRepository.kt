@@ -266,24 +266,48 @@ class AgendaRepository(private val context: Context) {
 
     suspend fun saveActivity(activity: AgendaActivity) {
         val now = System.currentTimeMillis()
-        val updatedActivity = activity.copy(lastModified = now)
+        val updatedActivity = activity.copy(
+            lastModified = now,
+            showInCalendar = if (activity.isCompleted) false else true
+        )
 
         context.agendaDataStore.edit { prefs ->
-            val current = parseActivitiesJson(prefs[Keys.ACTIVITIES_JSON] ?: "[]").toMutableList()
-            val sig = updatedActivity.toSignature()
-            val existingIndex = current.indexOfFirst { it.id == updatedActivity.id }
-            val existingSigIndex = if (existingIndex == -1) current.indexOfFirst { it.toSignature() == sig } else -1
+            if (updatedActivity.isCompleted) {
+                val compList = parseActivitiesJson(prefs[Keys.COMPLETED_JSON] ?: "[]").toMutableList()
+                val idx = compList.indexOfFirst { it.id == updatedActivity.id }
+                if (idx != -1) {
+                    compList[idx] = updatedActivity
+                } else {
+                    compList.add(updatedActivity)
+                }
+                prefs[Keys.COMPLETED_JSON] = activitiesToJson(compList)
 
-            if (existingIndex != -1) {
-                current[existingIndex] = updatedActivity
-            } else if (existingSigIndex != -1) {
-                current[existingSigIndex] = updatedActivity.copy(id = current[existingSigIndex].id)
+                val activeList = parseActivitiesJson(prefs[Keys.ACTIVITIES_JSON] ?: "[]").toMutableList()
+                if (activeList.removeAll { it.id == updatedActivity.id }) {
+                    prefs[Keys.ACTIVITIES_JSON] = activitiesToJson(activeList)
+                }
             } else {
-                current.add(updatedActivity)
-            }
-            prefs[Keys.ACTIVITIES_JSON] = activitiesToJson(current)
+                val current = parseActivitiesJson(prefs[Keys.ACTIVITIES_JSON] ?: "[]").toMutableList()
+                val sig = updatedActivity.toSignature()
+                val existingIndex = current.indexOfFirst { it.id == updatedActivity.id }
+                val existingSigIndex = if (existingIndex == -1) current.indexOfFirst { it.toSignature() == sig } else -1
 
-            // Ensure recreated/saved ID is not retained in deleted sets
+                if (existingIndex != -1) {
+                    current[existingIndex] = updatedActivity
+                } else if (existingSigIndex != -1) {
+                    current[existingSigIndex] = updatedActivity.copy(id = current[existingSigIndex].id)
+                } else {
+                    current.add(updatedActivity)
+                }
+                prefs[Keys.ACTIVITIES_JSON] = activitiesToJson(current)
+
+                val compList = parseActivitiesJson(prefs[Keys.COMPLETED_JSON] ?: "[]").toMutableList()
+                if (compList.removeAll { it.id == updatedActivity.id }) {
+                    prefs[Keys.COMPLETED_JSON] = activitiesToJson(compList)
+                }
+            }
+
+            // Ensure saved ID is not retained in deleted sets
             val deletedIds = parseDeletedIds(prefs[Keys.DELETED_IDS_JSON] ?: "[]").toMutableSet()
             val deletedTs = parseDeletedTimestamps(prefs[Keys.DELETED_TIMESTAMPS_JSON] ?: "{}").toMutableMap()
             if (deletedIds.remove(updatedActivity.id)) {
@@ -293,7 +317,8 @@ class AgendaRepository(private val context: Context) {
             }
         }
 
-        if (updatedActivity.notificationSettings.isEnabled &&
+        if (!updatedActivity.isCompleted &&
+            updatedActivity.notificationSettings.isEnabled &&
             updatedActivity.notificationSettings.notificationType != AgendaNotificationType.NONE
         ) {
             notificationService.scheduleNotification(updatedActivity)
@@ -339,9 +364,11 @@ class AgendaRepository(private val context: Context) {
     }
 
     suspend fun updateActivityDescription(activity: AgendaActivity, newDescription: String) {
-        val baseId = if (activity.id.contains("_")) activity.id.split("_")[0] else activity.id
-        val allActivities = activities.first()
-        val target = allActivities.find { it.id == baseId } ?: activity
+        val baseId = splitInstanceId(activity.id)?.first ?: activity.id
+        val allActivities = if (activity.isCompleted) completedActivities.first() else activities.first()
+        val target = allActivities.find { it.id == activity.id }
+            ?: allActivities.find { it.id == baseId }
+            ?: activity
         val updated = target.copy(
             description = newDescription.takeIf { it.isNotBlank() },
             lastModified = System.currentTimeMillis()
@@ -351,24 +378,38 @@ class AgendaRepository(private val context: Context) {
 
     suspend fun deleteActivity(activityId: String) {
         val currentList = activities.first()
-        val activity = currentList.find { it.id == activityId }
+        val instanceParts = splitInstanceId(activityId)
+        val baseId = instanceParts?.first
+        val activity = currentList.find { it.id == activityId } ?: baseId?.let { b -> currentList.find { it.id == b } }
         val now = System.currentTimeMillis()
 
         context.agendaDataStore.edit { prefs ->
             val activeList = parseActivitiesJson(prefs[Keys.ACTIVITIES_JSON] ?: "[]").toMutableList()
-            activeList.removeAll { it.id == activityId || (activityId.contains("_") && it.id == activityId.split("_")[0]) }
-            prefs[Keys.ACTIVITIES_JSON] = activitiesToJson(activeList)
-
             val compList = parseActivitiesJson(prefs[Keys.COMPLETED_JSON] ?: "[]").toMutableList()
-            compList.removeAll { it.id == activityId }
+
+            val isCompletedInstanceOfActiveSeries =
+                compList.any { it.id == activityId } &&
+                    baseId != null &&
+                    activeList.any { it.id == baseId }
+
+            if (isCompletedInstanceOfActiveSeries) {
+                // Deleting a single completed recurring occurrence keeps the future recurring series intact
+                compList.removeAll { it.id == activityId }
+            } else {
+                activeList.removeAll { it.id == activityId || (baseId != null && it.id == baseId) }
+                compList.removeAll {
+                    it.id == activityId || (baseId == null && it.id.startsWith("${activityId}_"))
+                }
+            }
+
+            prefs[Keys.ACTIVITIES_JSON] = activitiesToJson(activeList)
             prefs[Keys.COMPLETED_JSON] = activitiesToJson(compList)
 
             val deletedIds = parseDeletedIds(prefs[Keys.DELETED_IDS_JSON] ?: "[]").toMutableSet()
             val deletedTs = parseDeletedTimestamps(prefs[Keys.DELETED_TIMESTAMPS_JSON] ?: "{}").toMutableMap()
             deletedIds.add(activityId)
             deletedTs[activityId] = now
-            if (activityId.contains("_")) {
-                val baseId = activityId.split("_")[0]
+            if (baseId != null && !isCompletedInstanceOfActiveSeries) {
                 deletedIds.add(baseId)
                 deletedTs[baseId] = now
             }
@@ -389,15 +430,15 @@ class AgendaRepository(private val context: Context) {
     suspend fun markAsCompleted(activityId: String) {
         val allActivities = activities.first()
         val now = System.currentTimeMillis()
-        val isRecurringInstance = activityId.contains("_") && activityId.split("_").size >= 2
+        val instanceParts = splitInstanceId(activityId)
 
-        if (isRecurringInstance) {
-            val parts = activityId.split("_")
-            val baseId = parts[0]
-            val instanceDate = parts[1]
+        if (instanceParts != null) {
+            val (baseId, instanceDate) = instanceParts
             val baseActivity = allActivities.find { it.id == baseId }
 
-            if (baseActivity != null && recurrenceService.isRecurring(baseActivity)) {
+            if (baseActivity != null && (recurrenceService.isRecurring(baseActivity) ||
+                    baseActivity.activityType == AgendaActivityType.BIRTHDAY)
+            ) {
                 val instanceToComplete = baseActivity.copy(
                     id = activityId,
                     date = instanceDate,
@@ -415,22 +456,6 @@ class AgendaRepository(private val context: Context) {
                 )
                 saveActivity(updatedBase)
 
-                notificationService.cancelNotification(activityId)
-                return
-            } else if (baseActivity != null && baseActivity.activityType == AgendaActivityType.BIRTHDAY) {
-                val instanceToComplete = baseActivity.copy(
-                    id = activityId,
-                    date = instanceDate,
-                    isCompleted = true,
-                    showInCalendar = false,
-                    lastModified = now
-                )
-                addCompletedActivity(instanceToComplete)
-                val updatedBase = baseActivity.copy(
-                    excludedDates = (baseActivity.excludedDates + instanceDate).distinct(),
-                    lastModified = now
-                )
-                saveActivity(updatedBase)
                 notificationService.cancelNotification(activityId)
                 return
             }
@@ -471,17 +496,34 @@ class AgendaRepository(private val context: Context) {
         val now = System.currentTimeMillis()
         removeCompletedActivity(activity.id)
 
-        if (activity.id.contains("_")) {
-            val parts = activity.id.split("_")
-            val baseId = parts[0]
-            val instanceDate = parts[1]
+        val instanceParts = splitInstanceId(activity.id)
+        if (instanceParts != null) {
+            val (baseId, instanceDate) = instanceParts
             val allActivities = activities.first()
             val baseActivity = allActivities.find { it.id == baseId }
             if (baseActivity != null) {
                 val updatedExcludedDates = baseActivity.excludedDates - instanceDate
-                saveActivity(baseActivity.copy(excludedDates = updatedExcludedDates, lastModified = now))
+                saveActivity(
+                    baseActivity.copy(
+                        isCompleted = false,
+                        showInCalendar = true,
+                        excludedDates = updatedExcludedDates,
+                        lastModified = now
+                    )
+                )
                 return
             }
+            saveActivity(
+                activity.copy(
+                    id = baseId,
+                    date = instanceDate,
+                    isCompleted = false,
+                    showInCalendar = true,
+                    recurrenceRule = null,
+                    lastModified = now
+                )
+            )
+            return
         }
 
         saveActivity(activity.copy(isCompleted = false, showInCalendar = true, lastModified = now))
@@ -561,6 +603,13 @@ class AgendaRepository(private val context: Context) {
     }
 
     companion object {
+        private val INSTANCE_ID_REGEX = Regex("^(.+)_(\\d{4}-\\d{2}-\\d{2})(?:_.*)?$")
+
+        internal fun splitInstanceId(id: String): Pair<String, String>? {
+            val match = INSTANCE_ID_REGEX.matchEntire(id) ?: return null
+            return match.groupValues[1] to match.groupValues[2]
+        }
+
         private data class ActivitySignature(
             val title: String,
             val date: String,
