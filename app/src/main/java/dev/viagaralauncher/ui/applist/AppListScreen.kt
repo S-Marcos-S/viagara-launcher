@@ -969,29 +969,34 @@ fun AppListScreen(
             val pulled = collapseProvider()
             val dismissAlpha = 1f - 0.85f * (abs(pulled) / dismissPullPx).coerceIn(0f, 1f)
             val topMenuAlignment = if (alignRight) Alignment.TopStart else Alignment.TopEnd
-            val topMenuSidePadding = maxOf(sidePaddingDp.dp, 14.dp)
+            val topMenuSidePadding = maxOf((sidePaddingDp - 6).dp, 8.dp)
 
             Box(
                 modifier = Modifier
                     .align(topMenuAlignment)
                     .statusBarsPadding()
-                    .padding(top = 10.dp, start = topMenuSidePadding, end = topMenuSidePadding)
+                    .padding(top = 4.dp, start = topMenuSidePadding, end = topMenuSidePadding)
                     .graphicsLayer { alpha = othersAlpha * dismissAlpha }
-                    .zIndex(3f),
+                    .zIndex(10f),
             ) {
                 IconButton(
                     onClick = { isMoreMenuOpen = true },
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.24f)),
+                    modifier = Modifier.size(52.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.MoreVert,
-                        contentDescription = stringResource(R.string.app_list_menu_more),
-                        tint = contentColor,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.26f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.app_list_menu_more),
+                            tint = contentColor,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
 
                 DropdownMenu(
