@@ -216,11 +216,23 @@ fun ViagaraNavHost(
     val nowPlayingEnabled by app.prefs.nowPlayingEnabled.collectAsState(initial = true)
     val audioVisualizerEnabled by app.prefs.audioVisualizerEnabled.collectAsState(initial = false)
     val audioVisualizerSpeed by app.prefs.audioVisualizerSpeed.collectAsState(initial = 0.50f)
+    val launcherMode by app.prefs.launcherMode.collectAsState(initial = LauncherMode.MINIMAL)
+    val pixelHomeLayout by app.prefs.pixelHomeLayout.collectAsState(initial = emptyList())
 
-    LaunchedEffect(audioVisualizerEnabled, nowPlaying?.isPlaying, nowPlaying != null) {
+    val hasNowPlayingWidgetInPixel = remember(launcherMode, pixelHomeLayout) {
+        launcherMode == LauncherMode.PIXEL && pixelHomeLayout.any { item ->
+            item.type == dev.viagaralauncher.data.PixelItemType.WIDGET && item.widgetId > 0 && runCatching {
+                AppWidgetManager.getInstance(context).getAppWidgetInfo(item.widgetId)?.provider?.className ==
+                    dev.viagaralauncher.widget.NowPlayingAppWidgetProvider::class.java.name
+            }.getOrDefault(false)
+        }
+    }
+    val effectiveVisualizerEnabled = audioVisualizerEnabled || hasNowPlayingWidgetInPixel
+
+    LaunchedEffect(effectiveVisualizerEnabled, nowPlaying?.isPlaying, nowPlaying != null) {
         dev.viagaralauncher.visualizer.AudioVisualizerManager.updatePlaybackState(
             context = context,
-            enabled = audioVisualizerEnabled,
+            enabled = effectiveVisualizerEnabled,
             isPlaying = nowPlaying?.isPlaying == true,
             hasSession = nowPlaying != null,
         )
@@ -263,9 +275,7 @@ fun ViagaraNavHost(
     val backupFolderName by app.prefs.backupFolderName.collectAsState(initial = null)
     val isBetaTester by app.prefs.isBetaTester.collectAsState(initial = false)
     val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
-    val launcherMode by app.prefs.launcherMode.collectAsState(initial = LauncherMode.MINIMAL)
     val pixelGridSize by app.prefs.pixelGridSize.collectAsState(initial = PixelGridSize.GRID_4X5)
-    val pixelHomeLayout by app.prefs.pixelHomeLayout.collectAsState(initial = emptyList())
     val pixelLayoutInitialized by app.prefs.pixelLayoutInitialized.collectAsState(initial = false)
     val pixelShowAtAGlance by app.prefs.pixelShowAtAGlance.collectAsState(initial = true)
     val pixelShowSearchBar by app.prefs.pixelShowSearchBar.collectAsState(initial = true)

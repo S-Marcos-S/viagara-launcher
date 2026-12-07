@@ -122,6 +122,8 @@ import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.PixelGridSize
 import dev.viagaralauncher.data.PixelItemType
 import dev.viagaralauncher.data.PixelLayoutEngine
+import dev.viagaralauncher.media.NowPlayingBus
+import dev.viagaralauncher.media.NowPlayingWidget
 import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.root.AppRootInspector
 import dev.viagaralauncher.root.ShizukuBridge
@@ -138,6 +140,7 @@ import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.util.AppUninstallManager
 import dev.viagaralauncher.widget.LongPressFrameLayout
+import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
 import dev.viagaralauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -942,6 +945,8 @@ fun PixelHomeScreen(
                                                     appWidgetManager = appWidgetManager,
                                                     hapticsEnabled = hapticsEnabled,
                                                     isResizing = resizingWidgetId == item.id,
+                                                    iconSizeDp = iconSizeDp,
+                                                    contentColor = contentColor,
                                                     targetWidthDp = ((wDp.value - 8f).toInt()).coerceAtLeast(1),
                                                     targetHeightDp = ((hDp.value - 8f).toInt()).coerceAtLeast(1),
                                                     cellW = cellW,
@@ -2075,6 +2080,8 @@ private fun PixelGridWidgetCell(
     appWidgetManager: AppWidgetManager,
     hapticsEnabled: Boolean,
     isResizing: Boolean,
+    iconSizeDp: Int,
+    contentColor: Color,
     targetWidthDp: Int,
     targetHeightDp: Int,
     cellW: Float,
@@ -2091,6 +2098,9 @@ private fun PixelGridWidgetCell(
     val colorScheme = MaterialTheme.colorScheme
     val providerInfo = remember(item.widgetId) {
         runCatching { appWidgetManager.getAppWidgetInfo(item.widgetId) }.getOrNull()
+    }
+    val isViagaraNowPlaying = remember(providerInfo) {
+        providerInfo?.provider?.className == NowPlayingAppWidgetProvider::class.java.name
     }
     var lastReportedSizeDp by remember(item.widgetId) { mutableStateOf(0 to 0) }
     var containerBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
@@ -2136,7 +2146,77 @@ private fun PixelGridWidgetCell(
                 },
             ),
     ) {
-        if (providerInfo != null) {
+        if (isViagaraNowPlaying) {
+            val viewConfig = LocalViewConfiguration.current
+            val currentNowPlaying by NowPlayingBus.state.collectAsState()
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(item.id, item.widgetId) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            var movedBeforeTimeout = false
+                            val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                                    if (!change.pressed) return@withTimeoutOrNull null
+                                    if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
+                                        movedBeforeTimeout = true
+                                        return@withTimeoutOrNull false
+                                    }
+                                }
+                            }
+                            if (longPressed == true && !movedBeforeTimeout) {
+                                HapticUtil.tick(view, hapticsEnabled)
+                                isHoldingWidget = true
+                                var maxDragDist = 0f
+                                var dragging = false
+                                val startRoot = Offset(
+                                    containerBounds.left + down.position.x,
+                                    containerBounds.top + down.position.y,
+                                )
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        isHoldingWidget = false
+                                        if (dragging) currentOnDragEnded() else currentOnLongPressMenu()
+                                        break
+                                    }
+                                    val dist = (change.position - down.position).getDistance()
+                                    if (dist > maxDragDist) maxDragDist = dist
+                                    change.consume()
+                                    val rootPt = Offset(
+                                        containerBounds.left + change.position.x,
+                                        containerBounds.top + change.position.y,
+                                    )
+                                    if (!dragging && maxDragDist >= dragThresholdPx) {
+                                        dragging = true
+                                        isHoldingWidget = false
+                                        currentOnDragStarted(startRoot)
+                                    }
+                                    if (dragging) {
+                                        currentOnDragMoved(rootPt)
+                                    }
+                                }
+                            }
+                        }
+                    },
+            ) {
+                NowPlayingWidget(
+                    heightDp = targetHeightDp,
+                    iconSizeDp = iconSizeDp.coerceIn(40, 56),
+                    labelSizeSp = 14,
+                    contentColor = contentColor,
+                    alignRight = false,
+                    editMode = currentNowPlaying == null,
+                    audioVisualizerEnabled = true,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                )
+            }
+        } else if (providerInfo != null) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->

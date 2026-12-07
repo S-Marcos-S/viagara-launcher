@@ -11,14 +11,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.PowerManager
 import android.os.SystemClock
-import android.view.View
 import android.widget.RemoteViews
 import dev.viagaralauncher.MainActivity
 import dev.viagaralauncher.R
@@ -26,6 +25,7 @@ import dev.viagaralauncher.media.NowPlaying
 import dev.viagaralauncher.media.NowPlayingBus
 import dev.viagaralauncher.media.openNowPlayingApp
 import dev.viagaralauncher.visualizer.AudioVisualizerManager
+import dev.viagaralauncher.visualizer.VisualizerFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,13 +34,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Full-featured Android home screen widget for Now Playing, featuring album artwork,
- * track/artist labels, real-time playback progress bar, previous / play-pause / next
- * controls, and a live glowing audio visualizer waveform rendered across the background.
+ * Transparent home screen widget for Now Playing mirroring Viagara's minimalist design:
+ * rounded album artwork, track/artist labels, Previous / Play-Pause / Next controls,
+ * Material Expressive wavy scrubber, and the exact 14-band dual-channel SDWMP3_CN VuMixer
+ * background spectrum visualizer with floating peaks.
  */
 class NowPlayingAppWidgetProvider : AppWidgetProvider() {
 
@@ -111,7 +112,7 @@ class NowPlayingAppWidgetProvider : AppWidgetProvider() {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         private var tickerJob: Job? = null
-        private var phaseStep = 0f
+        private var wavePhase = 0f
 
         fun syncFromBus(context: Context) {
             val appCtx = context.applicationContext
@@ -143,7 +144,7 @@ class NowPlayingAppWidgetProvider : AppWidgetProvider() {
             if (tickerJob?.isActive == true) return
             tickerJob = scope.launch {
                 while (isActive) {
-                    delay(420L)
+                    delay(90L)
                     val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
                     if (pm != null && !pm.isInteractive) continue
                     val curIds = runCatching {
@@ -154,7 +155,7 @@ class NowPlayingAppWidgetProvider : AppWidgetProvider() {
                         stopTicker()
                         break
                     }
-                    phaseStep += 0.55f
+                    wavePhase = (wavePhase + 0.42f) % (2f * PI.toFloat())
                     updateAll(appCtx, mgr, curIds)
                 }
             }
@@ -170,52 +171,59 @@ class NowPlayingAppWidgetProvider : AppWidgetProvider() {
             appWidgetManager: AppWidgetManager,
             appWidgetIds: IntArray,
         ) {
+            val density = context.resources.displayMetrics.density
             val np = NowPlayingBus.state.value
-            val visualizerBitmap = renderVisualizerBitmap(np, phaseStep)
-            val roundedArt = np?.art?.let { createRoundedArtBitmap(it, 120, 24f) }
+            val frame = AudioVisualizerManager.frameFlow.value
+            val visualizerBitmap = renderVuMixerVisualizerBitmap(frame, density)
+            val roundedArt = np?.art?.let { createRoundedArtBitmap(it, 120, 16f) }
+
+            val progressFraction = if (np != null && np.durationMs > 0L) {
+                val elapsed = if (np.isPlaying) {
+                    ((SystemClock.elapsedRealtime() - np.lastUpdateTime).coerceAtLeast(0L) * np.speed).toLong()
+                } else {
+                    0L
+                }
+                val pos = (np.positionMs + elapsed).coerceIn(0L, np.durationMs)
+                (pos.toFloat() / np.durationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val wavyBitmap = renderWavyProgressBitmap(
+                fraction = progressFraction,
+                isPlaying = np?.isPlaying == true,
+                isIndeterminate = np != null && np.durationMs <= 0L,
+                phase = wavePhase,
+                density = density,
+            )
 
             for (id in appWidgetIds) {
                 val views = RemoteViews(context.packageName, R.layout.now_playing_app_widget)
                 views.setImageViewBitmap(R.id.np_widget_visualizer_bg, visualizerBitmap)
+                views.setImageViewBitmap(R.id.np_widget_progress_wave, wavyBitmap)
 
                 if (np != null) {
                     views.setTextViewText(
                         R.id.np_widget_title,
                         np.title.ifBlank { context.getString(R.string.now_playing_unknown_title) },
                     )
-                    val artistText = np.artist.ifBlank { context.getString(R.string.now_playing_widget_name) }
-                    views.setTextViewText(R.id.np_widget_artist, artistText)
-
+                    views.setTextViewText(
+                        R.id.np_widget_artist,
+                        np.artist.ifBlank { context.getString(R.string.now_playing_widget_name) },
+                    )
                     if (roundedArt != null) {
                         views.setImageViewBitmap(R.id.np_widget_art, roundedArt)
                     } else {
                         views.setImageViewResource(R.id.np_widget_art, R.drawable.ic_music_note_widget)
                     }
-
                     views.setImageViewResource(
                         R.id.np_widget_play_pause,
                         if (np.isPlaying) R.drawable.ic_media_pause else R.drawable.ic_media_play,
                     )
-
-                    if (np.durationMs > 0L) {
-                        val elapsed = if (np.isPlaying) {
-                            ((SystemClock.elapsedRealtime() - np.lastUpdateTime).coerceAtLeast(0L) * np.speed).toLong()
-                        } else {
-                            0L
-                        }
-                        val pos = (np.positionMs + elapsed).coerceIn(0L, np.durationMs)
-                        val progress = ((pos.toFloat() / np.durationMs.toFloat()) * 1000f).toInt().coerceIn(0, 1000)
-                        views.setViewVisibility(R.id.np_widget_progress, View.VISIBLE)
-                        views.setProgressBar(R.id.np_widget_progress, 1000, progress, false)
-                    } else {
-                        views.setViewVisibility(R.id.np_widget_progress, View.GONE)
-                    }
                 } else {
                     views.setTextViewText(R.id.np_widget_title, context.getString(R.string.now_playing_widget_name))
                     views.setTextViewText(R.id.np_widget_artist, context.getString(R.string.now_playing_widget_idle))
                     views.setImageViewResource(R.id.np_widget_art, R.drawable.ic_music_note_widget)
                     views.setImageViewResource(R.id.np_widget_play_pause, R.drawable.ic_media_play)
-                    views.setViewVisibility(R.id.np_widget_progress, View.GONE)
                 }
 
                 views.setOnClickPendingIntent(R.id.np_widget_prev, broadcastPending(context, ACTION_PREV, 101))
@@ -259,101 +267,155 @@ class NowPlayingAppWidgetProvider : AppWidgetProvider() {
             return output
         }
 
-        private fun renderVisualizerBitmap(np: NowPlaying?, phase: Float): Bitmap {
-            val w = 420
-            val h = 140
+        /**
+         * Renders the exact SDWMP3_CN VuMixer 14 dual-channel spectrum strips + floating peak
+         * blocks onto a transparent canvas matching AudioVisualizerView.kt.
+         */
+        private fun renderVuMixerVisualizerBitmap(frame: VisualizerFrame, density: Float): Bitmap {
+            val w = (340f * density).toInt().coerceAtLeast(340)
+            val h = (84f * density).toInt().coerceAtLeast(84)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            if (!frame.hasAudio || frame.bands.isEmpty()) return bmp
+
             val canvas = Canvas(bmp)
+            val bands = frame.bands
+            val peaks = frame.peaks
+            val strips = bands.size
 
-            val accent = extractAccentColor(np?.art)
-            val r = Color.red(accent)
-            val g = Color.green(accent)
-            val b = Color.blue(accent)
+            val gap = 3.5f * density
+            val stripW = ((w - gap * (strips - 1) - gap * 2f) / strips).coerceAtLeast(3f * density)
+            val cr = stripW * 0.4f
+            val half = (stripW / 2f - 1f * density).coerceAtLeast(1.5f * density)
+            val peakBlockHeight = 3f * density
+            val peakCr = 1.5f * density
 
-            // Soft ambient artwork tint gradient behind widget content
-            val bgGrad = LinearGradient(
-                0f, 0f, w.toFloat(), h.toFloat(),
-                intArrayOf(
-                    Color.argb(95, r, g, b),
-                    Color.argb(40, r, g, b),
-                    Color.argb(18, 20, 23, 28),
-                ),
-                null,
-                Shader.TileMode.CLAMP,
-            )
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = bgGrad }
-            canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 44f, 44f, bgPaint)
+            val totalWidth = strips * stripW + (strips - 1) * gap
+            val startX = (w - totalWidth) / 2f
+            val bottomMargin = 4f * density
+            val baselineY = h - bottomMargin
+            val maxBarHeight = (baselineY - 4f * density).coerceAtLeast(stripW)
 
-            val frame = AudioVisualizerManager.frameFlow.value
-            val barCount = 24
-            val gap = 6f
-            val sidePad = 20f
-            val barW = ((w - sidePad * 2f) - gap * (barCount - 1)) / barCount
-            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f, h * 0.25f, 0f, h.toFloat(),
-                    Color.argb(145, r, g, b),
-                    Color.argb(35, r, g, b),
-                    Shader.TileMode.CLAMP,
+            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(4, 255, 255, 255) }
+            val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            for (i in 0 until strips) {
+                val v = bands[i]
+                val pk = peaks[i]
+                val x = startX + i * (stripW + gap)
+                val rx = x + stripW / 2f + 1f * density
+
+                canvas.drawRoundRect(
+                    RectF(x, baselineY - maxBarHeight, x + half, baselineY),
+                    cr, cr, trackPaint,
                 )
-            }
+                canvas.drawRoundRect(
+                    RectF(rx, baselineY - maxBarHeight, rx + half, baselineY),
+                    cr, cr, trackPaint,
+                )
 
-            val isPlaying = np?.isPlaying == true
-            for (i in 0 until barCount) {
-                val level = when {
-                    frame.hasAudio && frame.bands.isNotEmpty() -> {
-                        val bandIdx = ((i.toFloat() / barCount) * frame.bands.size)
-                            .toInt()
-                            .coerceIn(0, frame.bands.lastIndex)
-                        frame.bands[bandIdx].coerceIn(0.08f, 1f)
-                    }
-                    isPlaying -> {
-                        val wave1 = sin((i * 0.55f + phase).toDouble()).toFloat()
-                        val wave2 = sin((i * 0.92f - phase * 1.4f + PI / 3).toDouble()).toFloat()
-                        (0.26f + 0.34f * abs(wave1) + 0.22f * abs(wave2)).coerceIn(0.12f, 0.92f)
-                    }
-                    else -> 0.08f
+                val lh = (v * maxBarHeight).coerceAtLeast(0f)
+                if (lh > 1f) {
+                    val alpha = ((0.35f + v * 0.65f).coerceIn(0.2f, 0.95f) * 255f).toInt()
+                    barPaint.color = Color.argb(alpha, 168, 199, 250)
+                    canvas.drawRoundRect(RectF(x, baselineY - lh, x + half, baselineY), cr, cr, barPaint)
                 }
 
-                val barH = (h * 0.62f * level).coerceAtLeast(8f)
-                val left = sidePad + i * (barW + gap)
-                val top = h - barH - 6f
-                val bottom = h - 6f
-                canvas.drawRoundRect(
-                    RectF(left, top, left + barW, bottom),
-                    barW * 0.5f,
-                    barW * 0.5f,
-                    barPaint,
-                )
+                val pkH = (pk * maxBarHeight).coerceAtLeast(0f)
+                if (pk > 0.03f && pkH > 2f) {
+                    val peakTop = (baselineY - pkH - 2f * density).coerceAtLeast(0f)
+                    peakPaint.color = Color.argb((0.88f * 255f).toInt(), 208, 188, 255)
+                    canvas.drawRoundRect(RectF(x, peakTop, x + half, peakTop + peakBlockHeight), peakCr, peakCr, peakPaint)
+                }
+
+                val rv = v * 0.92f
+                val rh = (rv * maxBarHeight).coerceAtLeast(0f)
+                if (rh > 1f) {
+                    val rAlpha = (((0.35f + rv * 0.65f) * 0.9f).coerceIn(0.18f, 0.85f) * 255f).toInt()
+                    barPaint.color = Color.argb(rAlpha, 168, 199, 250)
+                    canvas.drawRoundRect(RectF(rx, baselineY - rh, rx + half, baselineY), cr, cr, barPaint)
+                }
+
+                val rpk = (pk * 0.92f).coerceIn(0f, 1f)
+                val rpkH = (rpk * maxBarHeight).coerceAtLeast(0f)
+                if (rpk > 0.03f && rpkH > 2f) {
+                    val rPeakTop = (baselineY - rpkH - 2f * density).coerceAtLeast(0f)
+                    peakPaint.color = Color.argb((0.78f * 255f).toInt(), 208, 188, 255)
+                    canvas.drawRoundRect(RectF(rx, rPeakTop, rx + half, rPeakTop + peakBlockHeight), peakCr, peakCr, peakPaint)
+                }
             }
 
             return bmp
         }
 
-        private fun extractAccentColor(art: Bitmap?): Int {
-            if (art == null) return Color.rgb(138, 180, 248)
-            val scaled = Bitmap.createScaledBitmap(art, 8, 8, true)
-            var sumR = 0L
-            var sumG = 0L
-            var sumB = 0L
-            var count = 0
-            for (y in 0 until scaled.height) {
-                for (x in 0 until scaled.width) {
-                    val c = scaled.getPixel(x, y)
-                    val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
-                    if (lum in 35..235) {
-                        sumR += Color.red(c)
-                        sumG += Color.green(c)
-                        sumB += Color.blue(c)
-                        count++
+        private fun renderWavyProgressBitmap(
+            fraction: Float,
+            isPlaying: Boolean,
+            isIndeterminate: Boolean,
+            phase: Float,
+            density: Float,
+        ): Bitmap {
+            val w = (320f * density).toInt().coerceAtLeast(320)
+            val h = (14f * density).toInt().coerceAtLeast(14)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val midY = h / 2f
+            val strokePx = 3f * density
+            val waveLengthPx = 26f * density
+            val maxAmplitudePx = 3.2f * density
+
+            val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(51, 255, 255, 255)
+                strokeWidth = strokePx
+                strokeCap = Paint.Cap.ROUND
+            }
+            val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(217, 255, 255, 255)
+                strokeWidth = strokePx
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                style = Paint.Style.STROKE
+            }
+            val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(217, 255, 255, 255)
+            }
+
+            val wf = w.toFloat()
+            val progressX = if (isIndeterminate) wf else (wf * fraction).coerceIn(0f, wf)
+
+            if (!isIndeterminate && progressX < wf) {
+                canvas.drawLine(progressX, midY, wf, midY, trackPaint)
+            }
+            if (progressX > 0f) {
+                if (!isPlaying) {
+                    canvas.drawLine(0f, midY, progressX, midY, activePaint)
+                } else {
+                    val path = Path().apply { moveTo(0f, midY) }
+                    val k = (2f * PI.toFloat()) / waveLengthPx
+                    var x = 0f
+                    val step = 3f
+                    while (x <= progressX) {
+                        val distToEdge = min(x, progressX - x)
+                        val envelope = (distToEdge / (waveLengthPx * 0.4f)).coerceIn(0f, 1f)
+                        val y = midY + maxAmplitudePx * envelope * sin((k * x - phase).toDouble()).toFloat()
+                        path.lineTo(x, y)
+                        x += step
                     }
+                    path.lineTo(progressX, midY)
+                    canvas.drawPath(path, activePaint)
+                }
+
+                if (!isIndeterminate) {
+                    val tw = 4f * density
+                    val th = 11f * density
+                    val tx = progressX.coerceIn(tw / 2f, (wf - tw / 2f).coerceAtLeast(tw / 2f))
+                    canvas.drawRoundRect(
+                        RectF(tx - tw / 2f, midY - th / 2f, tx + tw / 2f, midY + th / 2f),
+                        tw / 2f, tw / 2f, thumbPaint,
+                    )
                 }
             }
-            if (count == 0) return Color.rgb(138, 180, 248)
-            val avgR = (sumR / count).toInt().coerceIn(80, 255)
-            val avgG = (sumG / count).toInt().coerceIn(80, 255)
-            val avgB = (sumB / count).toInt().coerceIn(80, 255)
-            return Color.rgb(avgR, avgG, avgB)
+            return bmp
         }
     }
 }
