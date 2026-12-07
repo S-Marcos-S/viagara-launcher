@@ -1271,6 +1271,8 @@
     <string name="agenda_sync_error">Falha ao sincronizar com o Big Calendar.</string>
     <string name="agenda_sync_open_big_calendar_hint">Abra o Big Calendar uma vez para recriar o ficheiro de sincronização.</string>
     <string name="agenda_sync_awaiting_big_calendar">Abra o Big Calendar para iniciar a sincronização.</string>
+    <string name="agenda_sync_big_calendar_outdated">Atualize o Big Calendar (v1.8.15+) para sincronização direta.</string>
+    <string name="agenda_sync_update_app">Atualizar</string>
     <string name="agenda_sync_open_app">Abrir</string>
     <string name="agenda_sync_success_count">Sincronizado com Big Calendar (%1$d itens)</string>
     <string name="agenda_pending_items_title">Itens Pendentes</string>

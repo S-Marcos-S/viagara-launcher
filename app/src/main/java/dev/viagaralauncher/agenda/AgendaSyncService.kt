@@ -23,6 +23,7 @@ enum class AgendaSyncStatus {
     NOT_INSTALLED,
     PERMISSION_REQUIRED,
     AWAITING_BIG_CALENDAR,
+    BIG_CALENDAR_OUTDATED,
     ERROR
 }
 
@@ -35,13 +36,16 @@ class AgendaSyncService(private val context: Context) {
         private const val SYNC_FILE_NAME = "TBCalendar_Sync_Data.json"
         private const val BIG_CALENDAR_PKG = "com.mss.thebigcalendar"
         private const val SYNC_PROVIDER_AUTHORITY = "com.mss.thebigcalendar.syncprovider"
-        private val SYNC_PROVIDER_URI: Uri = Uri.parse("content://$SYNC_PROVIDER_AUTHORITY")
         private const val METHOD_SYNC = "sync"
         private const val KEY_SYNC_JSON = "sync_json"
         private const val KEY_MERGED_JSON = "merged_json"
         private const val KEY_SUCCESS = "success"
         const val ACTION_BIG_CALENDAR_SYNC_UPDATED = "com.mss.thebigcalendar.SYNC_DATA_UPDATED"
         const val ACTION_LAUNCHER_SYNC_UPDATED = "dev.viagaralauncher.SYNC_DATA_UPDATED"
+
+        @Volatile
+        var lastSyncErrorDetail: String? = null
+            private set
 
         private val syncMutex = Mutex()
 
@@ -51,6 +55,21 @@ class AgendaSyncService(private val context: Context) {
                 true
             } catch (_: Exception) {
                 false
+            }
+        }
+
+        fun isDirectSyncSupported(context: Context): Boolean {
+            return runCatching {
+                context.packageManager.resolveContentProvider(SYNC_PROVIDER_AUTHORITY, 0) != null
+            }.getOrDefault(false)
+        }
+
+        fun createBigCalendarReleasesIntent(): Intent {
+            return Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://github.com/S-Marcos-S/BigCalendar/releases")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
 
@@ -148,6 +167,9 @@ class AgendaSyncService(private val context: Context) {
 
                 // Fallback for older Big Calendar builds without LauncherSyncProvider
                 if (!hasStoragePermission(context)) {
+                    if (!isDirectSyncSupported(context)) {
+                        return@withContext AgendaSyncStatus.BIG_CALENDAR_OUTDATED
+                    }
                     Log.w(TAG, "All files access permission required to sync with Big Calendar")
                     return@withContext AgendaSyncStatus.PERMISSION_REQUIRED
                 }
@@ -156,8 +178,12 @@ class AgendaSyncService(private val context: Context) {
                     val file = getSyncFile()
 
                     if (!file.exists()) {
-                        // Let Big Calendar create the file so it retains MediaStore ownership
-                        return@withContext AgendaSyncStatus.AWAITING_BIG_CALENDAR
+                        // Older Big Calendar build cannot write to Documents/ without storage permission
+                        return@withContext if (!isDirectSyncSupported(context)) {
+                            AgendaSyncStatus.BIG_CALENDAR_OUTDATED
+                        } else {
+                            AgendaSyncStatus.AWAITING_BIG_CALENDAR
+                        }
                     }
 
                     if (file.canRead() && file.length() > 0) {
@@ -224,15 +250,25 @@ class AgendaSyncService(private val context: Context) {
      * Returns true on success, false if provider returned an error, or null when unavailable.
      */
     private suspend fun syncViaContentProviderInternal(): Boolean? {
+        val providerAvailable = isDirectSyncSupported(context)
         return try {
+            lastSyncErrorDetail = null
             val payload = repository.exportAgendaJson()
             val args = Bundle().apply {
                 putString(KEY_SYNC_JSON, payload)
             }
-            val reply = context.contentResolver.call(SYNC_PROVIDER_URI, METHOD_SYNC, null, args)
-                ?: return null
+            val reply = context.contentResolver.call(SYNC_PROVIDER_AUTHORITY, METHOD_SYNC, null, args)
+                ?: run {
+                    if (providerAvailable) {
+                        lastSyncErrorDetail = "Empty reply from Big Calendar syncprovider"
+                        return false
+                    }
+                    return null
+                }
             if (!reply.getBoolean(KEY_SUCCESS, false)) {
-                Log.w(TAG, "Big Calendar ContentProvider sync returned error: ${reply.getString("error")}")
+                val err = reply.getString("error") ?: "Unknown provider error"
+                lastSyncErrorDetail = err
+                Log.w(TAG, "Big Calendar ContentProvider sync returned error: $err")
                 return false
             }
             val mergedJson = reply.getString(KEY_MERGED_JSON)
@@ -240,12 +276,22 @@ class AgendaSyncService(private val context: Context) {
                 repository.importAgendaJson(mergedJson)
             }
             true
-        } catch (_: IllegalArgumentException) {
-            // Provider authority not yet exposed (older Big Calendar build)
-            null
+        } catch (e: IllegalArgumentException) {
+            if (providerAvailable) {
+                lastSyncErrorDetail = "${e::class.java.simpleName}: ${e.message}"
+                false
+            } else {
+                // Provider authority not yet exposed (older Big Calendar build)
+                null
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "ContentProvider sync unavailable: ${e.message}")
-            null
+            Log.w(TAG, "ContentProvider sync error: ${e.message}")
+            if (providerAvailable) {
+                lastSyncErrorDetail = "${e::class.java.simpleName}: ${e.message}"
+                false
+            } else {
+                null
+            }
         }
     }
 

@@ -172,8 +172,16 @@ fun AgendaBottomSheet(
                         context.getString(R.string.agenda_sync_big_calendar_missing)
                     AgendaSyncStatus.AWAITING_BIG_CALENDAR ->
                         context.getString(R.string.agenda_sync_open_big_calendar_hint)
-                    AgendaSyncStatus.ERROR ->
-                        context.getString(R.string.agenda_sync_error)
+                    AgendaSyncStatus.BIG_CALENDAR_OUTDATED ->
+                        context.getString(R.string.agenda_sync_big_calendar_outdated)
+                    AgendaSyncStatus.ERROR -> {
+                        val detail = AgendaSyncService.lastSyncErrorDetail
+                        if (!detail.isNullOrBlank()) {
+                            "${context.getString(R.string.agenda_sync_error)} ($detail)"
+                        } else {
+                            context.getString(R.string.agenda_sync_error)
+                        }
+                    }
                     AgendaSyncStatus.SUCCESS -> {
                         val count = repository.activities.first().size
                         context.getString(R.string.agenda_sync_success_count, count)
@@ -531,6 +539,46 @@ fun AgendaBottomSheet(
                                                 text = stringResource(R.string.agenda_sync_grant_permission),
                                                 fontWeight = FontWeight.Bold,
                                                 color = colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (syncStatus == AgendaSyncStatus.BIG_CALENDAR_OUTDATED) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Sync,
+                                            contentDescription = null,
+                                            tint = colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.agenda_sync_big_calendar_outdated),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(AgendaSyncService.createBigCalendarReleasesIntent())
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.agenda_sync_update_app),
+                                                fontWeight = FontWeight.Bold,
+                                                color = colorScheme.onPrimaryContainer
                                             )
                                         }
                                     }

@@ -1,4 +1,4 @@
-### 🚀 Novidades da Versão v0.60.118
+### 🚀 Novidades da Versão v0.60.119
 
-- **Sincronização Direta com Big Calendar:** Integração via `ContentProvider` (`com.mss.thebigcalendar.syncprovider`), dispensando geração manual de arquivo ou permissão total de armazenamento.
-- **Sincronização de Exclusões Precisa:** Exportação de timestamps de exclusão (`deletedActivityTimestamps`) para evitar restauração acidental entre launcher e calendário.
+- **Detecção de Versão do Big Calendar:** Identifica automaticamente quando o Big Calendar instalado ainda não possui o `LauncherSyncProvider` (`v1.8.15+`) com atalho direto para atualização, sem exigir permissão total de arquivos.
+- **Diagnóstico de Sincronização:** Exibe o detalhe real de erro caso o `ContentProvider` falhe, usando chamada compatível por authority.

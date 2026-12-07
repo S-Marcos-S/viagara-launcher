@@ -21,6 +21,7 @@
         tools:ignore="ScopedStorage" />
     <queries>
         <package android:name="com.mss.thebigcalendar" />
+        <provider android:authorities="com.mss.thebigcalendar.syncprovider" />
     </queries>
     <!-- A launcher must be able to see every installed app, icon pack, and widget provider
          on the device; without this, PackageManager silently filters almost everything out
