@@ -55,6 +55,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -96,7 +97,9 @@ import androidx.compose.ui.zIndex
 import dev.viagaralauncher.service.HapticUtil
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -122,6 +125,7 @@ import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.recordTouchPosition
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import kotlinx.coroutines.Job
@@ -970,24 +974,43 @@ fun AppListScreen(
             val dismissAlpha = 1f - 0.85f * (abs(pulled) / dismissPullPx).coerceIn(0f, 1f)
             val topMenuAlignment = if (alignRight) Alignment.TopStart else Alignment.TopEnd
             val topMenuSidePadding = maxOf((sidePaddingDp - 6).dp, 8.dp)
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val hitWidth = 56.dp + topMenuSidePadding
+            val hitHeight = statusBarTop + 68.dp
+            val menuContainerColor = lerp(
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 1f),
+                0.10f,
+            ).copy(alpha = 0.97f)
 
             Box(
                 modifier = Modifier
                     .align(topMenuAlignment)
-                    .statusBarsPadding()
-                    .padding(top = 4.dp, start = topMenuSidePadding, end = topMenuSidePadding)
                     .graphicsLayer { alpha = othersAlpha * dismissAlpha }
                     .zIndex(10f),
             ) {
-                IconButton(
-                    onClick = { isMoreMenuOpen = true },
-                    modifier = Modifier.size(52.dp),
+                Box(
+                    modifier = Modifier
+                        .size(width = hitWidth, height = hitHeight)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.app_list_menu_more),
+                            onClick = { isMoreMenuOpen = true },
+                        )
+                        .padding(
+                            top = statusBarTop + 4.dp,
+                            start = if (alignRight) topMenuSidePadding else 0.dp,
+                            end = if (!alignRight) topMenuSidePadding else 0.dp,
+                        ),
+                    contentAlignment = if (alignRight) Alignment.TopStart else Alignment.TopEnd,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.26f)),
+                            .background(Color.Black.copy(alpha = 0.28f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -1002,6 +1025,11 @@ fun AppListScreen(
                 DropdownMenu(
                     expanded = isMoreMenuOpen,
                     onDismissRequest = { isMoreMenuOpen = false },
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = menuContainerColor,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.38f)),
                 ) {
                     if (canAccessProcesses) {
                         DropdownMenuItem(

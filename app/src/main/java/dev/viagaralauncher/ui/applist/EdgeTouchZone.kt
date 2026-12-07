@@ -38,6 +38,7 @@ fun EdgeTouchZone(
     state: ScrubState,
     onOpen: () -> Unit,
     onDismiss: () -> Unit = {},
+    yOffsetPx: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -49,7 +50,7 @@ fun EdgeTouchZone(
         modifier = modifier
             .width(widthDp)
             .fillMaxHeight()
-            .pointerInput(letters, band, hapticsEnabled, fromLeft) {
+            .pointerInput(letters, band, hapticsEnabled, fromLeft, yOffsetPx) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (state.active) {
@@ -60,7 +61,8 @@ fun EdgeTouchZone(
                     state.begin(side)
 
                     var lastIndex = -1
-                    fun report(x: Float, y: Float): Char? {
+                    fun report(x: Float, localY: Float): Char? {
+                        val y = localY + yOffsetPx
                         // Same geometry the visible strip uses, so the letter under the
                         // fingertip is the one that swells.
                         val index = ScrubberGeometry.indexForY(y, band.topPx, band.heightPx, letters.size)

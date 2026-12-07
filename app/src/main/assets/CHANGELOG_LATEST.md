@@ -1,3 +1,3 @@
-### 📋 Novidades da Versão v0.60.129
+### 👆 Novidades da Versão v0.60.130
 
-- **Menus da Criação de Agendamentos:** Corrigido o fundo transparente nos menus de repetição, tempo do lembrete e visibilidade para manter as opções nítidas e legíveis em qualquer tema.
+- **Área de Toque do Menu de 3 Pontinhos:** Removida a sobreposição da faixa lateral de gestos sobre o canto superior do menu de 3 pontinhos e ampliado o alvo de toque até as bordas do canto da tela.

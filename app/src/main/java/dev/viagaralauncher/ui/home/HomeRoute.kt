@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -642,6 +643,12 @@ fun HomeRoute(
 
         // Edge zones sit on top of everything, so one unbroken touch opens the list and then
         // scrubs it as the finger moves.
+        var applyMenuTopClearance by remember { mutableStateOf(false) }
+        LaunchedEffect(appListVisible, scrub.active) {
+            if (!scrub.active) {
+                applyMenuTopClearance = appListVisible
+            }
+        }
         if (!homeEditMode && !showHomeOptions && !showAgendaSheet && !appInspectorOpen && !appProcessesOpen) {
             val sides = remember(settings.edgeSide) {
                 when (settings.edgeSide) {
@@ -651,7 +658,13 @@ fun HomeRoute(
                 }
             }
             val edgeZoneWidth = (settings.alphabetSidePaddingDp + 32).coerceAtLeast(48).dp
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val menuSide = if (settings.alignRight) EdgeSide.LEFT else EdgeSide.RIGHT
+            val menuTopClearanceDp = statusBarTop + 72.dp
+            val menuTopClearancePx = with(density) { menuTopClearanceDp.toPx() }
             sides.forEach { side ->
+                // Clear the top-corner 3-dots hit zone once the app list is open (without changing mid-scrub).
+                val clearTop = applyMenuTopClearance && side == menuSide
                 EdgeTouchZone(
                     side = side,
                     widthDp = edgeZoneWidth,
@@ -661,9 +674,10 @@ fun HomeRoute(
                     state = scrub,
                     onOpen = { appListVisible = true },
                     onDismiss = { closeAppList() },
-                    modifier = Modifier.align(
-                        if (side == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
-                    ),
+                    yOffsetPx = if (clearTop) menuTopClearancePx else 0f,
+                    modifier = Modifier
+                        .align(if (side == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(top = if (clearTop) menuTopClearanceDp else 0.dp),
                 )
             }
         }
