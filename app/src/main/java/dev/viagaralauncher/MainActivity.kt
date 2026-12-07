@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
 
     /** Bumped whenever HOME is pressed while we're already showing, so overlays can close. */
     private var homeIntentTick by mutableStateOf(0)
+    private var latestHideStatusBar: Boolean? = null
+    private var isStatusBarPeekActive: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,23 +51,24 @@ class MainActivity : ComponentActivity() {
             }
         }
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).show(
-            androidx.core.view.WindowInsetsCompat.Type.statusBars()
-        )
         val app = application as ViagaraApp
 
         setContent {
-            val hideStatusBar by app.prefs.hideStatusBar.collectAsState(initial = false)
+            val hideStatusBarPref by app.prefs.hideStatusBar.collectAsState(initial = null)
+            val hideStatusBar = hideStatusBarPref ?: false
             // A short pull-down peeks the status bar, then it slides away again.
             var statusBarPeek by remember { mutableStateOf(false) }
             LaunchedEffect(statusBarPeek) {
+                isStatusBarPeekActive = statusBarPeek
                 if (statusBarPeek) {
                     delay(STATUS_BAR_PEEK_MS)
                     statusBarPeek = false
                 }
             }
-            LaunchedEffect(hideStatusBar, statusBarPeek) {
-                StatusBarFader.setVisible(window, visible = !hideStatusBar || statusBarPeek)
+            LaunchedEffect(hideStatusBarPref, statusBarPeek) {
+                val resolvedHide = hideStatusBarPref ?: return@LaunchedEffect
+                latestHideStatusBar = resolvedHide
+                StatusBarFader.setVisible(window, visible = !resolvedHide || statusBarPeek)
             }
 
             val font by app.prefs.font.collectAsState(initial = AppFont.SYSTEM)
@@ -125,6 +128,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (latestHideStatusBar == true && !isStatusBarPeekActive) {
+            StatusBarFader.applyImmediate(window, visible = false)
+        }
         dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherResume()
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherResume(this)
         dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
@@ -135,6 +141,13 @@ class MainActivity : ComponentActivity() {
             if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this@MainActivity)) {
                 dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFileWithStatus(notifyBigCalendar = false)
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && latestHideStatusBar == true && !isStatusBarPeekActive) {
+            StatusBarFader.applyImmediate(window, visible = false)
         }
     }
 

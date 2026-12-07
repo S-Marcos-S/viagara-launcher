@@ -124,6 +124,7 @@ fun HomeRoute(
     widgetPosition: Int,
     widgetHeightDp: Int,
     widgetActions: WidgetSlotActions,
+    hideStatusBar: Boolean = false,
     onPeekStatusBar: () -> Unit,
     onNavigate: (String) -> Unit,
 ) {
@@ -720,20 +721,22 @@ fun HomeRoute(
             onEditLayout = { showHomeOptions = false; homeEditMode = true },
         )
 
-        val hideStatusBar by app.prefs.hideStatusBar.collectAsState(initial = false)
         val insetsController = remember(view) {
             val window = (context as? android.app.Activity)?.window
             if (window != null) androidx.core.view.WindowCompat.getInsetsController(window, view) else null
         }
+        var wasLockOverlayShown by remember { mutableStateOf(false) }
 
-        LaunchedEffect(lockTargetOffset) {
+        LaunchedEffect(lockTargetOffset, hideStatusBar) {
             if (lockTargetOffset != null) {
+                wasLockOverlayShown = true
                 insetsController?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            } else {
+            } else if (wasLockOverlayShown) {
+                wasLockOverlayShown = false
                 insetsController?.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
                 val window = (context as? android.app.Activity)?.window
                 if (window != null) {
-                    dev.viagaralauncher.service.StatusBarFader.setVisible(window, !hideStatusBar)
+                    dev.viagaralauncher.service.StatusBarFader.applyImmediate(window, !hideStatusBar)
                 }
             }
         }

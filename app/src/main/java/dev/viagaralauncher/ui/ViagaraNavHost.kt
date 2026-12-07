@@ -449,6 +449,7 @@ fun ViagaraNavHost(
                 widgetPosition = widgetPosition,
                 widgetHeightDp = widgetHeightDp,
                 widgetActions = widgetActions,
+                hideStatusBar = hideStatusBar,
                 onPeekStatusBar = onPeekStatusBar,
                 onNavigate = { route -> navController.navigate(route) },
             )
