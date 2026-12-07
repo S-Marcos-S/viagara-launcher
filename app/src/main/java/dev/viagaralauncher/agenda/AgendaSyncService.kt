@@ -5,21 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import dev.viagaralauncher.widget.AgendaListWidgetProvider
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
-import java.time.LocalDateTime
 
 enum class AgendaSyncStatus {
     SUCCESS,
@@ -37,6 +34,12 @@ class AgendaSyncService(private val context: Context) {
         private const val TAG = "AgendaSyncService"
         private const val SYNC_FILE_NAME = "TBCalendar_Sync_Data.json"
         private const val BIG_CALENDAR_PKG = "com.mss.thebigcalendar"
+        private const val SYNC_PROVIDER_AUTHORITY = "com.mss.thebigcalendar.syncprovider"
+        private val SYNC_PROVIDER_URI: Uri = Uri.parse("content://$SYNC_PROVIDER_AUTHORITY")
+        private const val METHOD_SYNC = "sync"
+        private const val KEY_SYNC_JSON = "sync_json"
+        private const val KEY_MERGED_JSON = "merged_json"
+        private const val KEY_SUCCESS = "success"
         const val ACTION_BIG_CALENDAR_SYNC_UPDATED = "com.mss.thebigcalendar.SYNC_DATA_UPDATED"
         const val ACTION_LAUNCHER_SYNC_UPDATED = "dev.viagaralauncher.SYNC_DATA_UPDATED"
 
@@ -131,12 +134,24 @@ class AgendaSyncService(private val context: Context) {
             if (!isBigCalendarInstalled(context)) {
                 return@withContext AgendaSyncStatus.NOT_INSTALLED
             }
-            if (!hasStoragePermission(context)) {
-                Log.w(TAG, "All files access permission required to sync with Big Calendar")
-                return@withContext AgendaSyncStatus.PERMISSION_REQUIRED
-            }
 
             syncMutex.withLock {
+                // Prefer direct two-way ContentProvider sync (requires no shared storage permissions)
+                val providerResult = syncViaContentProviderInternal()
+                if (providerResult == true) {
+                    AgendaListWidgetProvider.notifyDataChanged(context)
+                    return@withContext AgendaSyncStatus.SUCCESS
+                }
+                if (providerResult == false) {
+                    return@withContext AgendaSyncStatus.ERROR
+                }
+
+                // Fallback for older Big Calendar builds without LauncherSyncProvider
+                if (!hasStoragePermission(context)) {
+                    Log.w(TAG, "All files access permission required to sync with Big Calendar")
+                    return@withContext AgendaSyncStatus.PERMISSION_REQUIRED
+                }
+
                 try {
                     val file = getSyncFile()
 
@@ -184,10 +199,17 @@ class AgendaSyncService(private val context: Context) {
 
     suspend fun writeSyncFile(notifyBigCalendar: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
-            if (!isBigCalendarInstalled(context) || !hasStoragePermission(context)) {
+            if (!isBigCalendarInstalled(context)) {
                 return@withContext false
             }
             syncMutex.withLock {
+                val providerResult = syncViaContentProviderInternal()
+                if (providerResult == true) {
+                    return@withContext true
+                }
+                if (providerResult == false || !hasStoragePermission(context)) {
+                    return@withContext false
+                }
                 val file = getSyncFile()
                 if (!file.exists() || isSyncFileOwnedBySelf(context, file)) {
                     // Never create or replace the file from Viagara so Big Calendar keeps ownership
@@ -198,27 +220,43 @@ class AgendaSyncService(private val context: Context) {
         }
 
     /**
+     * Synchronizes directly with Big Calendar via exported ContentProvider.
+     * Returns true on success, false if provider returned an error, or null when unavailable.
+     */
+    private suspend fun syncViaContentProviderInternal(): Boolean? {
+        return try {
+            val payload = repository.exportAgendaJson()
+            val args = Bundle().apply {
+                putString(KEY_SYNC_JSON, payload)
+            }
+            val reply = context.contentResolver.call(SYNC_PROVIDER_URI, METHOD_SYNC, null, args)
+                ?: return null
+            if (!reply.getBoolean(KEY_SUCCESS, false)) {
+                Log.w(TAG, "Big Calendar ContentProvider sync returned error: ${reply.getString("error")}")
+                return false
+            }
+            val mergedJson = reply.getString(KEY_MERGED_JSON)
+            if (!mergedJson.isNullOrBlank()) {
+                repository.importAgendaJson(mergedJson)
+            }
+            true
+        } catch (_: IllegalArgumentException) {
+            // Provider authority not yet exposed (older Big Calendar build)
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "ContentProvider sync unavailable: ${e.message}")
+            null
+        }
+    }
+
+    /**
      * Overwrites the existing sync file in-place without unlinking/renaming it so that
      * Big Calendar's MediaStore ownership (OWNER_PACKAGE_NAME) is preserved on Android 11+.
      */
     private suspend fun writeSyncFileInPlaceInternal(file: File, notifyBigCalendar: Boolean): Boolean {
         return try {
-            val active = repository.activities.first()
-                .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
-            val completed = repository.completedActivities.first()
-                .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
-            val deleted = repository.deletedActivityIds.first()
-
-            val root = JSONObject().apply {
-                put("backupVersion", "1.1")
-                put("appVersion", "ViagaraLauncher")
-                put("createdAt", LocalDateTime.now().toString())
-                put("activities", JSONArray().apply { active.forEach { put(it.toJson()) } })
-                put("completedActivities", JSONArray().apply { completed.forEach { put(it.toJson()) } })
-                put("deletedActivities", JSONArray().apply { deleted.forEach { put(it) } })
-            }
-
-            val bytes = root.toString().toByteArray(Charsets.UTF_8)
+            val jsonPayload = repository.exportAgendaJson()
+            val bytes = jsonPayload.toByteArray(Charsets.UTF_8)
             RandomAccessFile(file, "rw").use { raf ->
                 raf.setLength(0L)
                 raf.write(bytes)

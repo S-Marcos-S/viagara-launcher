@@ -80,6 +80,11 @@ class AgendaRepository(private val context: Context) {
         parseDeletedIds(jsonStr)
     }
 
+    val deletedActivityTimestamps: Flow<Map<String, Long>> = context.agendaDataStore.data.map { prefs ->
+        val jsonStr = prefs[Keys.DELETED_TIMESTAMPS_JSON] ?: "{}"
+        parseDeletedTimestamps(jsonStr)
+    }
+
     private fun parseDeletedIds(jsonStr: String): Set<String> {
         return try {
             val jsonArray = JSONArray(jsonStr)
@@ -143,8 +148,11 @@ class AgendaRepository(private val context: Context) {
 
     suspend fun exportAgendaJson(): String {
         val active = activities.first()
+            .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
         val completed = completedActivities.first()
+            .filter { it.location?.startsWith("JSON_IMPORTED_") != true }
         val deleted = deletedActivityIds.first()
+        val deletedTimestamps = deletedActivityTimestamps.first()
         val root = JSONObject().apply {
             put("backupVersion", "1.1")
             put("appVersion", "ViagaraLauncher")
@@ -152,6 +160,11 @@ class AgendaRepository(private val context: Context) {
             put("activities", JSONArray().apply { active.forEach { put(it.toJson()) } })
             put("completedActivities", JSONArray().apply { completed.forEach { put(it.toJson()) } })
             put("deletedActivities", JSONArray().apply { deleted.forEach { put(it) } })
+            put("deletedActivityTimestamps", JSONObject().apply {
+                deletedTimestamps.forEach { (id, ts) ->
+                    if (id in deleted && ts > 0L) put(id, ts)
+                }
+            })
         }
         return root.toString()
     }
