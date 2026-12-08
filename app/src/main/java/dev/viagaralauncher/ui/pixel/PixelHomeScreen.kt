@@ -93,7 +93,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
@@ -172,7 +174,41 @@ private data class PixelDragState(
     val startPointerInRoot: Offset,
     val isDraggingActive: Boolean,
     val isFromDrawer: Boolean = false,
+    val isNativeWidget: Boolean = false,
 )
+
+internal enum class TileGestureOutcome {
+    TAP,
+    MOVED,
+    LONG_PRESS,
+}
+
+internal suspend fun AwaitPointerEventScope.awaitLongPressOutcome(
+    down: PointerInputChange,
+    longPressTimeoutMillis: Long,
+    touchSlop: Float,
+    pass: PointerEventPass = PointerEventPass.Main,
+): TileGestureOutcome {
+    var outcome = TileGestureOutcome.LONG_PRESS
+    withTimeoutOrNull(longPressTimeoutMillis) {
+        while (true) {
+            val event = awaitPointerEvent(pass)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: run {
+                outcome = TileGestureOutcome.MOVED
+                return@withTimeoutOrNull
+            }
+            if (!change.pressed) {
+                outcome = TileGestureOutcome.TAP
+                return@withTimeoutOrNull
+            }
+            if ((change.position - down.position).getDistance() > touchSlop) {
+                outcome = TileGestureOutcome.MOVED
+                return@withTimeoutOrNull
+            }
+        }
+    }
+    return outcome
+}
 
 /**
  * Full Pixel Launcher workspace with multi-page horizontal grid, Pixel At a Glance header,
@@ -286,6 +322,7 @@ fun PixelHomeScreen(
 
     var resizingWidgetId by remember { mutableStateOf<String?>(null) }
     var movingWidgetId by remember { mutableStateOf<String?>(null) }
+    var isHoldingAnyTile by remember { mutableStateOf(false) }
     var dragState by remember { mutableStateOf<PixelDragState?>(null) }
     var showTrailingBlankPage by remember { mutableStateOf(false) }
 
@@ -634,13 +671,13 @@ fun PixelHomeScreen(
             .fillMaxSize()
             .onSizeChanged { viewportSize = it }
             .onGloballyPositioned { rootOffsetInWindow = it.positionInWindow() }
-            // Track drawer-originated drags at root level so closing/unmounting the drawer never drops the gesture
+            // Track Compose-originated drags at root level so closing the drawer or flipping across pages never drops the gesture
             .pointerInput(Unit) {
                 awaitEachGesture {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val active = latestDragState
-                        if (active == null || !active.isDraggingActive || !active.isFromDrawer) {
+                        if (active == null || !active.isDraggingActive || active.isNativeWidget) {
                             if (event.changes.none { it.pressed }) break
                             continue
                         }
@@ -779,51 +816,56 @@ fun PixelHomeScreen(
                         }
 
                         BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .combinedClickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        if (resizingWidgetId != null) resizingWidgetId = null
-                                        else if (movingWidgetId != null) movingWidgetId = null
-                                    },
-                                    onDoubleClick = {
-                                        if (doubleTapToLock) {
-                                            onDoubleTapLock(
-                                                Offset(
-                                                    viewportSize.width * 0.5f,
-                                                    viewportSize.height * 0.5f,
-                                                ),
-                                            )
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (dragState?.isDraggingActive != true &&
-                                            resizingWidgetId == null &&
-                                            movingWidgetId == null
-                                        ) {
-                                            HapticUtil.tick(view, hapticsEnabled)
-                                            val removeAction: (() -> Unit)? = if (effectivePageCount > 1) {
-                                                {
-                                                    if (pageIndex >= basePageCount) {
-                                                        showTrailingBlankPage = false
-                                                    } else {
-                                                        layoutItems
-                                                            .filter { it.page == pageIndex && it.type == PixelItemType.WIDGET && it.widgetId > 0 }
-                                                            .forEach { onRemoveWidget(it.widgetId) }
-                                                        onUpdateLayout(PixelLayoutEngine.removePage(layoutItems, pageIndex))
-                                                        showTrailingBlankPage = false
-                                                    }
-                                                }
-                                            } else {
-                                                null
-                                            }
-                                            onOpenHomeOptions(removeAction)
-                                        }
-                                    },
-                                ),
+                            modifier = Modifier.fillMaxSize(),
                         ) {
+                            // Empty-space background layer (sibling beneath pageItems so child long-presses never fire Home Options)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            if (resizingWidgetId != null) resizingWidgetId = null
+                                            else if (movingWidgetId != null) movingWidgetId = null
+                                        },
+                                        onDoubleClick = {
+                                            if (doubleTapToLock) {
+                                                onDoubleTapLock(
+                                                    Offset(
+                                                        viewportSize.width * 0.5f,
+                                                        viewportSize.height * 0.5f,
+                                                    ),
+                                                )
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (!isHoldingAnyTile &&
+                                                dragState?.isDraggingActive != true &&
+                                                resizingWidgetId == null &&
+                                                movingWidgetId == null
+                                            ) {
+                                                HapticUtil.tick(view, hapticsEnabled)
+                                                val removeAction: (() -> Unit)? = if (effectivePageCount > 1) {
+                                                    {
+                                                        if (pageIndex >= basePageCount) {
+                                                            showTrailingBlankPage = false
+                                                        } else {
+                                                            layoutItems
+                                                                .filter { it.page == pageIndex && it.type == PixelItemType.WIDGET && it.widgetId > 0 }
+                                                                .forEach { onRemoveWidget(it.widgetId) }
+                                                            onUpdateLayout(PixelLayoutEngine.removePage(layoutItems, pageIndex))
+                                                            showTrailingBlankPage = false
+                                                        }
+                                                    }
+                                                } else {
+                                                    null
+                                                }
+                                                onOpenHomeOptions(removeAction)
+                                            }
+                                        },
+                                    ),
+                            )
                             val pageWidthPx = constraints.maxWidth.toFloat()
                             val pageHeightPx = constraints.maxHeight.toFloat()
                             val cellW = (pageWidthPx / gridSize.cols).coerceAtLeast(1f)
@@ -989,15 +1031,15 @@ fun PixelHomeScreen(
                                                             !notificationsByPackage[appInfo.packageName].isNullOrEmpty(),
                                                         isDropTarget = isDropMergeTarget,
                                                         hapticsEnabled = hapticsEnabled,
+                                                        onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                         onLaunch = { bounds -> onLaunch(appInfo, bounds) },
                                                         onDragStarted = { rootPt ->
+                                                            isHoldingAnyTile = false
                                                             dragState = PixelDragState(item, rootPt, rootPt, true)
-                                                        },
-                                                        onDragMoved = { rootPt ->
-                                                            dragState = dragState?.copy(pointerInRoot = rootPt)
                                                         },
                                                         onDragEnded = { finishActiveDrag() },
                                                         onLongPressMenu = {
+                                                            isHoldingAnyTile = false
                                                             dragState = null
                                                             menuForItem = item
                                                         },
@@ -1022,15 +1064,15 @@ fun PixelHomeScreen(
                                                         hasNotification = hasNotif,
                                                         isDropTarget = isDropMergeTarget,
                                                         hapticsEnabled = hapticsEnabled,
+                                                        onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                         onOpenFolder = { activeFolderId = folder.id },
                                                         onDragStarted = { rootPt ->
+                                                            isHoldingAnyTile = false
                                                             dragState = PixelDragState(item, rootPt, rootPt, true)
-                                                        },
-                                                        onDragMoved = { rootPt ->
-                                                            dragState = dragState?.copy(pointerInRoot = rootPt)
                                                         },
                                                         onDragEnded = { finishActiveDrag() },
                                                         onLongPressMenu = {
+                                                            isHoldingAnyTile = false
                                                             dragState = null
                                                             menuForItem = item
                                                         },
@@ -1051,10 +1093,21 @@ fun PixelHomeScreen(
                                                     targetHeightDp = ((hDp.value - 8f).toInt()).coerceAtLeast(1),
                                                     cellW = cellW,
                                                     cellH = cellH,
-                                                    onLongPressMenu = { widgetMenuForItem = item },
-                                                    onDragStarted = { rootPt ->
+                                                    onHoldingChanged = { isHoldingAnyTile = it },
+                                                    onLongPressMenu = {
+                                                        isHoldingAnyTile = false
+                                                        widgetMenuForItem = item
+                                                    },
+                                                    onDragStarted = { rootPt, isNativeWidget ->
+                                                        isHoldingAnyTile = false
                                                         resizingWidgetId = null
-                                                        dragState = PixelDragState(item, rootPt, rootPt, true)
+                                                        dragState = PixelDragState(
+                                                            item = item,
+                                                            pointerInRoot = rootPt,
+                                                            startPointerInRoot = rootPt,
+                                                            isDraggingActive = true,
+                                                            isNativeWidget = isNativeWidget,
+                                                        )
                                                     },
                                                     onDragMoved = { rootPt ->
                                                         dragState = dragState?.copy(pointerInRoot = rootPt)
@@ -1193,15 +1246,15 @@ fun PixelHomeScreen(
                                                                 !notificationsByPackage[appInfo.packageName].isNullOrEmpty(),
                                                             isDropTarget = isMerge,
                                                             hapticsEnabled = hapticsEnabled,
+                                                            onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                             onLaunch = { bounds -> onLaunch(appInfo, bounds) },
                                                             onDragStarted = { rootPt ->
+                                                                isHoldingAnyTile = false
                                                                 dragState = PixelDragState(item, rootPt, rootPt, true)
-                                                            },
-                                                            onDragMoved = { rootPt ->
-                                                                dragState = dragState?.copy(pointerInRoot = rootPt)
                                                             },
                                                             onDragEnded = { finishActiveDrag() },
                                                             onLongPressMenu = {
+                                                                isHoldingAnyTile = false
                                                                 dragState = null
                                                                 menuForItem = item
                                                             },
@@ -1226,15 +1279,15 @@ fun PixelHomeScreen(
                                                             hasNotification = hasNotif,
                                                             isDropTarget = isMerge,
                                                             hapticsEnabled = hapticsEnabled,
+                                                            onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                             onOpenFolder = { activeFolderId = folder.id },
                                                             onDragStarted = { rootPt ->
+                                                                isHoldingAnyTile = false
                                                                 dragState = PixelDragState(item, rootPt, rootPt, true)
-                                                            },
-                                                            onDragMoved = { rootPt ->
-                                                                dragState = dragState?.copy(pointerInRoot = rootPt)
                                                             },
                                                             onDragEnded = { finishActiveDrag() },
                                                             onLongPressMenu = {
+                                                                isHoldingAnyTile = false
                                                                 dragState = null
                                                                 menuForItem = item
                                                             },
@@ -1867,9 +1920,9 @@ private fun Modifier.pixelTileDragGestures(
     dragThresholdPx: Float,
     rootBoundsProvider: () -> androidx.compose.ui.geometry.Rect,
     onHoldingChanged: (Boolean) -> Unit,
+    onHoldingAnyChanged: (Boolean) -> Unit,
     onTap: () -> Unit,
     onDragStarted: (Offset) -> Unit,
-    onDragMoved: (Offset) -> Unit,
     onDragEnded: () -> Unit,
     onLongPressMenu: () -> Unit,
 ): Modifier {
@@ -1877,43 +1930,36 @@ private fun Modifier.pixelTileDragGestures(
     val viewConfig = LocalViewConfiguration.current
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnDragStarted by rememberUpdatedState(onDragStarted)
-    val currentOnDragMoved by rememberUpdatedState(onDragMoved)
     val currentOnDragEnded by rememberUpdatedState(onDragEnded)
     val currentOnLongPressMenu by rememberUpdatedState(onLongPressMenu)
     val currentOnHoldingChanged by rememberUpdatedState(onHoldingChanged)
+    val currentOnHoldingAnyChanged by rememberUpdatedState(onHoldingAnyChanged)
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
 
     return this.pointerInput(key1, key2) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            var movedBeforeTimeout = false
+            val outcome = awaitLongPressOutcome(
+                down = down,
+                longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                touchSlop = viewConfig.touchSlop,
+                pass = PointerEventPass.Main,
+            )
 
-            val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Main)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                    if (!change.pressed) return@withTimeoutOrNull null
-                    if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
-                        movedBeforeTimeout = true
-                        return@withTimeoutOrNull false
-                    }
+            when (outcome) {
+                TileGestureOutcome.TAP -> {
+                    currentOnTap()
+                    return@awaitEachGesture
                 }
-            }
-
-            if (longPressed == null && !movedBeforeTimeout) {
-                currentOnTap()
-                return@awaitEachGesture
-            }
-            if (longPressed == false || movedBeforeTimeout) {
-                return@awaitEachGesture
+                TileGestureOutcome.MOVED -> return@awaitEachGesture
+                TileGestureOutcome.LONG_PRESS -> Unit
             }
 
             HapticUtil.tick(view, currentHaptics)
             currentOnHoldingChanged(true)
+            currentOnHoldingAnyChanged(true)
             var maxDragDist = 0f
-            val startBounds = rootBoundsProvider()
-            val startRoot = Offset(startBounds.left + down.position.x, startBounds.top + down.position.y)
-            var draggingReported = false
+            var handedOffToRoot = false
             var endedCleanly = false
 
             try {
@@ -1923,30 +1969,32 @@ private fun Modifier.pixelTileDragGestures(
                     if (!change.pressed) {
                         endedCleanly = true
                         currentOnHoldingChanged(false)
-                        if (draggingReported) currentOnDragEnded() else currentOnLongPressMenu()
+                        currentOnHoldingAnyChanged(false)
+                        if (handedOffToRoot) currentOnDragEnded() else currentOnLongPressMenu()
                         break
                     }
                     val dist = (change.position - down.position).getDistance()
                     if (dist > maxDragDist) maxDragDist = dist
                     change.consume()
 
-                    val bounds = rootBoundsProvider()
-                    val currentRoot = Offset(
-                        bounds.left + change.position.x,
-                        bounds.top + change.position.y,
-                    )
-                    if (!draggingReported && maxDragDist >= dragThresholdPx) {
-                        draggingReported = true
+                    if (maxDragDist >= dragThresholdPx) {
+                        handedOffToRoot = true
+                        endedCleanly = true
                         currentOnHoldingChanged(false)
-                        currentOnDragStarted(startRoot)
-                    }
-                    if (draggingReported) {
-                        currentOnDragMoved(currentRoot)
+                        currentOnHoldingAnyChanged(false)
+                        val bounds = rootBoundsProvider()
+                        val currentRoot = Offset(
+                            bounds.left + change.position.x,
+                            bounds.top + change.position.y,
+                        )
+                        currentOnDragStarted(currentRoot)
+                        break
                     }
                 }
             } finally {
                 currentOnHoldingChanged(false)
-                if (!endedCleanly && draggingReported) {
+                currentOnHoldingAnyChanged(false)
+                if (!endedCleanly && handedOffToRoot) {
                     currentOnDragEnded()
                 }
             }
@@ -1965,9 +2013,9 @@ private fun PixelGridAppTile(
     hasNotification: Boolean,
     isDropTarget: Boolean = false,
     hapticsEnabled: Boolean,
+    onHoldingAnyChanged: (Boolean) -> Unit = {},
     onLaunch: (Rect?) -> Unit,
     onDragStarted: (Offset) -> Unit,
-    onDragMoved: (Offset) -> Unit,
     onDragEnded: () -> Unit,
     onLongPressMenu: () -> Unit,
 ) {
@@ -2019,9 +2067,9 @@ private fun PixelGridAppTile(
                 dragThresholdPx = dragThresholdPx,
                 rootBoundsProvider = { rootBounds },
                 onHoldingChanged = { isHolding = it },
+                onHoldingAnyChanged = onHoldingAnyChanged,
                 onTap = { onLaunch(itemBounds) },
                 onDragStarted = onDragStarted,
-                onDragMoved = onDragMoved,
                 onDragEnded = onDragEnded,
                 onLongPressMenu = onLongPressMenu,
             )
@@ -2086,9 +2134,9 @@ private fun PixelGridFolderTile(
     hasNotification: Boolean,
     isDropTarget: Boolean,
     hapticsEnabled: Boolean,
+    onHoldingAnyChanged: (Boolean) -> Unit = {},
     onOpenFolder: () -> Unit,
     onDragStarted: (Offset) -> Unit,
-    onDragMoved: (Offset) -> Unit,
     onDragEnded: () -> Unit,
     onLongPressMenu: () -> Unit,
 ) {
@@ -2130,9 +2178,9 @@ private fun PixelGridFolderTile(
                 dragThresholdPx = dragThresholdPx,
                 rootBoundsProvider = { rootBounds },
                 onHoldingChanged = { isHolding = it },
+                onHoldingAnyChanged = onHoldingAnyChanged,
                 onTap = onOpenFolder,
                 onDragStarted = onDragStarted,
-                onDragMoved = onDragMoved,
                 onDragEnded = onDragEnded,
                 onLongPressMenu = onLongPressMenu,
             )
@@ -2180,8 +2228,9 @@ private fun PixelGridWidgetCell(
     targetHeightDp: Int,
     cellW: Float,
     cellH: Float,
+    onHoldingChanged: (Boolean) -> Unit = {},
     onLongPressMenu: () -> Unit,
-    onDragStarted: (Offset) -> Unit,
+    onDragStarted: (Offset, isNativeWidget: Boolean) -> Unit,
     onDragMoved: (Offset) -> Unit,
     onDragEnded: () -> Unit,
     onResizeStep: (dCol: Int, dRow: Int, dSpanX: Int, dSpanY: Int) -> Unit,
@@ -2219,6 +2268,7 @@ private fun PixelGridWidgetCell(
 
     val currentTargetW by rememberUpdatedState(targetWidthDp)
     val currentTargetH by rememberUpdatedState(targetHeightDp)
+    val currentOnHoldingChanged by rememberUpdatedState(onHoldingChanged)
     val currentOnLongPressMenu by rememberUpdatedState(onLongPressMenu)
     val currentOnDragStarted by rememberUpdatedState(onDragStarted)
     val currentOnDragMoved by rememberUpdatedState(onDragMoved)
@@ -2253,28 +2303,19 @@ private fun PixelGridWidgetCell(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial,
                             )
-                            var movedBeforeTimeout = false
-                            val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                                    if (!change.pressed) return@withTimeoutOrNull null
-                                    if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
-                                        movedBeforeTimeout = true
-                                        return@withTimeoutOrNull false
-                                    }
-                                }
-                            }
-                            if (longPressed == true && !movedBeforeTimeout) {
+                            val outcome = awaitLongPressOutcome(
+                                down = down,
+                                longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                                touchSlop = viewConfig.touchSlop,
+                                pass = PointerEventPass.Initial,
+                            )
+                            if (outcome == TileGestureOutcome.LONG_PRESS) {
                                 HapticUtil.tick(view, hapticsEnabled)
                                 isHoldingWidget = true
+                                currentOnHoldingChanged(true)
                                 var maxDragDist = 0f
-                                var dragging = false
+                                var handedOffToRoot = false
                                 var endedCleanly = false
-                                val startRoot = Offset(
-                                    containerBounds.left + down.position.x,
-                                    containerBounds.top + down.position.y,
-                                )
                                 try {
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -2283,27 +2324,29 @@ private fun PixelGridWidgetCell(
                                         if (!change.pressed) {
                                             endedCleanly = true
                                             isHoldingWidget = false
-                                            if (dragging) currentOnDragEnded() else currentOnLongPressMenu()
+                                            currentOnHoldingChanged(false)
+                                            if (handedOffToRoot) currentOnDragEnded() else currentOnLongPressMenu()
                                             break
                                         }
                                         val dist = (change.position - down.position).getDistance()
                                         if (dist > maxDragDist) maxDragDist = dist
-                                        val rootPt = Offset(
-                                            containerBounds.left + change.position.x,
-                                            containerBounds.top + change.position.y,
-                                        )
-                                        if (!dragging && maxDragDist >= dragThresholdPx) {
-                                            dragging = true
+                                        if (maxDragDist >= dragThresholdPx) {
+                                            handedOffToRoot = true
+                                            endedCleanly = true
                                             isHoldingWidget = false
-                                            currentOnDragStarted(startRoot)
-                                        }
-                                        if (dragging) {
-                                            currentOnDragMoved(rootPt)
+                                            currentOnHoldingChanged(false)
+                                            val rootPt = Offset(
+                                                containerBounds.left + change.position.x,
+                                                containerBounds.top + change.position.y,
+                                            )
+                                            currentOnDragStarted(rootPt, false)
+                                            break
                                         }
                                     }
                                 } finally {
                                     isHoldingWidget = false
-                                    if (!endedCleanly && dragging) {
+                                    currentOnHoldingChanged(false)
+                                    if (!endedCleanly && handedOffToRoot) {
                                         currentOnDragEnded()
                                     }
                                 }
@@ -2367,6 +2410,7 @@ private fun PixelGridWidgetCell(
                             maxDist = 0f
                             dragging = false
                             isHoldingWidget = true
+                            currentOnHoldingChanged(true)
                         }
                         onLongPressDragMove = { lx, ly ->
                             val dist = (Offset(lx, ly) - pressStart).getDistance()
@@ -2375,11 +2419,13 @@ private fun PixelGridWidgetCell(
                             if (!dragging && maxDist >= dragThresholdPx) {
                                 dragging = true
                                 isHoldingWidget = false
+                                currentOnHoldingChanged(false)
                                 currentOnDragStarted(
                                     Offset(
                                         containerBounds.left + pressStart.x,
                                         containerBounds.top + pressStart.y,
                                     ),
+                                    true,
                                 )
                             }
                             if (dragging) {
@@ -2388,6 +2434,7 @@ private fun PixelGridWidgetCell(
                         }
                         onLongPressDragEnd = {
                             isHoldingWidget = false
+                            currentOnHoldingChanged(false)
                             if (dragging) {
                                 dragging = false
                                 currentOnDragEnded()

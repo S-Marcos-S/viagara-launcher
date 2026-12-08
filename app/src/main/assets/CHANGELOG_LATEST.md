@@ -1,4 +1,4 @@
-### 📁 Novidades da Versão v0.61.9
+### 🎯 Novidades da Versão v0.61.10
 
-- **Criação de Pastas por Arraste na Tela Inicial:** Arraste e solte um app sobre outro (na tela inicial ou no Dock) para criar uma pasta instantaneamente, ou solte sobre uma pasta existente para adicioná-lo com prévia visual.
-- **Arrastar Direto da Gaveta de Apps:** Segure e arraste qualquer app da gaveta direto para a grade, Dock ou sobre outro app/pasta, com salvamento atômico de layout e pastas.
+- **Correção Crítica no Toque Longo e Arraste (Apps, Pastas e Now Playing):** Corrigida a detecção invertida de timeout (`withTimeoutOrNull`) que tratava toque longo em apps/pastas/widget Now Playing como toque simples e removido o conflito em que segurar um item abria o menu da tela inicial.
+- **Arraste Contínuo entre Páginas:** Segurar e arrastar apps, pastas ou o widget *Tocando agora* agora funciona diretamente na grade, Dock e entre páginas, incluindo criação de pastas ao soltar um app sobre outro.

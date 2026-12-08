@@ -141,7 +141,6 @@ import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.util.AppUninstallManager
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -1006,46 +1005,35 @@ private fun PixelDrawerAppTile(
             .pointerInput(app.key) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    var movedBeforeTimeout = false
+                    val outcome = awaitLongPressOutcome(
+                        down = down,
+                        longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                        touchSlop = viewConfig.touchSlop,
+                        pass = PointerEventPass.Main,
+                    )
 
-                    val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
-                            if (!change.pressed) return@withTimeoutOrNull null
-                            if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
-                                movedBeforeTimeout = true
-                                return@withTimeoutOrNull false
-                            }
+                    when (outcome) {
+                        TileGestureOutcome.TAP -> {
+                            currentOnClick(itemBounds)
+                            return@awaitEachGesture
                         }
-                    }
-
-                    if (longPressed == null && !movedBeforeTimeout) {
-                        currentOnClick(itemBounds)
-                        return@awaitEachGesture
-                    }
-                    if (longPressed == false || movedBeforeTimeout) {
-                        return@awaitEachGesture
+                        TileGestureOutcome.MOVED -> return@awaitEachGesture
+                        TileGestureOutcome.LONG_PRESS -> Unit
                     }
 
                     HapticUtil.tick(view, hapticsEnabled)
                     isHolding = true
-                    var endedCleanly = false
-                    var handoffToHome = false
                     try {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                endedCleanly = true
                                 currentOnLongClick()
                                 break
                             }
                             change.consume()
                             val dist = (change.position - down.position).getDistance()
                             if (dist >= dragThresholdPx) {
-                                handoffToHome = true
-                                endedCleanly = true
                                 isHolding = false
                                 val currentRoot = Offset(
                                     rootBounds.left + change.position.x,
@@ -1057,9 +1045,6 @@ private fun PixelDrawerAppTile(
                         }
                     } finally {
                         isHolding = false
-                        if (!endedCleanly && !handoffToHome) {
-                            // Gesture cancelled before release or drag handoff
-                        }
                     }
                 }
             }
