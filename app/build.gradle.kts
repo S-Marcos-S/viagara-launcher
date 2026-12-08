@@ -27,7 +27,11 @@ val gitBranchName: String = providers.environmentVariable("GITHUB_REF_NAME").orN
     }.standardOutput.asText.get().trim()
 }.getOrDefault("")
 
-val isBetaBuild: Boolean = gitBranchName == "test" || gitBranchName.startsWith("test/") || gitBranchName.contains("beta")
+val isBetaBuild: Boolean = gitBranchName == "test" ||
+    gitBranchName.startsWith("test/") ||
+    gitBranchName == "pixel-launcher" ||
+    gitBranchName.startsWith("pixel") ||
+    gitBranchName.contains("beta")
 
 val buildTimeMillis: Long = System.currentTimeMillis()
 
