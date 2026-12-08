@@ -473,6 +473,7 @@ fun HomeRoute(
                 },
                 onDoubleTapLock = handleDoubleTapLock,
                 onUpsertFolder = { folder -> scope.launch { app.prefs.upsertFolder(folder) } },
+                onDeleteFolder = { folderId -> scope.launch { app.prefs.deleteFolder(folderId) } },
                 onUpsertFolderAndLayout = { folder, updated ->
                     scope.launch { app.prefs.upsertFolderAndSetPixelHomeLayout(folder, updated) }
                 },
