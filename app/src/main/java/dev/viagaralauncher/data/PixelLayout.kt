@@ -297,6 +297,121 @@ object PixelLayoutEngine {
         }
     }
 
+    /** Places a new app shortcut at the exact target cell if unoccupied and valid. */
+    fun placeAppAt(
+        items: List<PixelGridItem>,
+        appKey: String,
+        targetPage: Int,
+        targetRow: Int,
+        targetCol: Int,
+        cols: Int,
+        rows: Int,
+        atAGlanceEnabled: Boolean,
+    ): List<PixelGridItem>? {
+        val effectiveRow = if (targetPage == DOCK_PAGE) 0 else targetRow
+        if (!canPlaceItem(
+                items = items,
+                page = targetPage,
+                row = effectiveRow,
+                col = targetCol,
+                spanX = 1,
+                spanY = 1,
+                cols = cols,
+                rows = rows,
+                atAGlanceEnabled = atAGlanceEnabled,
+            )
+        ) {
+            return null
+        }
+        return items + PixelGridItem(
+            id = "app_${UUID.randomUUID().toString().take(8)}",
+            type = PixelItemType.APP,
+            page = targetPage,
+            row = effectiveRow,
+            col = targetCol,
+            spanX = 1,
+            spanY = 1,
+            appKey = appKey,
+        )
+    }
+
+    /**
+     * Merges a dragged app ([draggedAppKey], optionally already placed as [draggedItemId])
+     * onto an existing app item ([targetItemId]) to form a new folder at the target's cell.
+     */
+    fun mergeAppsIntoFolder(
+        items: List<PixelGridItem>,
+        draggedItemId: String?,
+        draggedAppKey: String,
+        targetItemId: String,
+        newFolderId: String,
+    ): Pair<List<String>, List<PixelGridItem>>? {
+        if (draggedItemId == targetItemId) return null
+        val target = items.firstOrNull { it.id == targetItemId && it.type == PixelItemType.APP } ?: return null
+        val existingKey = target.appKey ?: return null
+        if (existingKey == draggedAppKey) return null
+
+        val folderApps = listOf(existingKey, draggedAppKey).distinct()
+        val updatedLayout = items
+            .filterNot { draggedItemId != null && it.id == draggedItemId }
+            .map {
+                if (it.id == targetItemId) {
+                    it.copy(
+                        type = PixelItemType.FOLDER,
+                        appKey = null,
+                        folderId = newFolderId,
+                    )
+                } else {
+                    it
+                }
+            }
+        return folderApps to updatedLayout
+    }
+
+    /**
+     * Adds [draggedAppKey] (optionally removing its source grid item [draggedItemId]) into [folder].
+     */
+    fun addAppToFolderLayout(
+        items: List<PixelGridItem>,
+        draggedItemId: String?,
+        draggedAppKey: String,
+        folder: Folder,
+    ): Pair<Folder, List<PixelGridItem>> {
+        val updatedFolder = folder.copy(apps = (folder.apps + draggedAppKey).distinct())
+        val updatedLayout = if (draggedItemId != null) {
+            items.filterNot { it.id == draggedItemId }
+        } else {
+            items
+        }
+        return updatedFolder to updatedLayout
+    }
+
+    /**
+     * Removes [appKeyToRemove] from [folder]. When 1 or fewer apps remain, collapses the folder
+     * back into a single app tile (or removes it if empty) and returns a null [Folder] signal
+     * indicating the folder record should be deleted.
+     */
+    fun removeAppFromFolderLayout(
+        items: List<PixelGridItem>,
+        folder: Folder,
+        appKeyToRemove: String,
+    ): Pair<Folder?, List<PixelGridItem>> {
+        val remaining = folder.apps.filterNot { it == appKeyToRemove }
+        if (remaining.size <= 1) {
+            val survivor = remaining.firstOrNull()
+            val updatedLayout = items.mapNotNull { item ->
+                if (item.folderId == folder.id) {
+                    if (survivor != null) item.copy(type = PixelItemType.APP, appKey = survivor, folderId = null)
+                    else null
+                } else {
+                    item
+                }
+            }
+            return null to updatedLayout
+        }
+        return folder.copy(apps = remaining) to items
+    }
+
     fun resizeWidget(
         items: List<PixelGridItem>,
         itemId: String,

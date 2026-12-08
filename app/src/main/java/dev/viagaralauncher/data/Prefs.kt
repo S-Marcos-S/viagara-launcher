@@ -430,24 +430,32 @@ class Prefs(private val context: Context) {
         }
     }
 
+    private fun MutablePreferences.upsertFolderInPrefs(folder: Folder) {
+        val existing = foldersFromJson(this[Keys.FOLDERS])
+        val updated = if (existing.any { it.id == folder.id }) {
+            existing.map { if (it.id == folder.id) folder else it }
+        } else {
+            existing + folder
+        }
+        this[Keys.FOLDERS] = foldersToJson(updated)
+    }
+
+    private fun MutablePreferences.deleteFolderInPrefs(id: String) {
+        this[Keys.FOLDERS] = foldersToJson(foldersFromJson(this[Keys.FOLDERS]).filterNot { it.id == id })
+        writeFavorites(readFavorites(this).filterNot { it == folderToken(id) })
+    }
+
     /** Creates the folder if [id] is new, otherwise replaces it. */
     suspend fun upsertFolder(folder: Folder) {
         context.dataStore.edit { pref ->
-            val existing = foldersFromJson(pref[Keys.FOLDERS])
-            val updated = if (existing.any { it.id == folder.id }) {
-                existing.map { if (it.id == folder.id) folder else it }
-            } else {
-                existing + folder
-            }
-            pref[Keys.FOLDERS] = foldersToJson(updated)
+            pref.upsertFolderInPrefs(folder)
         }
     }
 
     /** Removes the folder and its row; the apps themselves are untouched. */
     suspend fun deleteFolder(id: String) {
         context.dataStore.edit { pref ->
-            pref[Keys.FOLDERS] = foldersToJson(foldersFromJson(pref[Keys.FOLDERS]).filterNot { it.id == id })
-            pref.writeFavorites(readFavorites(pref).filterNot { it == folderToken(id) })
+            pref.deleteFolderInPrefs(id)
         }
     }
 
@@ -975,6 +983,24 @@ class Prefs(private val context: Context) {
             if (markInitialized) {
                 pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
             }
+        }
+    }
+
+    /** Atomically saves [folder] and updates [items] in one DataStore transaction so pruning never drops a new folder. */
+    suspend fun upsertFolderAndSetPixelHomeLayout(folder: Folder, items: List<PixelGridItem>) {
+        context.dataStore.edit { pref ->
+            pref.upsertFolderInPrefs(folder)
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
+    /** Atomically removes [folderId] and updates [items] in one DataStore transaction. */
+    suspend fun deleteFolderAndSetPixelHomeLayout(folderId: String, items: List<PixelGridItem>) {
+        context.dataStore.edit { pref ->
+            pref.deleteFolderInPrefs(folderId)
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
         }
     }
 

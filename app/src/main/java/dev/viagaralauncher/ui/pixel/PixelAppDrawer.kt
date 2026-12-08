@@ -20,7 +20,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -113,6 +112,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -141,6 +141,7 @@ import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.util.AppUninstallManager
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -171,6 +172,7 @@ fun PixelAppDrawer(
     onDismiss: () -> Unit,
     onLaunch: (AppInfo, Rect?) -> Unit,
     onAddToHome: (AppInfo) -> Unit,
+    onDragStartToHome: (AppInfo, Offset) -> Unit = { _, _ -> },
     onToggleFavorite: (AppInfo) -> Unit,
     onHideApp: (AppInfo) -> Unit,
     onRenameApp: (AppInfo, String?) -> Unit,
@@ -653,6 +655,9 @@ fun PixelAppDrawer(
                                                 HapticUtil.tick(view, hapticsEnabled)
                                                 menuForApp = app
                                             },
+                                            onDragStartToHome = { rootPt ->
+                                                onDragStartToHome(app, rootPt)
+                                            },
                                         )
                                     }
                                     item(span = { GridItemSpan(maxLineSpan) }, key = "suggested_divider") {
@@ -686,6 +691,9 @@ fun PixelAppDrawer(
                                         onLongClick = {
                                             HapticUtil.tick(view, hapticsEnabled)
                                             menuForApp = app
+                                        },
+                                        onDragStartToHome = { rootPt ->
+                                            onDragStartToHome(app, rootPt)
                                         },
                                     )
                                 }
@@ -947,7 +955,6 @@ fun PixelAppDrawer(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PixelDrawerAppTile(
     app: AppInfo,
@@ -957,25 +964,105 @@ private fun PixelDrawerAppTile(
     hapticsEnabled: Boolean,
     onClick: (Rect?) -> Unit,
     onLongClick: () -> Unit,
+    onDragStartToHome: (Offset) -> Unit,
 ) {
+    val view = LocalView.current
+    val viewConfig = LocalViewConfiguration.current
+    val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
+    var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var isHolding by remember { mutableStateOf(false) }
     val clampedIconSize = iconSizeDp.coerceIn(36, 96)
+    val dragThresholdPx = with(density) { 14.dp.toPx() }
+
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val currentOnDragStartToHome by rememberUpdatedState(onDragStartToHome)
+
+    val holdScale by animateFloatAsState(
+        targetValue = if (isHolding) 1.1f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "drawerHoldScale",
+    )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
+            .graphicsLayer {
+                scaleX = holdScale
+                scaleY = holdScale
+            }
             .onGloballyPositioned { coords ->
-                itemBounds = coords.boundsInWindow().let {
-                    Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                val win = coords.boundsInWindow()
+                rootBounds = win
+                itemBounds = Rect(win.left.toInt(), win.top.toInt(), win.right.toInt(), win.bottom.toInt())
+            }
+            .pointerInput(app.key) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var movedBeforeTimeout = false
+
+                    val longPressed = withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                            if (!change.pressed) return@withTimeoutOrNull null
+                            if ((change.position - down.position).getDistance() > viewConfig.touchSlop) {
+                                movedBeforeTimeout = true
+                                return@withTimeoutOrNull false
+                            }
+                        }
+                    }
+
+                    if (longPressed == null && !movedBeforeTimeout) {
+                        currentOnClick(itemBounds)
+                        return@awaitEachGesture
+                    }
+                    if (longPressed == false || movedBeforeTimeout) {
+                        return@awaitEachGesture
+                    }
+
+                    HapticUtil.tick(view, hapticsEnabled)
+                    isHolding = true
+                    var endedCleanly = false
+                    var handoffToHome = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                endedCleanly = true
+                                currentOnLongClick()
+                                break
+                            }
+                            change.consume()
+                            val dist = (change.position - down.position).getDistance()
+                            if (dist >= dragThresholdPx) {
+                                handoffToHome = true
+                                endedCleanly = true
+                                isHolding = false
+                                val currentRoot = Offset(
+                                    rootBounds.left + change.position.x,
+                                    rootBounds.top + change.position.y,
+                                )
+                                currentOnDragStartToHome(currentRoot)
+                                break
+                            }
+                        }
+                    } finally {
+                        isHolding = false
+                        if (!endedCleanly && !handoffToHome) {
+                            // Gesture cancelled before release or drag handoff
+                        }
+                    }
                 }
             }
-            .combinedClickable(
-                onClick = { onClick(itemBounds) },
-                onLongClick = onLongClick,
-            )
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
         Box {

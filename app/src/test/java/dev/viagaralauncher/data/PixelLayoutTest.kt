@@ -319,4 +319,134 @@ class PixelLayoutTest {
         assertEquals(0, after.first { it.id == "p0" }.page)
         assertEquals(1, after.first { it.id == "p2" }.page)
     }
+
+    @Test
+    fun `placeAppAt places app in free cell or dock and blocks occupied cell`() {
+        val occupied = PixelGridItem(
+            id = "a1",
+            type = PixelItemType.APP,
+            page = 0,
+            row = 1,
+            col = 1,
+            appKey = "p/1",
+        )
+        val placed = PixelLayoutEngine.placeAppAt(
+            items = listOf(occupied),
+            appKey = "p/2",
+            targetPage = 0,
+            targetRow = 2,
+            targetCol = 2,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(placed)
+        assertEquals(2, placed!!.size)
+        assertEquals("p/2", placed.last().appKey)
+
+        val blocked = PixelLayoutEngine.placeAppAt(
+            items = listOf(occupied),
+            appKey = "p/2",
+            targetPage = 0,
+            targetRow = 1,
+            targetCol = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNull(blocked)
+
+        val dockPlaced = PixelLayoutEngine.placeAppAt(
+            items = listOf(occupied),
+            appKey = "p/3",
+            targetPage = PixelLayoutEngine.DOCK_PAGE,
+            targetRow = 0,
+            targetCol = 0,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(dockPlaced)
+        assertEquals(PixelLayoutEngine.DOCK_PAGE, dockPlaced!!.last().page)
+        assertEquals(0, dockPlaced.last().col)
+    }
+
+    @Test
+    fun `mergeAppsIntoFolder converts target app to folder and removes dragged workspace app`() {
+        val target = PixelGridItem(id = "t1", type = PixelItemType.APP, page = 0, row = 1, col = 0, appKey = "app/A")
+        val dragged = PixelGridItem(id = "d1", type = PixelItemType.APP, page = 0, row = 1, col = 1, appKey = "app/B")
+
+        val merged = PixelLayoutEngine.mergeAppsIntoFolder(
+            items = listOf(target, dragged),
+            draggedItemId = "d1",
+            draggedAppKey = "app/B",
+            targetItemId = "t1",
+            newFolderId = "px_test1",
+        )
+        assertNotNull(merged)
+        assertEquals(listOf("app/A", "app/B"), merged!!.first)
+        assertEquals(1, merged.second.size)
+        val folderItem = merged.second.single()
+        assertEquals(PixelItemType.FOLDER, folderItem.type)
+        assertEquals("px_test1", folderItem.folderId)
+        assertNull(folderItem.appKey)
+    }
+
+    @Test
+    fun `mergeAppsIntoFolder works from drawer and blocks merging identical app key`() {
+        val target = PixelGridItem(id = "t1", type = PixelItemType.APP, page = 0, row = 2, col = 1, appKey = "app/A")
+
+        val selfMerge = PixelLayoutEngine.mergeAppsIntoFolder(
+            items = listOf(target),
+            draggedItemId = null,
+            draggedAppKey = "app/A",
+            targetItemId = "t1",
+            newFolderId = "px_self",
+        )
+        assertNull(selfMerge)
+
+        val drawerMerge = PixelLayoutEngine.mergeAppsIntoFolder(
+            items = listOf(target),
+            draggedItemId = null,
+            draggedAppKey = "app/C",
+            targetItemId = "t1",
+            newFolderId = "px_drawer",
+        )
+        assertNotNull(drawerMerge)
+        assertEquals(listOf("app/A", "app/C"), drawerMerge!!.first)
+        assertEquals("px_drawer", drawerMerge.second.single().folderId)
+    }
+
+    @Test
+    fun `addAppToFolderLayout appends unique app and removes source workspace item`() {
+        val folder = Folder(id = "f1", name = "Social", apps = listOf("app/A", "app/B"))
+        val folderItem = PixelGridItem(id = "fi", type = PixelItemType.FOLDER, page = 0, row = 1, col = 0, folderId = "f1")
+        val dragged = PixelGridItem(id = "d1", type = PixelItemType.APP, page = 0, row = 2, col = 0, appKey = "app/C")
+
+        val (updatedFolder, updatedLayout) = PixelLayoutEngine.addAppToFolderLayout(
+            items = listOf(folderItem, dragged),
+            draggedItemId = "d1",
+            draggedAppKey = "app/C",
+            folder = folder,
+        )
+        assertEquals(listOf("app/A", "app/B", "app/C"), updatedFolder.apps)
+        assertEquals(listOf("fi"), updatedLayout.map { it.id })
+    }
+
+    @Test
+    fun `removeAppFromFolderLayout collapses folder to single app when one remains`() {
+        val folder = Folder(id = "f1", name = "Apps", apps = listOf("app/A", "app/B"))
+        val folderItem = PixelGridItem(id = "fi", type = PixelItemType.FOLDER, page = 0, row = 1, col = 0, folderId = "f1")
+
+        val (updatedFolder, updatedLayout) = PixelLayoutEngine.removeAppFromFolderLayout(
+            items = listOf(folderItem),
+            folder = folder,
+            appKeyToRemove = "app/A",
+        )
+        assertNull(updatedFolder)
+        val collapsed = updatedLayout.single()
+        assertEquals(PixelItemType.APP, collapsed.type)
+        assertEquals("app/B", collapsed.appKey)
+        assertNull(collapsed.folderId)
+    }
 }

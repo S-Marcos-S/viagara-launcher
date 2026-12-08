@@ -473,7 +473,12 @@ fun HomeRoute(
                 },
                 onDoubleTapLock = handleDoubleTapLock,
                 onUpsertFolder = { folder -> scope.launch { app.prefs.upsertFolder(folder) } },
-                onDeleteFolder = { folderId -> scope.launch { app.prefs.deleteFolder(folderId) } },
+                onUpsertFolderAndLayout = { folder, updated ->
+                    scope.launch { app.prefs.upsertFolderAndSetPixelHomeLayout(folder, updated) }
+                },
+                onDeleteFolderAndLayout = { folderId, updated ->
+                    scope.launch { app.prefs.deleteFolderAndSetPixelHomeLayout(folderId, updated) }
+                },
                 onRemoveWidget = { wid -> widgetActions.onRemoveWidget(wid) },
                 onOpenAgenda = { showAgendaSheet = !showAgendaSheet },
                 onOpenSearch = { onNavigate("search") },
