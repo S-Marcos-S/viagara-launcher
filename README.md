@@ -26,8 +26,10 @@
 <p align="center">
   <a href="#personalizacao">Personalização</a> •
   <a href="#pesquisa">Pesquisa</a> •
+  <a href="#agenda">Agenda</a> •
   <a href="#papeis-de-parede">Wallpapers</a> •
-  <a href="monitor-de-apps">Monitor</a> •
+  <a href="#monitor-de-apps">Monitor</a> •
+  <a href="#gerenciador-de-processos">Processos</a> •
   <a href="#recursos">Recursos</a> •
   <a href="#download">Download</a> •
   <a href="#documentacao">Documentação</a>
@@ -63,6 +65,19 @@
 
 ---
 
+<a id="agenda"></a>
+##  Agenda & Tarefas
+
+<p align="center">
+  <img src="docs/screenshots/screenshot_agenda.png" width="75%" alt="Agenda e Tarefas" />
+</p>
+
+- **Gestão Completa:** Organize compromissos, tarefas, eventos, notas e aniversários em um painel rápido direto da tela inicial.
+- **Filtros & Busca Instantânea:** Alterne entre **Todos**, **Tarefas**, **Eventos**, **Notas** e **Aniversários**, ou pesquise agendamentos, feriados e datas.
+- **Recorrência & Sincronização:** Suporte a repetições, notificações e sincronização com os calendários do dispositivo.
+
+---
+
 <a id="papeis-de-parede"></a>
 ##  Repositório de Papéis de Parede
 
@@ -80,7 +95,7 @@
 <a id="monitor-de-apps"></a>
 ##  Monitor de Aplicativos
 <p align="center">
-  <img src="docs\screenshots\screenshot_inspection_center.png" width="75%" alt="Monitor de Aplicativos (Root)"/>
+  <img src="docs/screenshots/screenshot_inspection_center.png" width="75%" alt="Monitor de Aplicativos (Root)" />
 </p>
 
 - **Inspecione o que seus apps fazem** Veja consumo de CPU, RAM, Bateria e muito mais.
@@ -89,10 +104,22 @@
 
 ---
 
+<a id="gerenciador-de-processos"></a>
+##  Gerenciador de Processos
+
+<p align="center">
+  <img src="docs/screenshots/screenshot_process_manager.png" width="75%" alt="Gerenciador de Processos" />
+</p>
+
+- **Monitoramento ao Vivo:** Acompanhe em tempo real aplicativos em **1º Plano**, processos em **2º Plano** e processos do **Sistema**.
+- **Telemetria Detalhada:** Visualize uso de **CPU (%)**, consumo de **RAM (MB)**, **PID** e nível de **impacto energético** de cada processo.
+- **Busca & Controle Rápido:** Pesquise por nome do app, pacote ou PID e finalize tarefas diretamente (com suporte via **Root** ou **Shizuku**).
+
+---
+
 <a id="recursos"></a>
 ##  Outros Recursos
 
-- **Agenda & Tarefas:** Compromissos, tarefas com repetições e sincronização com calendários.
 - **Superusuário (Opcional):** Instalação silenciosa de atualizações e visualizador de áudio nativo via root.
 - **Backup & Restauração:** Salve e recupere suas configurações facilmente em arquivo JSON.
 - **Atualizador Embutido:** Notificação de novidades e atualização direta pelo app via GitHub Releases.
