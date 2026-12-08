@@ -25,6 +25,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     var onLongPressDragStart: ((x: Float, y: Float) -> Unit)? = null
     var onLongPressDragMove: ((x: Float, y: Float) -> Unit)? = null
     var onLongPressDragEnd: (() -> Unit)? = null
+    var onLongPressDragCancel: (() -> Unit)? = null
 
     private var longPressFired = false
     private var lastX = 0f
@@ -52,9 +53,13 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
         if (longPressFired) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> onLongPressDragMove?.invoke(lastX, lastY)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                MotionEvent.ACTION_UP -> {
                     longPressFired = false
                     onLongPressDragEnd?.invoke()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    longPressFired = false
+                    (onLongPressDragCancel ?: onLongPressDragEnd)?.invoke()
                 }
             }
         }

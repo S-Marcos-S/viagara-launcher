@@ -21,6 +21,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,7 +67,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -91,7 +91,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -99,6 +101,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -174,7 +177,24 @@ private data class PixelDragState(
     val isDraggingActive: Boolean,
     val isFromDrawer: Boolean = false,
     val isNativeWidget: Boolean = false,
+    val widgetPreviewBitmap: ImageBitmap? = null,
+    val widgetWidthPx: Float = 0f,
+    val widgetHeightPx: Float = 0f,
 )
+
+private fun captureViewBitmap(view: android.view.View): ImageBitmap? {
+    if (view.width <= 0 || view.height <= 0) return null
+    return runCatching {
+        val bmp = android.graphics.Bitmap.createBitmap(
+            view.width,
+            view.height,
+            android.graphics.Bitmap.Config.ARGB_8888,
+        )
+        val canvas = android.graphics.Canvas(bmp)
+        view.draw(canvas)
+        bmp.asImageBitmap()
+    }.getOrNull()
+}
 
 internal enum class TileGestureOutcome {
     TAP,
@@ -320,10 +340,19 @@ fun PixelHomeScreen(
     var inspectorTarget by remember { mutableStateOf<AppInspectionTarget?>(null) }
 
     var resizingWidgetId by remember { mutableStateOf<String?>(null) }
+    var resizeActivityTick by remember { mutableIntStateOf(0) }
     var movingWidgetId by remember { mutableStateOf<String?>(null) }
     var isHoldingAnyTile by remember { mutableStateOf(false) }
     var dragState by remember { mutableStateOf<PixelDragState?>(null) }
     var showTrailingBlankPage by remember { mutableStateOf(false) }
+
+    // Automatically hide widget resize borders after a short grace period of inactivity
+    LaunchedEffect(resizingWidgetId, resizeActivityTick) {
+        if (resizingWidgetId != null) {
+            delay(4500L)
+            resizingWidgetId = null
+        }
+    }
 
     // Bounds recorded in window coordinates for precise hit-testing during drag & drop
     var rootOffsetInWindow by remember { mutableStateOf(Offset.Zero) }
@@ -396,18 +425,22 @@ fun PixelHomeScreen(
         }
     }
 
-    // Auto-flip pager when dragging near left/right edge of screen
+    // Auto-flip pager when dragging near left/right edge of screen (keyed on discrete edge zone so finger jitter never resets delay)
     val isDraggingActive = dragState?.isDraggingActive == true
+    val edgeMarginPx = with(density) { 48.dp.toPx() }
     val dragX = dragState?.pointerInRoot?.x ?: -1f
-    LaunchedEffect(isDraggingActive, dragX, viewportSize.width, pagerState.currentPage, effectivePageCount) {
-        if (!isDraggingActive || viewportSize.width <= 0) return@LaunchedEffect
-        val edgeMarginPx = with(density) { 42.dp.toPx() }
-        if (dragX in 0f..edgeMarginPx && pagerState.currentPage > 0) {
-            delay(420L)
-            pagerState.animateScrollToPage(pagerState.currentPage - 1)
-        } else if (dragX >= viewportSize.width - edgeMarginPx && pagerState.currentPage < effectivePageCount - 1) {
-            delay(420L)
-            pagerState.animateScrollToPage(pagerState.currentPage + 1)
+    val edgeFlipDir = when {
+        !isDraggingActive || viewportSize.width <= 0 || dragX < 0f -> 0
+        dragX <= edgeMarginPx && pagerState.currentPage > 0 -> -1
+        dragX >= viewportSize.width - edgeMarginPx && pagerState.currentPage < effectivePageCount - 1 -> 1
+        else -> 0
+    }
+    LaunchedEffect(edgeFlipDir, pagerState.currentPage, effectivePageCount) {
+        if (edgeFlipDir == 0) return@LaunchedEffect
+        delay(380L)
+        val targetPage = (pagerState.currentPage + edgeFlipDir).coerceIn(0, effectivePageCount - 1)
+        if (targetPage != pagerState.currentPage) {
+            pagerState.animateScrollToPage(targetPage)
         }
     }
 
@@ -464,17 +497,31 @@ fun PixelHomeScreen(
                 }
 
                 workspaceBoundsInRoot != androidx.compose.ui.geometry.Rect.Zero &&
-                    workspaceBoundsInRoot.contains(pt) -> {
+                    pt.y in workspaceBoundsInRoot.top..workspaceBoundsInRoot.bottom -> {
+                    val clampedX = pt.x.coerceIn(workspaceBoundsInRoot.left, (workspaceBoundsInRoot.right - 1f).coerceAtLeast(workspaceBoundsInRoot.left))
                     val page = pagerState.currentPage
                     val cellW = (workspaceBoundsInRoot.width / gridSize.cols).coerceAtLeast(1f)
                     val cellH = (workspaceBoundsInRoot.height / gridSize.rows).coerceAtLeast(1f)
-                    val col = ((pt.x - workspaceBoundsInRoot.left) / cellW).toInt()
-                        .coerceIn(0, (gridSize.cols - state.item.spanX).coerceAtLeast(0))
                     val minRow = PixelLayoutEngine.reservedTopRows(page, showAtAGlance)
+                    val maxCol = (gridSize.cols - state.item.spanX).coerceAtLeast(0)
                     val maxRow = (gridSize.rows - state.item.spanY).coerceAtLeast(minRow)
-                    val row = ((pt.y - workspaceBoundsInRoot.top) / cellH).toInt().coerceIn(minRow, maxRow)
 
-                    val hoveredCol = ((pt.x - workspaceBoundsInRoot.left) / cellW).toInt().coerceIn(0, gridSize.cols - 1)
+                    val col = if (state.item.spanX > 1) {
+                        (((clampedX - workspaceBoundsInRoot.left) / cellW) - (state.item.spanX * 0.5f))
+                            .roundToInt()
+                            .coerceIn(0, maxCol)
+                    } else {
+                        ((clampedX - workspaceBoundsInRoot.left) / cellW).toInt().coerceIn(0, maxCol)
+                    }
+                    val row = if (state.item.spanY > 1) {
+                        (((pt.y - workspaceBoundsInRoot.top) / cellH) - (state.item.spanY * 0.5f))
+                            .roundToInt()
+                            .coerceIn(minRow, maxRow)
+                    } else {
+                        ((pt.y - workspaceBoundsInRoot.top) / cellH).toInt().coerceIn(minRow, maxRow)
+                    }
+
+                    val hoveredCol = ((clampedX - workspaceBoundsInRoot.left) / cellW).toInt().coerceIn(0, gridSize.cols - 1)
                     val hoveredRow = ((pt.y - workspaceBoundsInRoot.top) / cellH).toInt().coerceIn(minRow, gridSize.rows - 1)
                     val existing = PixelLayoutEngine.findItemAt(
                         items = layoutItems,
@@ -615,8 +662,15 @@ fun PixelHomeScreen(
                         )
                         if (moved != null) {
                             onUpdateLayout(moved)
+                            if (dragged.type == PixelItemType.WIDGET) {
+                                resizingWidgetId = dragged.id
+                                resizeActivityTick++
+                            }
                         }
                     }
+                } else if (dragged.type == PixelItemType.WIDGET) {
+                    resizingWidgetId = dragged.id
+                    resizeActivityTick++
                 }
             }
 
@@ -807,7 +861,7 @@ fun PixelHomeScreen(
                     HorizontalPager(
                         state = pagerState,
                         beyondViewportPageCount = 1,
-                        userScrollEnabled = dragState?.isDraggingActive != true && resizingWidgetId == null,
+                        userScrollEnabled = dragState?.isDraggingActive != true,
                         modifier = Modifier.fillMaxSize(),
                     ) { pageIndex ->
                         val pageItems = remember(layoutItems, pageIndex) {
@@ -1097,7 +1151,7 @@ fun PixelHomeScreen(
                                                         isHoldingAnyTile = false
                                                         widgetMenuForItem = item
                                                     },
-                                                    onDragStarted = { rootPt, isNativeWidget ->
+                                                    onDragStarted = { rootPt, isNativeWidget, previewBitmap, widthPx, heightPx ->
                                                         isHoldingAnyTile = false
                                                         resizingWidgetId = null
                                                         dragState = PixelDragState(
@@ -1106,13 +1160,20 @@ fun PixelHomeScreen(
                                                             startPointerInRoot = rootPt,
                                                             isDraggingActive = true,
                                                             isNativeWidget = isNativeWidget,
+                                                            widgetPreviewBitmap = previewBitmap,
+                                                            widgetWidthPx = widthPx,
+                                                            widgetHeightPx = heightPx,
                                                         )
                                                     },
                                                     onDragMoved = { rootPt ->
                                                         dragState = dragState?.copy(pointerInRoot = rootPt)
                                                     },
                                                     onDragEnded = { finishActiveDrag() },
+                                                    onWidgetDragCancelHandOff = {
+                                                        dragState = dragState?.copy(isNativeWidget = false)
+                                                    },
                                                     onResizeStep = { dCol, dRow, dSpanX, dSpanY ->
+                                                        resizeActivityTick++
                                                         val resized = PixelLayoutEngine.resizeWidget(
                                                             items = layoutItems,
                                                             itemId = item.id,
@@ -1129,6 +1190,7 @@ fun PixelHomeScreen(
                                                             onUpdateLayout(resized)
                                                         }
                                                     },
+                                                    onResizeInteraction = { resizeActivityTick++ },
                                                     onFinishResize = { resizingWidgetId = null },
                                                 )
                                             }
@@ -1576,12 +1638,11 @@ fun PixelHomeScreen(
             label = "dragLiftScale",
         )
         if (ghostDrag != null && ghostDrag.isDraggingActive) {
-            val halfW = with(density) {
-                if (ghostDrag.item.type == PixelItemType.WIDGET) 88.dp.toPx() else (iconSizeDp.dp * 0.65f).toPx()
-            }
-            val halfH = with(density) {
-                if (ghostDrag.item.type == PixelItemType.WIDGET) 46.dp.toPx() else (iconSizeDp.dp * 0.65f).toPx()
-            }
+            val isWidget = ghostDrag.item.type == PixelItemType.WIDGET
+            val widgetW = if (ghostDrag.widgetWidthPx > 0f) ghostDrag.widgetWidthPx else with(density) { 180.dp.toPx() }
+            val widgetH = if (ghostDrag.widgetHeightPx > 0f) ghostDrag.widgetHeightPx else with(density) { 96.dp.toPx() }
+            val halfW = if (isWidget) widgetW * 0.5f else with(density) { (iconSizeDp.dp * 0.65f).toPx() }
+            val halfH = if (isWidget) widgetH * 0.5f else with(density) { (iconSizeDp.dp * 0.65f).toPx() }
             Box(
                 modifier = Modifier
                     .zIndex(40f)
@@ -1592,9 +1653,9 @@ fun PixelHomeScreen(
                         )
                     }
                     .graphicsLayer {
-                        scaleX = dragLiftScale
-                        scaleY = dragLiftScale
-                        alpha = 0.92f
+                        scaleX = if (isWidget) 1.03f else dragLiftScale
+                        scaleY = if (isWidget) 1.03f else dragLiftScale
+                        alpha = 0.94f
                     },
             ) {
                 when (ghostDrag.item.type) {
@@ -1615,51 +1676,52 @@ fun PixelHomeScreen(
                     }
 
                     PixelItemType.WIDGET -> {
-                        val info = remember(ghostDrag.item.widgetId) {
-                            runCatching { appWidgetManager.getAppWidgetInfo(ghostDrag.item.widgetId) }.getOrNull()
+                        val wDp = with(density) { widgetW.toDp() }
+                        val hDp = with(density) { widgetH.toDp() }
+                        val isNowPlayingGhost = remember(ghostDrag.item.widgetId) {
+                            runCatching {
+                                appWidgetManager.getAppWidgetInfo(ghostDrag.item.widgetId)?.provider?.className ==
+                                    NowPlayingAppWidgetProvider::class.java.name
+                            }.getOrDefault(false)
                         }
-                        val widgetLabel = remember(info) {
-                            info?.loadLabel(context.packageManager)
-                                ?: context.getString(R.string.pixel_widget_options)
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(22.dp),
-                            color = colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                            border = BorderStroke(2.dp, colorScheme.primary),
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .width(176.dp)
-                                .height(92.dp)
-                                .shadow(14.dp, RoundedCornerShape(22.dp)),
+                                .size(wDp, hDp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .border(2.dp, colorScheme.primary.copy(alpha = 0.85f), RoundedCornerShape(18.dp)),
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Widgets,
+                            when {
+                                ghostDrag.widgetPreviewBitmap != null -> {
+                                    Image(
+                                        bitmap = ghostDrag.widgetPreviewBitmap,
                                         contentDescription = null,
-                                        tint = colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "${ghostDrag.item.spanX}×${ghostDrag.item.spanY}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colorScheme.primary,
+                                        contentScale = ContentScale.FillBounds,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = widgetLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+
+                                isNowPlayingGhost -> {
+                                    NowPlayingWidget(
+                                        heightDp = hDp.value.toInt().coerceAtLeast(48),
+                                        iconSizeDp = iconSizeDp.coerceIn(40, 56),
+                                        labelSizeSp = 14,
+                                        contentColor = contentColor,
+                                        alignRight = false,
+                                        editMode = true,
+                                        audioVisualizerEnabled = false,
+                                        enableSwipeToDismiss = false,
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                    )
+                                }
+
+                                else -> {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.35f)),
+                                    )
+                                }
                             }
                         }
                     }
@@ -2229,10 +2291,12 @@ private fun PixelGridWidgetCell(
     cellH: Float,
     onHoldingChanged: (Boolean) -> Unit = {},
     onLongPressMenu: () -> Unit,
-    onDragStarted: (Offset, isNativeWidget: Boolean) -> Unit,
+    onDragStarted: (Offset, isNativeWidget: Boolean, previewBitmap: ImageBitmap?, widthPx: Float, heightPx: Float) -> Unit,
     onDragMoved: (Offset) -> Unit,
     onDragEnded: () -> Unit,
+    onWidgetDragCancelHandOff: () -> Unit = {},
     onResizeStep: (dCol: Int, dRow: Int, dSpanX: Int, dSpanY: Int) -> Unit,
+    onResizeInteraction: () -> Unit = {},
     onFinishResize: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -2272,6 +2336,8 @@ private fun PixelGridWidgetCell(
     val currentOnDragStarted by rememberUpdatedState(onDragStarted)
     val currentOnDragMoved by rememberUpdatedState(onDragMoved)
     val currentOnDragEnded by rememberUpdatedState(onDragEnded)
+    val currentOnWidgetDragCancelHandOff by rememberUpdatedState(onWidgetDragCancelHandOff)
+    val currentOnResizeInteraction by rememberUpdatedState(onResizeInteraction)
 
     Box(
         modifier = Modifier
@@ -2337,7 +2403,13 @@ private fun PixelGridWidgetCell(
                                                 containerBounds.left + change.position.x,
                                                 containerBounds.top + change.position.y,
                                             )
-                                            currentOnDragStarted(rootPt, false)
+                                            currentOnDragStarted(
+                                                rootPt,
+                                                false,
+                                                null,
+                                                containerBounds.width,
+                                                containerBounds.height,
+                                            )
                                             break
                                         }
                                     }
@@ -2389,6 +2461,7 @@ private fun PixelGridWidgetCell(
                     var pressStart = Offset.Zero
                     var maxDist = 0f
                     var dragging = false
+                    val winLoc = IntArray(2)
 
                     LongPressFrameLayout(ctx).apply {
                         clipChildren = false
@@ -2413,17 +2486,19 @@ private fun PixelGridWidgetCell(
                         onLongPressDragMove = { lx, ly ->
                             val dist = (Offset(lx, ly) - pressStart).getDistance()
                             if (dist > maxDist) maxDist = dist
-                            val rootPt = Offset(containerBounds.left + lx, containerBounds.top + ly)
+                            getLocationInWindow(winLoc)
+                            val rootPt = Offset(winLoc[0].toFloat() + lx, winLoc[1].toFloat() + ly)
                             if (!dragging && maxDist >= dragThresholdPx) {
                                 dragging = true
                                 isHoldingWidget = false
                                 currentOnHoldingChanged(false)
+                                val snapshot = hostView?.let { captureViewBitmap(it) }
                                 currentOnDragStarted(
-                                    Offset(
-                                        containerBounds.left + pressStart.x,
-                                        containerBounds.top + pressStart.y,
-                                    ),
+                                    rootPt,
                                     true,
+                                    snapshot,
+                                    width.toFloat().coerceAtLeast(containerBounds.width),
+                                    height.toFloat().coerceAtLeast(containerBounds.height),
                                 )
                             }
                             if (dragging) {
@@ -2438,6 +2513,14 @@ private fun PixelGridWidgetCell(
                                 currentOnDragEnded()
                             } else {
                                 currentOnLongPressMenu()
+                            }
+                        }
+                        onLongPressDragCancel = {
+                            isHoldingWidget = false
+                            currentOnHoldingChanged(false)
+                            if (dragging) {
+                                dragging = false
+                                currentOnWidgetDragCancelHandOff()
                             }
                         }
                     }
@@ -2548,7 +2631,10 @@ private fun PixelGridWidgetCell(
                         alignment = Alignment.CenterEnd,
                         cellStepPx = cellW,
                         horizontal = true,
-                        onPullDelta = { activePullRightPx = it },
+                        onPullDelta = {
+                            activePullRightPx = it
+                            currentOnResizeInteraction()
+                        },
                         onStep = { step -> onResizeStep(0, 0, step, 0) },
                     )
                     // Left Border Pill Handle
@@ -2556,7 +2642,10 @@ private fun PixelGridWidgetCell(
                         alignment = Alignment.CenterStart,
                         cellStepPx = cellW,
                         horizontal = true,
-                        onPullDelta = { activePullLeftPx = it },
+                        onPullDelta = {
+                            activePullLeftPx = it
+                            currentOnResizeInteraction()
+                        },
                         onStep = { step -> onResizeStep(step, 0, -step, 0) },
                     )
                     // Bottom Border Pill Handle
@@ -2564,7 +2653,10 @@ private fun PixelGridWidgetCell(
                         alignment = Alignment.BottomCenter,
                         cellStepPx = cellH,
                         horizontal = false,
-                        onPullDelta = { activePullBottomPx = it },
+                        onPullDelta = {
+                            activePullBottomPx = it
+                            currentOnResizeInteraction()
+                        },
                         onStep = { step -> onResizeStep(0, 0, 0, step) },
                     )
                     // Top Border Pill Handle
@@ -2572,7 +2664,10 @@ private fun PixelGridWidgetCell(
                         alignment = Alignment.TopCenter,
                         cellStepPx = cellH,
                         horizontal = false,
-                        onPullDelta = { activePullTopPx = it },
+                        onPullDelta = {
+                            activePullTopPx = it
+                            currentOnResizeInteraction()
+                        },
                         onStep = { step -> onResizeStep(0, step, 0, -step) },
                     )
                 }

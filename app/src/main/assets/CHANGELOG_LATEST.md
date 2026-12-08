@@ -1,3 +1,4 @@
-### 🎵 Novidades da Versão v0.61.11
+### 🧩 Novidades da Versão v0.61.12
 
-- **Ocultação Automática do Widget Now Playing:** Quando nenhuma música estiver tocando ou pausada (ou quando o player for parado), o widget *Tocando agora* desaparece completamente da tela inicial sem exibir barra de progresso nem placeholder, retornando automaticamente ao iniciar nova reprodução.
+- **Arraste Real de Widgets e Troca de Página:** Ao segurar e arrastar qualquer widget, o próprio widget flutua sob o dedo (sem o card de proporção `2×2`), corrigido o avanço de borda entre páginas (inclusive para página nova) e o rastreamento contínuo via coordenadas de janela.
+- **Redimensionamento Integrado ao Arraste:** Ao soltar um widget, as bordas e alças de redimensionamento aparecem automaticamente por alguns segundos para ajuste imediato (e somem após inatividade ou ao tocar fora/em concluir).
