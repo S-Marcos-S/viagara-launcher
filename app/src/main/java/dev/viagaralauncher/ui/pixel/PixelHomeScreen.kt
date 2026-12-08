@@ -814,13 +814,11 @@ fun PixelHomeScreen(
                 }
             },
     ) {
-        val homeAlpha = drawerClosedFraction.value.coerceIn(0f, 1f)
-
         // Keep workspace composed underneath drawer so AppWidgetHostViews never lose layout
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (homeAlpha < 0.999f) Modifier.graphicsLayer { alpha = homeAlpha } else Modifier)
+                .graphicsLayer { alpha = drawerClosedFraction.value.coerceIn(0f, 1f) }
                 .then(
                     if (drawerVisible) {
                         Modifier.pointerInput(Unit) {
@@ -1565,7 +1563,7 @@ fun PixelHomeScreen(
             hapticsEnabled = hapticsEnabled,
             appInspectorEnabled = appInspectorEnabled,
             dimWallpaperAlpha = dimWallpaperAlpha,
-            closedFraction = drawerClosedFraction.value,
+            closedFractionProvider = { drawerClosedFraction.value },
             onDragFractionDeltaPx = ::snapDrawerByPx,
             onSettleDrawer = ::settleDrawer,
             onDismiss = { settleDrawer(false) },

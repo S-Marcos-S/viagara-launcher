@@ -82,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,8 +105,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
@@ -165,7 +168,7 @@ fun PixelAppDrawer(
     hapticsEnabled: Boolean,
     appInspectorEnabled: Boolean,
     dimWallpaperAlpha: Float,
-    closedFraction: Float,
+    closedFractionProvider: () -> Float,
     onDragFractionDeltaPx: (Float) -> Unit,
     onSettleDrawer: (open: Boolean, initialVelFraction: Float) -> Unit,
     onDismiss: () -> Unit,
@@ -206,7 +209,10 @@ fun PixelAppDrawer(
     var viewportHeightPx by remember { mutableIntStateOf(1) }
     var pullingDrawerDown by remember { mutableStateOf(false) }
     var gestureStartedAtTop by remember { mutableStateOf(false) }
-    val currentClosedFraction by rememberUpdatedState(closedFraction)
+    val currentClosedFractionProvider by rememberUpdatedState(closedFractionProvider)
+    val isDrawerClosed by remember {
+        derivedStateOf { currentClosedFractionProvider() >= 0.999f }
+    }
 
     val pagerState = rememberPagerState(pageCount = { if (processesAvailable) 2 else 1 })
 
@@ -222,8 +228,8 @@ fun PixelAppDrawer(
         }
     }
 
-    LaunchedEffect(closedFraction) {
-        if (closedFraction >= 0.995f && !visible) {
+    LaunchedEffect(isDrawerClosed, visible) {
+        if (isDrawerClosed && !visible) {
             gridState.scrollToItem(0)
         }
     }
@@ -263,14 +269,15 @@ fun PixelAppDrawer(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 gestureStartedAtTop = false
-                if (pullingDrawerDown || currentClosedFraction > 0.001f) {
+                val cf = currentClosedFractionProvider()
+                if (pullingDrawerDown || cf > 0.001f) {
                     pullingDrawerDown = false
                     val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
                     val velFrac = available.y / vh
                     val shouldClose = when {
                         available.y > 550f -> true
                         available.y < -550f -> false
-                        else -> currentClosedFraction > 0.22f
+                        else -> cf > 0.22f
                     }
                     onSettleDrawer(!shouldClose, velFrac)
                     return available
@@ -280,7 +287,7 @@ fun PixelAppDrawer(
         }
     }
 
-    if (!visible && closedFraction >= 0.999f) return
+    if (!visible && isDrawerClosed) return
 
     BackHandler(enabled = visible) {
         when {
@@ -333,9 +340,6 @@ fun PixelAppDrawer(
     var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
     var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
 
-    val openFraction = (1f - closedFraction).coerceIn(0f, 1f)
-    val drawerAlpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
-
     val surfaceBg = if (isGlassActive) {
         dynamicSurfaceColor(alpha = 0.88f)
     } else {
@@ -347,8 +351,10 @@ fun PixelAppDrawer(
             .fillMaxSize()
             .onSizeChanged { viewportHeightPx = it.height.coerceAtLeast(1) }
             .graphicsLayer {
-                alpha = drawerAlpha
-                translationY = closedFraction * viewportHeightPx
+                val cf = currentClosedFractionProvider()
+                val openFraction = (1f - cf).coerceIn(0f, 1f)
+                alpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
+                translationY = cf * viewportHeightPx
             }
             .background(surfaceBg),
     ) {
@@ -383,7 +389,7 @@ fun PixelAppDrawer(
                                             val shouldClose = when {
                                                 vy > 550f -> true
                                                 vy < -550f -> false
-                                                else -> currentClosedFraction > 0.22f
+                                                else -> currentClosedFractionProvider() > 0.22f
                                             }
                                             onSettleDrawer(!shouldClose, velFrac)
                                             break
@@ -601,15 +607,33 @@ fun PixelAppDrawer(
                             }
                         } else {
                             val navPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(cols.coerceIn(4, 6)),
-                                state = gridState,
-                                contentPadding = PaddingValues(
+                            val gridContentPadding = remember(navPadding) {
+                                PaddingValues(
                                     start = 12.dp,
                                     end = 28.dp,
                                     top = 8.dp,
                                     bottom = navPadding + 24.dp,
-                                ),
+                                )
+                            }
+                            val currentOnLaunch by rememberUpdatedState(onLaunch)
+                            val currentOnDragStartToHome by rememberUpdatedState(onDragStartToHome)
+                            val handleTileClick = remember {
+                                { targetApp: AppInfo, bounds: Rect? -> currentOnLaunch(targetApp, bounds) }
+                            }
+                            val handleTileLongClick = remember(view, hapticsEnabled) {
+                                { targetApp: AppInfo ->
+                                    HapticUtil.tick(view, hapticsEnabled)
+                                    menuForApp = targetApp
+                                }
+                            }
+                            val handleTileDragToHome = remember {
+                                { targetApp: AppInfo, rootPt: Offset -> currentOnDragStartToHome(targetApp, rootPt) }
+                            }
+
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(cols.coerceIn(4, 6)),
+                                state = gridState,
+                                contentPadding = gridContentPadding,
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
@@ -629,7 +653,11 @@ fun PixelAppDrawer(
                                     .nestedScroll(nestedScrollConnection),
                             ) {
                                 if (suggestedApps.isNotEmpty()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "suggested_header") {
+                                    item(
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        key = "suggested_header",
+                                        contentType = "header",
+                                    ) {
                                         Text(
                                             text = stringResource(R.string.pixel_drawer_suggested),
                                             style = MaterialTheme.typography.labelMedium,
@@ -641,6 +669,7 @@ fun PixelAppDrawer(
                                     items(
                                         items = suggestedApps,
                                         key = { "suggested_${it.key}" },
+                                        contentType = { "app_tile" },
                                     ) { app ->
                                         PixelDrawerAppTile(
                                             app = app,
@@ -649,17 +678,16 @@ fun PixelAppDrawer(
                                             hasNotification = showAppNotifications &&
                                                 !notificationsByPackage[app.packageName].isNullOrEmpty(),
                                             hapticsEnabled = hapticsEnabled,
-                                            onClick = { bounds -> onLaunch(app, bounds) },
-                                            onLongClick = {
-                                                HapticUtil.tick(view, hapticsEnabled)
-                                                menuForApp = app
-                                            },
-                                            onDragStartToHome = { rootPt ->
-                                                onDragStartToHome(app, rootPt)
-                                            },
+                                            onClickApp = handleTileClick,
+                                            onLongClickApp = handleTileLongClick,
+                                            onDragStartAppToHome = handleTileDragToHome,
                                         )
                                     }
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "suggested_divider") {
+                                    item(
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        key = "suggested_divider",
+                                        contentType = "divider",
+                                    ) {
                                         Column {
                                             HorizontalDivider(
                                                 color = colorScheme.onSurface.copy(alpha = 0.1f),
@@ -678,6 +706,7 @@ fun PixelAppDrawer(
                                 items(
                                     items = filteredApps,
                                     key = { "app_${it.key}" },
+                                    contentType = { "app_tile" },
                                 ) { app ->
                                     PixelDrawerAppTile(
                                         app = app,
@@ -686,14 +715,9 @@ fun PixelAppDrawer(
                                         hasNotification = showAppNotifications &&
                                             !notificationsByPackage[app.packageName].isNullOrEmpty(),
                                         hapticsEnabled = hapticsEnabled,
-                                        onClick = { bounds -> onLaunch(app, bounds) },
-                                        onLongClick = {
-                                            HapticUtil.tick(view, hapticsEnabled)
-                                            menuForApp = app
-                                        },
-                                        onDragStartToHome = { rootPt ->
-                                            onDragStartToHome(app, rootPt)
-                                        },
+                                        onClickApp = handleTileClick,
+                                        onLongClickApp = handleTileLongClick,
+                                        onDragStartAppToHome = handleTileDragToHome,
                                     )
                                 }
                             }
@@ -961,47 +985,43 @@ private fun PixelDrawerAppTile(
     iconSizeDp: Int,
     hasNotification: Boolean,
     hapticsEnabled: Boolean,
-    onClick: (Rect?) -> Unit,
-    onLongClick: () -> Unit,
-    onDragStartToHome: (Offset) -> Unit,
+    onClickApp: (AppInfo, Rect?) -> Unit,
+    onLongClickApp: (AppInfo) -> Unit,
+    onDragStartAppToHome: (AppInfo, Offset) -> Unit,
 ) {
     val view = LocalView.current
     val viewConfig = LocalViewConfiguration.current
     val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
-    var itemBounds by remember { mutableStateOf<Rect?>(null) }
-    var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    val coordsHolder = remember {
+        object {
+            var coords: LayoutCoordinates? = null
+        }
+    }
     var isHolding by remember { mutableStateOf(false) }
     val clampedIconSize = iconSizeDp.coerceIn(36, 96)
     val dragThresholdPx = with(density) { 14.dp.toPx() }
 
-    val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnLongClick by rememberUpdatedState(onLongClick)
-    val currentOnDragStartToHome by rememberUpdatedState(onDragStartToHome)
-
-    val holdScale by animateFloatAsState(
-        targetValue = if (isHolding) 1.1f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "drawerHoldScale",
-    )
+    val currentApp by rememberUpdatedState(app)
+    val currentOnClick by rememberUpdatedState(onClickApp)
+    val currentOnLongClick by rememberUpdatedState(onLongClickApp)
+    val currentOnDragStartToHome by rememberUpdatedState(onDragStartAppToHome)
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .graphicsLayer {
-                scaleX = holdScale
-                scaleY = holdScale
-            }
-            .onGloballyPositioned { coords ->
-                val win = coords.boundsInWindow()
-                rootBounds = win
-                itemBounds = Rect(win.left.toInt(), win.top.toInt(), win.right.toInt(), win.bottom.toInt())
-            }
+            .then(
+                if (isHolding) {
+                    Modifier.graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .onPlaced { coordsHolder.coords = it }
             .pointerInput(app.key) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1014,7 +1034,11 @@ private fun PixelDrawerAppTile(
 
                     when (outcome) {
                         TileGestureOutcome.TAP -> {
-                            currentOnClick(itemBounds)
+                            val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                            val rect = win?.let {
+                                Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                            }
+                            currentOnClick(currentApp, rect)
                             return@awaitEachGesture
                         }
                         TileGestureOutcome.MOVED -> return@awaitEachGesture
@@ -1028,18 +1052,20 @@ private fun PixelDrawerAppTile(
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                currentOnLongClick()
+                                currentOnLongClick(currentApp)
                                 break
                             }
                             change.consume()
                             val dist = (change.position - down.position).getDistance()
                             if (dist >= dragThresholdPx) {
                                 isHolding = false
-                                val currentRoot = Offset(
-                                    rootBounds.left + change.position.x,
-                                    rootBounds.top + change.position.y,
-                                )
-                                currentOnDragStartToHome(currentRoot)
+                                val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                                val currentRoot = if (win != null) {
+                                    Offset(win.left + change.position.x, win.top + change.position.y)
+                                } else {
+                                    change.position
+                                }
+                                currentOnDragStartToHome(currentApp, currentRoot)
                                 break
                             }
                         }
