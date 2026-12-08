@@ -1,6 +1,6 @@
 # Architecture of Viagara Launcher
 
-Viagara Launcher is a high-performance, single-module Android home-screen launcher built with Kotlin 2.0+, Jetpack Compose, `minSdk 26`, and `compileSdk`/`targetSdk 35`. It is privacy-first: no ads, no analytics, no trackers, and no user accounts.
+Viagara Launcher is a high-performance, single-module Android home-screen launcher built with Kotlin 2.0+, Jetpack Compose, `minSdk 26`, and `compileSdk`/`targetSdk 35`. It is privacy-first: no ads, no third-party tracking profiles, no user accounts, and strictly opt-in open-source diagnostics (Aptabase / Sentry).
 
 ---
 
@@ -18,8 +18,9 @@ flowchart TD
         Slot[WidgetSlot]
         NetUI[NetworkStatsScreen]
         AgendaUI[AgendaBottomSheet & CreateAgendaSheet]
-        BatteryUI[BatteryStatsScreen]
-        WallUI[WallpaperPickerScreen]
+        BatteryUI[BatteryStatsScreen & BatteryCyclesScreen]
+        ProcUI[ProcessesScreen & AppRootInspectorPanel]
+        WallUI[WallpaperPickerScreen & WallpaperSettingsScreen]
     end
 
     subgraph State_Layer["State & Domain Layer (Coroutines & StateFlows)"]
@@ -30,7 +31,7 @@ flowchart TD
         NetSpeedState[NetSpeedSettings & Traffic Tracker]
         AgendaState[AgendaRepository]
         BatteryVM[BatteryStatsViewModel]
-        TaskState[SystemTaskTelemetry]
+        TaskState[SystemTaskTelemetry & AppRootInspector]
         UpdateState[UpdateManager StateFlows]
     end
 
@@ -42,7 +43,7 @@ flowchart TD
         AgendaStore[(Agenda JSON Storage / fsync)]
         WallRepo[WallpaperRepository]
         BackupMgr[BackupManager]
-        FilterStore[FilterStorage]
+        TelemetryCoord[TelemetryManager Opt-In]
     end
 
     subgraph System_Layer["Android Framework & System Services"]
@@ -53,16 +54,17 @@ flowchart TD
         AccessSvc[ViagaraAccessibilityService]
         SpeedSvc[SpeedMonitorService]
         SyncSvc[AgendaSyncService]
-        LogSvc[AppLogCaptureService]
-        BatteryStats[RootBatteryStatsCollector / dumpsys]
+        WallSync[WallpaperSyncWorker & AlarmReceiver]
+        BatteryParser[BatteryStatsParser / dumpsys]
         Shell[ShellRunner / su]
+        ShizukuSvc[ShizukuBridge / UserService]
         NetStatsMgr[NetworkStatsManager / TrafficStats]
         Updater[GitHub Releases API / MediaStore]
     end
 
     Nav --> Home
     Home --> Clock & DynBtn & MediaUI & Slot & AppList
-    Nav --> NetUI & AgendaUI & BatteryUI & RootUI & WallUI
+    Nav --> NetUI & AgendaUI & BatteryUI & ProcUI & WallUI
     Home -.-> PrefsState
     AppList -.-> ScrubState
     MediaUI -.-> MediaBus
@@ -70,7 +72,7 @@ flowchart TD
     NetUI -.-> NetSpeedState
     AgendaUI -.-> AgendaState
     BatteryUI -.-> BatteryVM
-    RootUI -.-> TaskState
+    ProcUI -.-> TaskState
 
     PrefsState --> DataStore
     AppRepo --> PM & Cache
@@ -81,11 +83,11 @@ flowchart TD
     NetSpeedState --> SpeedSvc
     SpeedSvc --> NetStatsMgr
     AgendaState --> AgendaStore & SyncSvc
-    BatteryVM --> BatteryStats
-    BatteryStats --> Shell
-    TaskState --> Shell
+    WallUI --> WallRepo & WallSync
+    BatteryVM --> BatteryParser
+    BatteryParser --> Shell
+    TaskState --> Shell & ShizukuSvc
     UpdateState --> Updater
-    RootUI --> LogSvc
 ```
 
 ---
@@ -94,163 +96,195 @@ flowchart TD
 
 ```
 dev.viagaralauncher
-├── MainActivity.kt                      Single activity, window insets, status-bar peek, navigation host
-├── ViagaraApp.kt                       Application singleton; initializes repositories, Prefs, widget host, alarms
+├── MainActivity.kt                        Single activity, window insets, status-bar peek, navigation host
+├── ViagaraApp.kt                         Application singleton; initializes repositories, Prefs, widget host, alarms
 ├── agenda/
-│   ├── AgendaBottomSheet.kt            Agenda sheet UI with task timeline, check-offs, and date selectors
-│   ├── AgendaModels.kt                 Data models for tasks, events, recurrence rules, and priorities
-│   ├── AgendaNotificationReceiver.kt   BroadcastReceiver for reminder alarms, dismissals, and snoozing
-│   ├── AgendaNotificationService.kt    Heads-up notification dispatcher for agenda deadlines
-│   ├── AgendaRecurrenceService.kt      Recurrence engine (daily, weekly, monthly, custom intervals)
-│   ├── AgendaRepository.kt             Local JSON persistence engine with atomic replacement and fsync
-│   ├── AgendaSyncService.kt            Bidirectional sync engine with external calendars & local files
-│   └── CreateAgendaSheet.kt            Task and event creation modal bottom sheet
+│   ├── AgendaBottomSheet.kt              Agenda sheet UI with task timeline, filters, check-offs, and date selectors
+│   ├── AgendaCalendarInfoRepository.kt   Brazilian national holidays and commemorative dates provider
+│   ├── AgendaEvents.kt                   StateFlow event bridge for launching agenda sheet / task creation
+│   ├── AgendaHighVisibilityActivity.kt   Full-screen high-visibility agenda alarm activity
+│   ├── AgendaModels.kt                   Data models for tasks, events, recurrence rules, and priorities
+│   ├── AgendaNotificationReceiver.kt     BroadcastReceiver for reminder alarms, dismissals, and snoozing
+│   ├── AgendaNotificationService.kt      Heads-up notification dispatcher for agenda deadlines
+│   ├── AgendaRecurrenceService.kt        Recurrence engine (daily, weekly, monthly, custom intervals)
+│   ├── AgendaRepository.kt               Local JSON persistence engine with atomic replacement and fsync
+│   ├── AgendaSearchService.kt            Diacritic-insensitive and typo-tolerant unified agenda search
+│   ├── AgendaSyncReceiver.kt             BroadcastReceiver handling external Big Calendar sync notifications
+│   ├── AgendaSyncService.kt              Bidirectional sync engine with external calendars & local files
+│   ├── AgendaVisibilityService.kt        Overlay/heads-up visibility alert manager for urgent reminders
+│   ├── CalendarInfoDialog.kt             Holiday and calendar date details modal dialog
+│   └── CreateAgendaSheet.kt              Task and event creation modal bottom sheet
 ├── backup/
-│   ├── BackupAlarmReceiver.kt          Scheduled periodic backup trigger
-│   ├── BackupData.kt                   Serializable full-launcher snapshot (preferences, folders, layout)
-│   └── BackupManager.kt                Automated and manual backup/restore via SAF and local storage
+│   ├── BackupAlarmReceiver.kt            Scheduled periodic backup trigger
+│   ├── BackupData.kt                     Serializable full-launcher snapshot (preferences, folders, layout)
+│   └── BackupManager.kt                  Automated and manual backup/restore via SAF and local storage
 ├── battery/
-│   ├── AdvancedDrainTracker.kt         Historical per-app drain calculation over screen-on and screen-off windows
-│   ├── AppLabels.kt                    Package-to-label resolver with memory caching
-│   ├── BatteryStatsEvents.kt           UI event declarations for the battery diagnostics screen
-│   ├── BatteryStatsParser.kt           High-performance parser for raw dumpsys batterystats outputs
-│   ├── BatteryStatsViewModel.kt        ViewModel managing live telemetry, discharge rates, and charts
-│   ├── DetailedStatsCollector.kt       Deep inspection of wakelocks, alarm triggers, and sensor consumption
-│   ├── DrainNotificationManager.kt     Proactive high-drain alerts during device sleep
-│   ├── DrainNotificationReceiver.kt    Broadcast receiver for drain notification actions
-│   ├── DrainState.kt                   Battery drain threshold models and monitoring states
-│   ├── EnforceDozeController.kt        Root-assisted aggressive Doze enforcement
-│   ├── RootBatteryStatsCollector.kt    Root-elevated telemetry collector using persistent su shell
-│   └── ShellRunner.kt                  Process pipe runner for non-blocking su and sh commands
+│   ├── AdvancedDrainTracker.kt           Historical per-app drain calculation over screen-on and screen-off windows
+│   ├── AppLabels.kt                      Package-to-label resolver with memory caching
+│   ├── BatteryCycleModels.kt             Data models for charge/discharge cycles, speed, and temperature series
+│   ├── BatteryCycleRepository.kt         Charge/discharge cycle persistence and telemetry aggregation
+│   ├── BatteryStatsEvents.kt             UI event declarations for the battery diagnostics screen
+│   ├── BatteryStatsParser.kt             High-performance parser for raw dumpsys batterystats outputs
+│   ├── BatteryStatsViewModel.kt          ViewModel managing live telemetry, discharge rates, and charts
+│   ├── DetailedStatsCollector.kt         Deep inspection of wakelocks, alarm triggers, and sensor consumption
+│   ├── DrainNotificationManager.kt       Proactive high-drain alerts during device sleep
+│   ├── DrainNotificationReceiver.kt      Broadcast receiver for drain notification actions
+│   ├── DrainState.kt                     Battery drain threshold models and monitoring states
+│   └── ShellRunner.kt                    Process pipe runner for non-blocking su and sh commands
 ├── clock/
-│   ├── ClockEvents.kt                  Clock interaction and selection events
-│   ├── ClockFace.kt                    Composed clock faces (Niagara, Retro, Typography, Minimal, etc.)
-│   ├── ClockFontStore.kt               Dynamic font loader and typeface caching for clock styles
-│   ├── ClockModels.kt                  Clock style schemas, alignment, and display parameters
-│   ├── ClockNotificationManager.kt     Clock tick notification engine for live home rendering
-│   ├── ClockRepository.kt              Persistence and retrieval of custom clock configurations
-│   ├── ClockSpacing.kt                 Dynamic horizontal and vertical clock metric computations
-│   ├── DynamicClockWidget.kt           Composable widget adapting clock layouts in real-time
-│   ├── GraceClockFonts.kt              Curated artistic font registry
-│   └── SeparatedClockGlyphs.kt         Isolated hour/minute glyph rendering
+│   ├── ClockEvents.kt                    Clock interaction and selection events
+│   ├── ClockFace.kt                      Composed clock faces (Niagara, Retro, Typography, Minimal, etc.)
+│   ├── ClockFontStore.kt                 Dynamic font loader and typeface caching for clock styles
+│   ├── ClockModels.kt                    Clock style schemas, alignment, and display parameters
+│   ├── ClockNotificationManager.kt       Clock tick notification engine for live home rendering
+│   ├── ClockRepository.kt                Persistence and retrieval of custom clock configurations
+│   ├── ClockSpacing.kt                   Dynamic horizontal and vertical clock metric computations
+│   ├── DynamicClockWidget.kt             Composable widget adapting clock layouts in real-time
+│   ├── GraceClockFonts.kt                Curated artistic font registry
+│   └── SeparatedClockGlyphs.kt           Isolated hour/minute glyph rendering
 ├── data/
-│   ├── AppInfo.kt                       Component name + label; flattened key representation
-│   ├── AppRepository.kt                 PackageManager querying, launch intents, package change receivers
-│   ├── CustomClockStyle.kt              Custom user clock styling data structures
-│   ├── DailyQuoteManager.kt             Daily inspirational quote loader and local caching
-│   ├── Folder.kt                        Folder data model + JSON persistence + tokenized favorites
-│   ├── HomePaddings.kt                  Vertical and horizontal padding slots
-│   ├── IconPackRepository.kt            Icon-pack discovery, appfilter.xml parsing, drawable resolution
-│   └── Prefs.kt                         DataStore<Preferences> schema, atomic flows, reactive keys
+│   ├── AppInfo.kt                        Component name + label; flattened key representation
+│   ├── AppRepository.kt                  PackageManager querying, launch intents, package change receivers
+│   ├── CustomClockStyle.kt               Custom user clock styling data structures
+│   ├── DailyQuoteManager.kt              Daily inspirational quote loader and local caching
+│   ├── Folder.kt                         Folder data model + JSON persistence + tokenized favorites
+│   ├── HomePaddings.kt                   Vertical and horizontal padding slots
+│   ├── IconPackRepository.kt             Icon-pack discovery, appfilter.xml parsing, drawable resolution
+│   └── Prefs.kt                          DataStore<Preferences> schema, atomic flows, reactive keys
+├── history/
+│   └── DailyHistoryModels.kt             Daily telemetry models for hourly network, screen time, and battery history
 ├── media/
-│   ├── NowPlayingBus.kt                 Central state holder for active media sessions
-│   ├── NowPlayingListenerService.kt     NotificationListenerService tracking MediaSessions & playback
-│   └── NowPlayingWidget.kt              Now Playing card, transport controls, album art, swipe to dismiss
+│   ├── NowPlayingBus.kt                  Central state holder for active media sessions
+│   ├── NowPlayingListenerService.kt      NotificationListenerService tracking MediaSessions & playback
+│   └── NowPlayingWidget.kt               Now Playing card, transport controls, album art, swipe to dismiss
 ├── network/
-│   ├── NetSpeedSettings.kt              DataStore schema & helpers for speed thresholds and update intervals
-│   ├── NetworkStatsRepository.kt        UsageStats/TrafficStats reader for daily & per-app consumption
-│   ├── SpeedMonitorService.kt           Foreground service calculating speed & attributing active apps
-│   └── StatsModels.kt                   Network usage data models and speed metrics
+│   ├── NetSpeedSettings.kt               DataStore schema & helpers for speed thresholds and update intervals
+│   ├── NetworkStatsRepository.kt         UsageStats/TrafficStats reader for daily & per-app consumption
+│   ├── SpeedMonitorService.kt            Foreground service calculating speed & attributing active apps
+│   └── StatsModels.kt                    Network usage data models and speed metrics
 ├── notification/
-│   └── NotificationBus.kt               Notification bus bridging active messages to the UI layer
+│   └── NotificationBus.kt                Notification bus bridging active messages to the UI layer
+├── root/
+│   ├── AppRootInspector.kt               Root/Shizuku app inspection (permissions, network, services, actions)
+│   ├── AppRootInspectorOverlayService.kt Floating overlay bubble service for live app inspection
+│   ├── ShizukuBridge.kt                  Binder connection and authorization coordinator for Shizuku
+│   ├── ShizukuShellUserService.kt        Isolated privileged shell user service running inside Shizuku
+│   └── SystemTaskTelemetry.kt            Live process, CPU, RAM, and power-impact telemetry collector
+├── security/
+│   └── SecurityValidators.kt             Input, URL, file path, and package-name validators for privileged boundaries
 ├── service/
-│   ├── DefaultLauncherUtil.kt           System default launcher detection and settings shortcut
-│   ├── HapticUtil.kt                    VibrationEffect tick generator respecting system feedback settings
-│   ├── StatusBarFader.kt                Window inset animator for peek status bar behavior
-│   ├── SystemUi.kt                      System UI flags and status bar visibility controls
-│   └── ViagaraAccessibilityService.kt  Sanctioned service for screen locking and shade expansion
-├── update/
-│   ├── RootInstaller.kt                 Root-based silent APK installer for launcher updates
-│   └── UpdateManager.kt                 GitHub Release update checker and APK download manager
-├── util/
-│   └── AppUninstallManager.kt           Safe standard package uninstaller helper
+│   ├── DefaultLauncherUtil.kt            System default launcher detection and settings shortcut
+│   ├── HapticUtil.kt                     VibrationEffect tick generator respecting system feedback settings
+│   ├── StatusBarFader.kt                 Window inset animator for peek status bar behavior
+│   ├── SystemStats.kt                    Live device battery, memory, and storage state composables
+│   ├── SystemUi.kt                       System UI flags and status bar visibility controls
+│   └── ViagaraAccessibilityService.kt    Sanctioned service for screen locking and shade expansion
+├── telemetry/
+│   └── TelemetryManager.kt               Opt-in open-source diagnostics coordinator (Aptabase & Sentry)
 ├── ui/
-│   ├── ViagaraNavHost.kt               Global navigation graph and transitions
+│   ├── ViagaraNavHost.kt                 Global navigation graph and transitions
 │   ├── applist/
-│   │   ├── AppListModel.kt              Flattens installed apps into headers and items
-│   │   ├── AppListScreen.kt             A-Z list overlay with real-time search, pull-to-collapse
-│   │   ├── EdgeScrubber.kt              The A-Z strip that dynamically bows along a Gaussian curve
-│   │   ├── EdgeTouchZone.kt             Invisible edge touch interception zone
-│   │   ├── ScrubState.kt                Isolated scrub state holder preventing unnecessary recomposition
-│   │   └── ScrubberGeometry.kt          Single source of truth for glyph positioning and amplitude
+│   │   ├── AppListModel.kt               Flattens installed apps into headers and items
+│   │   ├── AppListScreen.kt              A-Z list overlay with real-time search, pull-to-collapse
+│   │   ├── AppRootInspectorPanel.kt      Expandable root/Shizuku inspector panel for app diagnostics
+│   │   ├── EdgeScrubber.kt               The A-Z strip that dynamically bows along a Gaussian curve
+│   │   ├── EdgeTouchZone.kt              Invisible edge touch interception zone
+│   │   ├── ProcessesScreen.kt            Live process manager screen (foreground/background/system & kill actions)
+│   │   ├── ScrubState.kt                 Isolated scrub state holder preventing unnecessary recomposition
+│   │   ├── ScrubberContrastManager.kt    Wallpaper-aware adaptive contrast resolver for the edge scrubber
+│   │   └── ScrubberGeometry.kt           Single source of truth for glyph positioning and amplitude
 │   ├── battery/
-│   │   └── BatteryStatsScreen.kt        Diagnostic battery screen (consumption charts, wakelocks, temps)
+│   │   ├── BatteryCyclesScreen.kt        Charge/discharge cycle history, temperature, and speed charts
+│   │   └── BatteryStatsScreen.kt         Diagnostic battery screen (consumption charts, wakelocks, temps)
 │   ├── common/
-│   │   ├── AppIcon.kt                   Off-main-thread icon rasterization and byte-bounded LruCache
-│   │   ├── AppMenuDialog.kt             Contextual long-press actions menu (options, info, uninstall)
-│   │   ├── ConfirmUninstallDialog.kt    Confirmation prompt for app uninstallation
-│   │   ├── EditAppDialog.kt             Custom app name and icon picker modal
-│   │   ├── FolderIconImage.kt           Composed 2x2 folder thumbnail or single icon
-│   │   ├── FolderPickerDialog.kt        Folder selection modal
-│   │   ├── IconPickerScreen.kt          Icon selection from installed icon packs
-│   │   ├── MarkdownText.kt              Lightweight markdown renderer for release notes
-│   │   └── TouchPosition.kt             Non-consuming touch-position coordinate recorder
+│   │   ├── AppIcon.kt                    Off-main-thread icon rasterization and byte-bounded LruCache
+│   │   ├── AppMenuDialog.kt              Contextual long-press actions menu (options, info, uninstall)
+│   │   ├── ConfirmUninstallDialog.kt     Confirmation prompt for app uninstallation
+│   │   ├── EditAppDialog.kt              Custom app name and icon picker modal
+│   │   ├── FolderIconImage.kt            Composed 2x2 folder thumbnail or single icon
+│   │   ├── FolderPickerDialog.kt         Folder selection modal
+│   │   ├── IconPickerScreen.kt           Icon selection from installed icon packs
+│   │   ├── MarkdownText.kt               Lightweight markdown renderer for release notes
+│   │   └── TouchPosition.kt              Non-consuming touch-position coordinate recorder
 │   ├── home/
-│   │   ├── AutoSizedQuoteView.kt        Dynamic typographic quote view
-│   │   ├── CanvasClockEngine.kt         Hardware-accelerated 2D canvas clock rendering
-│   │   ├── DynamicActionButton.kt       Physical action button with tanh resistance and roller transitions
-│   │   ├── FolderFloatingDialog.kt      Frosted-glass floating folder popup with blur behind
-│   │   ├── HandwrittenClockWidget.kt    Handwritten font clock variant
-│   │   ├── HomeOptionsBottomSheet.kt    Monet-tinted bottom sheet (settings, wallpaper, widgets)
-│   │   ├── HomeRoute.kt                 Orchestrates screen, app list overlay, gesture touch zones
-│   │   ├── HomeScreen.kt                Unified alignment layout, edit mode reordering, favorites, clock
-│   │   ├── NiagaraClockWidget.kt        Clock styles, date ticks, system Clock & Calendar app intents
-│   │   ├── ScreenOffEffect.kt           Visual fade transition for double-tap-to-lock
-│   │   ├── SetDefaultLauncherDialog.kt  Prompt to set Viagara as default home launcher
-│   │   └── UpdateChangelogDialog.kt     Markdown release notes modal with direct download button
+│   │   ├── AutoSizedQuoteView.kt         Dynamic typographic quote view
+│   │   ├── CanvasClockEngine.kt          Hardware-accelerated 2D canvas clock rendering
+│   │   ├── DynamicActionButton.kt        Physical action button with tanh resistance and roller transitions
+│   │   ├── FolderFloatingDialog.kt       Frosted-glass floating folder popup with blur behind
+│   │   ├── HandwrittenClockWidget.kt     Handwritten font clock variant
+│   │   ├── HomeOptionsBottomSheet.kt     Monet-tinted bottom sheet (settings, wallpaper, widgets)
+│   │   ├── HomeRoute.kt                  Orchestrates screen, app list overlay, gesture touch zones
+│   │   ├── HomeScreen.kt                 Unified alignment layout, edit mode reordering, favorites, clock
+│   │   ├── NewClockStyles.kt             Additional clock styles (Flip Clock, Binary LED, Radial Rings, Swiss Railway)
+│   │   ├── NiagaraClockWidget.kt         Clock styles, date ticks, system Clock & Calendar app intents
+│   │   ├── ScreenOffEffect.kt            Visual fade transition for double-tap-to-lock
+│   │   ├── SetDefaultLauncherDialog.kt   Prompt to set Viagara as default home launcher
+│   │   ├── TelemetryOptInDialog.kt       User consent modal for optional anonymous diagnostics
+│   │   └── UpdateChangelogDialog.kt      Markdown release notes modal with direct download button
 │   ├── network/
-│   │   ├── NetworkStatsEvents.kt        UI events for network stats dashboard
-│   │   └── NetworkStatsScreen.kt        Network speed configuration, live traffic graph, app usage cards
+│   │   ├── NetworkStatsEvents.kt         UI events for network stats dashboard
+│   │   └── NetworkStatsScreen.kt         Network speed configuration, live traffic graph, app usage cards
 │   ├── notification/
-│   │   └── NotificationDetailDialog.kt  Frosted-glass notification dialog with conversation thread history
+│   │   └── NotificationDetailDialog.kt   Frosted-glass notification dialog with conversation thread history
 │   ├── search/
-│   │   ├── SearchModels.kt              Search result categories (apps, contacts, web, shortcuts)
-│   │   ├── SearchRepository.kt          Multi-source async search provider
-│   │   └── SearchScreen.kt              Universal search interface with instantaneous indexing
+│   │   ├── SearchModels.kt               Search result categories (apps, contacts, web, shortcuts)
+│   │   ├── SearchRepository.kt           Multi-source async search provider
+│   │   └── SearchScreen.kt               Universal search interface with instantaneous indexing
 │   ├── settings/
-│   │   ├── BackupSettingsScreen.kt      Export/import backup file management
-│   │   ├── ClockStyleEditorScreen.kt    Live interactive clock customizer
-│   │   ├── ClockStylePickerScreen.kt    Visual picker for clock presets
+│   │   ├── BackupSettingsScreen.kt       Export/import backup file management
+│   │   ├── ClockStyleEditorScreen.kt     Live interactive clock customizer
+│   │   ├── ClockStylePickerScreen.kt     Visual picker for clock presets
 │   │   ├── DynamicButtonSettingsScreen.kt Configuration of Click, Swipe Up and Swipe Down actions
-│   │   ├── FolderAppsScreen.kt          Folder membership management
-│   │   ├── HiddenAppsScreen.kt          Toggle hidden apps
-│   │   ├── Labels.kt                    User-facing setting labels
-│   │   ├── ManageFavoritesScreen.kt     Drag-and-drop reordering of home screen favorites
-│   │   ├── SearchSettingsScreen.kt      Search source configuration and indexing toggles
-│   │   ├── SettingsScreen.kt            Categorized settings hierarchy
-│   │   ├── SystemAppRestoreDialog.kt    Restore previously frozen or uninstalled system apps
-│   │   └── ThemesScreen.kt              Monet dynamic color toggles, OLED dark mode, glass effects
+│   │   ├── FolderAppsScreen.kt           Folder membership management
+│   │   ├── HiddenAppsScreen.kt           Toggle hidden apps
+│   │   ├── Labels.kt                     User-facing setting labels
+│   │   ├── ManageFavoritesScreen.kt      Drag-and-drop reordering of home screen favorites
+│   │   ├── SearchSettingsScreen.kt       Search source configuration and indexing toggles
+│   │   ├── SettingsScreen.kt             Categorized settings hierarchy
+│   │   └── ThemesScreen.kt               Monet dynamic color toggles, OLED dark mode, glass effects
 │   ├── theme/
-│   │   ├── ContentColor.kt              Wallpaper luminance sampling and automatic text contrast
-│   │   ├── Theme.kt                     Material You Monet engine, dynamic surface and border colors
+│   │   ├── ContentColor.kt               Wallpaper luminance sampling and automatic text contrast
+│   │   ├── Theme.kt                      Material You Monet engine, dynamic surface and border colors
 │   │   └── glass/
-│   │       ├── GlassShader.kt           AGSL / RuntimeShader frosted glass backdrop effects
-│   │       ├── GlassStyle.kt            Glass opacity, blur radius, and noise intensity models
-│   │       ├── GlassSurface.kt          Composable glass container with border specular highlights
+│   │       ├── GlassShader.kt            AGSL / RuntimeShader frosted glass backdrop effects
+│   │       ├── GlassStyle.kt             Glass opacity, blur radius, and noise intensity models
+│   │       ├── GlassSurface.kt           Composable glass container with border specular highlights
 │   │       └── WallpaperGlassProvider.kt Screen-space coordinate sampler for wallpaper blur
 │   ├── transition/
 │   │   └── AppLaunchTransitionManager.kt Coordinated shared-axis scale and alpha launch animations
 │   └── wallpaper/
-│       └── WallpaperPickerScreen.kt     Wallhaven wallpaper browser, preview modal, and downloader
+│       ├── WallpaperPickerScreen.kt      Wallpaper browser with swipeable tabs, multi-select, batch download, preview
+│       └── WallpaperSettingsScreen.kt    Daily wallpaper, sync, target screen, and cache management settings
 ├── update/
-│   ├── MyPackageReplacedReceiver.kt     Post-update initialization and migration trigger
-│   ├── RootInstaller.kt                 Silent APK installation via `pm install -r` root command
-│   └── UpdateManager.kt                 GitHub Releases polling, download via MediaStore, notifications
+│   ├── MyPackageReplacedReceiver.kt      Post-update initialization and migration trigger
+│   ├── RootInstaller.kt                  Silent APK installation via `pm install -r` root command
+│   └── UpdateManager.kt                  GitHub Releases polling, download via MediaStore, notifications
+├── util/
+│   ├── AppUninstallManager.kt            Safe standard package uninstaller helper
+│   └── StorageUtil.kt                    Cache and directory size computation helpers
 ├── visualizer/
-│   ├── AudioVisualizerDaemon.kt         Background audio capture and frequency spectrum dispatcher
-│   ├── AudioVisualizerManager.kt        Visualizer state coordinator
-│   └── AudioVisualizerView.kt           Composable reactive audio waveform/bar visualizer
+│   ├── AudioVisualizerDaemon.kt          Background audio capture and frequency spectrum dispatcher
+│   ├── AudioVisualizerManager.kt         Visualizer state coordinator
+│   └── AudioVisualizerView.kt            Composable reactive audio waveform/bar visualizer
 ├── wallpaper/
-│   ├── DailyWallpaperManager.kt         WorkManager daily wallpaper rotation job
-│   ├── VideoLiveWallpaperService.kt     ExoPlayer-backed video live wallpaper service
-│   ├── WallpaperEvents.kt               Wallpaper browser and picker interaction events
-│   ├── WallpaperNotificationManager.kt  Daily wallpaper change notification alerts
-│   └── WallpaperRepository.kt           Wallhaven API client with caching and categorization
+│   ├── DailyWallpaperManager.kt          Daily wallpaper rotation manager (alarm & WorkManager scheduling)
+│   ├── VideoLiveWallpaperService.kt      Hardware-accelerated video live wallpaper service
+│   ├── WallpaperCheckAlarmReceiver.kt    Exact-time alarm and boot receiver for daily wallpaper rotation
+│   ├── WallpaperDownloadCancelReceiver.kt Notification action receiver to cancel ongoing wallpaper downloads
+│   ├── WallpaperDownloadManager.kt       Single and batch wallpaper downloader with MediaStore & notifications
+│   ├── WallpaperEvents.kt                Wallpaper browser and picker interaction events
+│   ├── WallpaperNotificationManager.kt   Daily wallpaper and download progress notification alerts
+│   ├── WallpaperRepository.kt            Remote wallpaper catalog client with caching and resilient fallbacks
+│   └── WallpaperSyncWorker.kt            WorkManager background worker pre-fetching and syncing wallpapers
 └── widget/
-    ├── LongPressFrameLayout.kt          Touch event arbiter for embedded Android widgets
-    ├── ViagaraAppWidgetHost.kt         AppWidgetHost and ViagaraAppWidgetHostView (zero-padding enforcement)
-    ├── WidgetPickerActivity.kt          System widget picker integration
-    └── WidgetSlot.kt                    Widget container, dynamic resizing handles, long-press menu
+    ├── AgendaListRemoteViewsFactory.kt   RemoteViews adapter rendering agenda items inside the app widget
+    ├── AgendaListWidgetProvider.kt       Home-screen AppWidgetProvider for the interactive agenda list
+    ├── AgendaListWidgetService.kt        RemoteViewsService binding the agenda widget list factory
+    ├── AgendaWidgetConfigActivity.kt     Widget appearance and filter configuration activity
+    ├── LongPressFrameLayout.kt           Touch event arbiter for embedded Android widgets
+    ├── ViagaraAppWidgetHost.kt           AppWidgetHost and ViagaraAppWidgetHostView (zero-padding enforcement)
+    ├── WidgetPickerActivity.kt           System widget picker integration
+    └── WidgetSlot.kt                     Widget container, dynamic resizing handles, long-press menu
 ```
 
 ---
@@ -328,6 +362,9 @@ On Android 13+ (API 33+), frosted glass dialogs and cards leverage hardware-acce
 | `BIND_NOTIFICATION_LISTENER_SERVICE` | Read active media playback for Now Playing and capture unread message notifications. | Optional (Settings prompt) |
 | `SET_WALLPAPER` | Apply chosen wallpapers directly to system and lock screens. | Optional |
 | `MANAGE_EXTERNAL_STORAGE` / `READ_EXTERNAL_STORAGE` | SAF backup export and custom offline file access. | Optional |
+| `READ_CONTACTS` | Search device contacts in Universal Search. | Optional |
+| `SYSTEM_ALERT_WINDOW` | Floating App Root Inspector overlay bubble. | Optional |
+| `USE_FULL_SCREEN_INTENT` | High-visibility agenda reminder alerts. | Optional |
 | `BATTERY_STATS` / `DUMP` | Privileged inspection of battery via ADB dumpsys. | Optional (ADB) |
 
 ---
