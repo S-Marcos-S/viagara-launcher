@@ -125,7 +125,6 @@ import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.PixelGridSize
 import dev.viagaralauncher.data.PixelItemType
 import dev.viagaralauncher.data.PixelLayoutEngine
-import dev.viagaralauncher.media.NowPlayingBus
 import dev.viagaralauncher.media.NowPlayingWidget
 import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.root.AppRootInspector
@@ -2292,7 +2291,6 @@ private fun PixelGridWidgetCell(
     ) {
         if (isViagaraNowPlaying) {
             val viewConfig = LocalViewConfiguration.current
-            val currentNowPlaying by NowPlayingBus.state.collectAsState()
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -2360,7 +2358,7 @@ private fun PixelGridWidgetCell(
                     labelSizeSp = 14,
                     contentColor = contentColor,
                     alignRight = false,
-                    editMode = currentNowPlaying == null,
+                    editMode = isResizing || isHoldingWidget,
                     audioVisualizerEnabled = true,
                     enableSwipeToDismiss = false,
                     modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),

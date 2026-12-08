@@ -1,4 +1,3 @@
-### 🎯 Novidades da Versão v0.61.10
+### 🎵 Novidades da Versão v0.61.11
 
-- **Correção Crítica no Toque Longo e Arraste (Apps, Pastas e Now Playing):** Corrigida a detecção invertida de timeout (`withTimeoutOrNull`) que tratava toque longo em apps/pastas/widget Now Playing como toque simples e removido o conflito em que segurar um item abria o menu da tela inicial.
-- **Arraste Contínuo entre Páginas:** Segurar e arrastar apps, pastas ou o widget *Tocando agora* agora funciona diretamente na grade, Dock e entre páginas, incluindo criação de pastas ao soltar um app sobre outro.
+- **Ocultação Automática do Widget Now Playing:** Quando nenhuma música estiver tocando ou pausada (ou quando o player for parado), o widget *Tocando agora* desaparece completamente da tela inicial sem exibir barra de progresso nem placeholder, retornando automaticamente ao iniciar nova reprodução.

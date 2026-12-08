@@ -518,8 +518,8 @@ fun NowPlayingWidget(
                 }
                 Spacer(Modifier.height(4.dp))
                 MaterialExpressiveWavyProgressIndicator(
-                    progress = 0.45f,
-                    isPlaying = true,
+                    progress = 0f,
+                    isPlaying = false,
                     isIndeterminate = false,
                     color = contentColor.copy(alpha = 0.85f),
                     trackColor = contentColor.copy(alpha = 0.20f),
