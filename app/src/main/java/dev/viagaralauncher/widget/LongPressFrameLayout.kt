@@ -6,8 +6,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.FrameLayout
+import kotlin.math.abs
 
 /**
  * Wraps an embedded AppWidgetHostView so a genuine long-press (finger held still) starts
@@ -26,7 +30,8 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     var onLongPressDragCancel: (() -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val touchSlopSq: Float = ViewConfiguration.get(context).scaledTouchSlop.let { (it * it).toFloat() }
+    private val touchSlop: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val touchSlopSq: Float = touchSlop * touchSlop
     private val longPressTimeoutMs: Long = ViewConfiguration.getLongPressTimeout().toLong()
 
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
@@ -38,11 +43,16 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     private var longPressPending = false
     private var longPressFired = false
     private var dispatchingSyntheticCancel = false
+    private var touchInScrollableVertical = false
+    private var touchInScrollableHorizontal = false
+    private var disallowInterceptActive = false
+    private var scrollAxisLocked = false
 
     private val longPressRunnable = Runnable {
         if (!longPressPending) return@Runnable
         longPressPending = false
         longPressFired = true
+        disallowInterceptActive = true
         parent?.requestDisallowInterceptTouchEvent(true)
         dispatchCancelToChildren()
         onLongPress?.invoke(lastX, lastY)
@@ -52,6 +62,47 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     private fun cancelPendingLongPress() {
         longPressPending = false
         mainHandler.removeCallbacks(longPressRunnable)
+    }
+
+    private fun resetScrollTracking() {
+        touchInScrollableVertical = false
+        touchInScrollableHorizontal = false
+        disallowInterceptActive = false
+        scrollAxisLocked = false
+    }
+
+    private fun hasScrollableTarget(
+        view: View,
+        x: Float,
+        y: Float,
+        vertical: Boolean,
+    ): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        if (view is ViewGroup) {
+            val localX = x + view.scrollX
+            val localY = y + view.scrollY
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                if (child.visibility != View.VISIBLE) continue
+                if (localX >= child.left && localX < child.right &&
+                    localY >= child.top && localY < child.bottom
+                ) {
+                    if (hasScrollableTarget(child, localX - child.left, localY - child.top, vertical)) {
+                        return true
+                    }
+                }
+            }
+        }
+        if (vertical) {
+            if (view.canScrollVertically(1) || view.canScrollVertically(-1)) return true
+            if (view is AbsListView) {
+                val count = view.adapter?.count ?: 0
+                if (count > 0 && count > view.childCount) return true
+            }
+        } else if (view.canScrollHorizontally(1) || view.canScrollHorizontally(-1)) {
+            return true
+        }
+        return false
     }
 
     private fun dispatchCancelToChildren() {
@@ -74,6 +125,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelPendingLongPress()
+                resetScrollTracking()
                 longPressFired = false
                 activePointerId = ev.getPointerId(0)
                 downTimeMs = ev.downTime
@@ -81,6 +133,14 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                 downY = ev.y
                 lastX = ev.x
                 lastY = ev.y
+                // Claim parent interception up front when touching a scrollable child (e.g. ListView)
+                // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
+                touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
+                touchInScrollableHorizontal = hasScrollableTarget(this, ev.x, ev.y, vertical = false)
+                disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
+                if (disallowInterceptActive) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
                 longPressPending = true
                 mainHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
                 return super.dispatchTouchEvent(ev)
@@ -103,11 +163,25 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                     return true
                 }
 
-                if (longPressPending) {
-                    val dx = lastX - downX
-                    val dy = lastY - downY
-                    if (dx * dx + dy * dy > touchSlopSq) {
-                        cancelPendingLongPress()
+                val dx = lastX - downX
+                val dy = lastY - downY
+                if (longPressPending && dx * dx + dy * dy > touchSlopSq) {
+                    cancelPendingLongPress()
+                }
+
+                if (!scrollAxisLocked) {
+                    val absDx = abs(dx)
+                    val absDy = abs(dy)
+                    if (absDx > touchSlop && absDx > absDy * 1.15f) {
+                        scrollAxisLocked = true
+                        // Release parent interception for horizontal swipes over vertically-only scrollable
+                        // widgets so workspace/widget pagers can still flip pages.
+                        if (!touchInScrollableHorizontal && disallowInterceptActive) {
+                            disallowInterceptActive = false
+                            parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    } else if (absDy > touchSlop && absDy > absDx * 1.15f) {
+                        scrollAxisLocked = true
                     }
                 }
                 return super.dispatchTouchEvent(ev)
@@ -119,6 +193,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                     if (ev.getPointerId(upIdx) == activePointerId) {
                         longPressFired = false
                         activePointerId = MotionEvent.INVALID_POINTER_ID
+                        resetScrollTracking()
                         onLongPressDragEnd?.invoke()
                     }
                     return true
@@ -128,6 +203,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
 
             MotionEvent.ACTION_UP -> {
                 cancelPendingLongPress()
+                resetScrollTracking()
                 val idx = ev.findPointerIndex(activePointerId).let { if (it >= 0) it else 0 }
                 lastX = ev.getX(idx)
                 lastY = ev.getY(idx)
@@ -142,6 +218,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
 
             MotionEvent.ACTION_CANCEL -> {
                 cancelPendingLongPress()
+                resetScrollTracking()
                 activePointerId = MotionEvent.INVALID_POINTER_ID
                 if (longPressFired) {
                     longPressFired = false
@@ -161,6 +238,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
 
     override fun onDetachedFromWindow() {
         cancelPendingLongPress()
+        resetScrollTracking()
         super.onDetachedFromWindow()
     }
 }

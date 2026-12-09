@@ -1,5 +1,4 @@
-### ✨ Novidades da Versão v0.61.15
+### ✨ Novidades da Versão v0.61.16
 
-- **Rolagem Segura na Gaveta Pixel:** Evitada a abertura acidental de aplicativos ao interromper rolagem/inércia ou durante gestos rápidos de rolagem na gaveta de apps.
-- **Movimentação de Widgets Grandes:** Corrigidos o arraste direto sobre widgets roláveis/clicáveis, a compensação do ponto de toque ao arrastar e a sobreposição da grade no modo *Mover* para widgets grandes.
-- **Ícones Temáticos no Modo Pixel:** Adicionados os controles completos de *Ícones temáticos*, *Estilo dos ícones* (Material You, Minimalista, OLED Escuro e Vidro), *Pacote de ícones* e prévia ao vivo em **Configurações Pixel Home**, além de pastas adaptadas ao estilo temático ativo.
+- **Rolagem no Widget de Agendamentos:** Corrigido o conflito de gestos que impedia rolar entre as tarefas/eventos no widget de agendamentos, preservando o deslize horizontal entre páginas e o arraste por toque longo.
+- **Integração do Modo Pixel Launcher:** Trazidas todas as melhorias da branch `pixel-launcher` (modo Pixel Home, widget *Now Playing* com visualizador de áudio, ícones temáticos e pastas em grade).
