@@ -1,4 +1,3 @@
-### ⚡ Novidades da Versão v0.61.13
+### 📅 Novidades da Versão v0.61.14
 
-- **Rolagem Fluida na Gaveta de Apps:** Removido o recálculo de posição global (`onGloballyPositioned` + `boundsInWindow`) por item a cada frame, adicionados `contentType` na grade para reciclagem de slots, callbacks estáveis e leitura direta da fração de abertura em `graphicsLayer` sem recomposições extras.
-- **Inclui Melhorias da v0.61.12:** Arraste real de widgets (sem o card `2×2`), troca de página por borda corrigida e bordas de redimensionamento exibidas temporariamente após soltar o widget.
+- **Texto de Adiamento na Agenda:** Corrigida a legenda da opção *Adiar para o dia seguinte* na criação e edição de tarefas, que indicava transferência para hoje em vez do dia seguinte.
