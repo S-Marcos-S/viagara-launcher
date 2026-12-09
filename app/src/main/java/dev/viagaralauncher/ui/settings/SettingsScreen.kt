@@ -172,6 +172,9 @@ fun SettingsScreen(
     isDefaultLauncher: Boolean = false,
     onOpenDefaultLauncherSettings: () -> Unit = {},
     onOpenBackupSettings: () -> Unit = {},
+    launcherMode: dev.viagaralauncher.data.LauncherMode = dev.viagaralauncher.data.LauncherMode.MINIMAL,
+    onSetLauncherMode: (dev.viagaralauncher.data.LauncherMode) -> Unit = {},
+    onOpenPixelSettings: () -> Unit = {},
     isBetaTester: Boolean = false,
     onSetIsBetaTester: (Boolean) -> Unit = {},
     telemetryEnabled: Boolean = false,
@@ -226,6 +229,47 @@ fun SettingsScreen(
                 .padding(padding)
                 .fillMaxWidth(),
         ) {
+            item {
+                Section(stringResource(R.string.settings_section_launcher_mode), isGlassActive = isGlassActive) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_launcher_mode_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_launcher_mode_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilledChip(
+                                label = stringResource(R.string.settings_launcher_mode_minimal),
+                                selected = launcherMode == dev.viagaralauncher.data.LauncherMode.MINIMAL,
+                                onClick = { onSetLauncherMode(dev.viagaralauncher.data.LauncherMode.MINIMAL) },
+                            )
+                            FilledChip(
+                                label = stringResource(R.string.settings_launcher_mode_pixel),
+                                selected = launcherMode == dev.viagaralauncher.data.LauncherMode.PIXEL,
+                                onClick = { onSetLauncherMode(dev.viagaralauncher.data.LauncherMode.PIXEL) },
+                            )
+                        }
+                    }
+                    if (launcherMode == dev.viagaralauncher.data.LauncherMode.PIXEL) {
+                        RowDivider()
+                        NavigationRow(
+                            label = stringResource(R.string.pixel_settings_title),
+                            detail = stringResource(R.string.pixel_settings_subtitle),
+                            onClick = onOpenPixelSettings,
+                        )
+                    }
+                }
+            }
             item {
                 Section(stringResource(R.string.settings_section_appearance), isGlassActive = isGlassActive) {
                     ThemeColorPaletteRow(

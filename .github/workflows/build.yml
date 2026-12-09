@@ -196,7 +196,7 @@ jobs:
           fi
 
           DOWNLOAD_TAG="latest"
-          if [ "${{ github.ref }}" = "refs/heads/test" ]; then
+          if [ "${{ github.ref }}" = "refs/heads/test" ] || [ "${{ github.ref }}" = "refs/heads/pixel-launcher" ]; then
             DOWNLOAD_TAG="${{ steps.version_check.outputs.BETA_TAG_NAME }}"
           fi
 
@@ -208,8 +208,8 @@ jobs:
           Built automatically from commit \`${{ github.sha }}\`.
           EOF
 
-      - name: Create or Update Test Beta Release
-        if: github.ref == 'refs/heads/test'
+      - name: Create or Update Beta Release
+        if: github.ref == 'refs/heads/test' || github.ref == 'refs/heads/pixel-launcher'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version_check.outputs.BETA_TAG_NAME }}

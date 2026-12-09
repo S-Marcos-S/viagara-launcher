@@ -51,6 +51,9 @@ import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.CustomClockStyle
 import dev.viagaralauncher.data.HomePaddings
+import dev.viagaralauncher.data.LauncherMode
+import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.data.TextColorMode
 import dev.viagaralauncher.data.folderIdFromToken
@@ -61,6 +64,7 @@ import dev.viagaralauncher.ui.common.IconPickerScreen
 import dev.viagaralauncher.ui.common.clearIconCache
 import dev.viagaralauncher.ui.common.encodePackOverride
 import dev.viagaralauncher.ui.common.warmIconCache
+import dev.viagaralauncher.ui.pixel.PixelSettingsScreen
 import dev.viagaralauncher.backup.BackupAlarmReceiver
 import dev.viagaralauncher.backup.BackupFrequency
 import dev.viagaralauncher.backup.BackupManager
@@ -212,11 +216,23 @@ fun ViagaraNavHost(
     val nowPlayingEnabled by app.prefs.nowPlayingEnabled.collectAsState(initial = true)
     val audioVisualizerEnabled by app.prefs.audioVisualizerEnabled.collectAsState(initial = false)
     val audioVisualizerSpeed by app.prefs.audioVisualizerSpeed.collectAsState(initial = 0.50f)
+    val launcherMode by app.prefs.launcherMode.collectAsState(initial = LauncherMode.MINIMAL)
+    val pixelHomeLayout by app.prefs.pixelHomeLayout.collectAsState(initial = emptyList())
 
-    LaunchedEffect(audioVisualizerEnabled, nowPlaying?.isPlaying, nowPlaying != null) {
+    val hasNowPlayingWidgetInPixel = remember(launcherMode, pixelHomeLayout) {
+        launcherMode == LauncherMode.PIXEL && pixelHomeLayout.any { item ->
+            item.type == dev.viagaralauncher.data.PixelItemType.WIDGET && item.widgetId > 0 && runCatching {
+                AppWidgetManager.getInstance(context).getAppWidgetInfo(item.widgetId)?.provider?.className ==
+                    dev.viagaralauncher.widget.NowPlayingAppWidgetProvider::class.java.name
+            }.getOrDefault(false)
+        }
+    }
+    val effectiveVisualizerEnabled = audioVisualizerEnabled || hasNowPlayingWidgetInPixel
+
+    LaunchedEffect(effectiveVisualizerEnabled, nowPlaying?.isPlaying, nowPlaying != null) {
         dev.viagaralauncher.visualizer.AudioVisualizerManager.updatePlaybackState(
             context = context,
-            enabled = audioVisualizerEnabled,
+            enabled = effectiveVisualizerEnabled,
             isPlaying = nowPlaying?.isPlaying == true,
             hasSession = nowPlaying != null,
         )
@@ -259,6 +275,14 @@ fun ViagaraNavHost(
     val backupFolderName by app.prefs.backupFolderName.collectAsState(initial = null)
     val isBetaTester by app.prefs.isBetaTester.collectAsState(initial = false)
     val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
+    val pixelGridSize by app.prefs.pixelGridSize.collectAsState(initial = PixelGridSize.GRID_4X5)
+    val pixelLayoutInitialized by app.prefs.pixelLayoutInitialized.collectAsState(initial = false)
+    val pixelShowAtAGlance by app.prefs.pixelShowAtAGlance.collectAsState(initial = true)
+    val pixelShowSearchBar by app.prefs.pixelShowSearchBar.collectAsState(initial = true)
+    val pixelShowHomeLabels by app.prefs.pixelShowHomeLabels.collectAsState(initial = true)
+    val pixelShowDockLabels by app.prefs.pixelShowDockLabels.collectAsState(initial = false)
+    val pixelShowSuggestedApps by app.prefs.pixelShowSuggestedApps.collectAsState(initial = true)
+    val pixelSwipeDownShade by app.prefs.pixelSwipeDownShade.collectAsState(initial = true)
 
     val searchConfig = remember(
         searchButtonEnabled,
@@ -300,8 +324,10 @@ fun ViagaraNavHost(
     // Rasterise icons in the background so opening the A-Z list doesn't have to. Favorites and
     // folder members go first: they are what the home screen needs before anything else.
     val listIconPx = with(LocalDensity.current) { iconSizeDp.dp.roundToPx() }
-    val priorityKeys = remember(favoriteKeys, folders) {
-        favoriteKeys.toSet() + folders.flatMap { it.apps }
+    val priorityKeys = remember(favoriteKeys, folders, pixelHomeLayout) {
+        favoriteKeys.toSet() +
+            folders.flatMap { it.apps } +
+            pixelHomeLayout.mapNotNull { it.appKey }
     }
     LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons) {
         warmIconCache(context, allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons)
@@ -362,7 +388,29 @@ fun ViagaraNavHost(
         if (result.resultCode == RESULT_OK) {
             val id = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
             if (id != -1) {
-                scope.launch { app.prefs.addWidgetId(id) }
+                scope.launch {
+                    if (launcherMode == LauncherMode.PIXEL) {
+                        val info = runCatching { AppWidgetManager.getInstance(context).getAppWidgetInfo(id) }.getOrNull()
+                        val (spanX, spanY) = if (info != null) {
+                            val targetW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellWidth else 0
+                            val targetH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellHeight else 0
+                            PixelLayoutEngine.computeWidgetSpan(
+                                minWidthDp = info.minWidth,
+                                minHeightDp = info.minHeight,
+                                targetCellWidth = targetW,
+                                targetCellHeight = targetH,
+                                cols = pixelGridSize.cols,
+                                rows = pixelGridSize.rows,
+                                atAGlanceEnabled = pixelShowAtAGlance,
+                            )
+                        } else {
+                            pixelGridSize.cols.coerceAtMost(4) to 2
+                        }
+                        app.prefs.addPixelWidget(id, spanX, spanY)
+                    } else {
+                        app.prefs.addWidgetId(id)
+                    }
+                }
             }
         }
     }
@@ -375,6 +423,7 @@ fun ViagaraNavHost(
                 scope.launch {
                     if (idToRemove > 0) runCatching { app.widgetHost.deleteAppWidgetId(idToRemove) }
                     app.prefs.removeWidgetId(idToRemove)
+                    app.prefs.removePixelWidgetById(idToRemove)
                 }
             },
             onWidgetSettings = { targetId ->
@@ -455,6 +504,16 @@ fun ViagaraNavHost(
                 hideStatusBar = hideStatusBar,
                 onPeekStatusBar = onPeekStatusBar,
                 onNavigate = { route -> navController.navigate(route) },
+                launcherMode = launcherMode,
+                pixelGridSize = pixelGridSize,
+                pixelHomeLayout = pixelHomeLayout,
+                pixelLayoutInitialized = pixelLayoutInitialized,
+                pixelShowAtAGlance = pixelShowAtAGlance,
+                pixelShowSearchBar = pixelShowSearchBar,
+                pixelShowHomeLabels = pixelShowHomeLabels,
+                pixelShowDockLabels = pixelShowDockLabels,
+                pixelShowSuggestedApps = pixelShowSuggestedApps,
+                pixelSwipeDownShade = pixelSwipeDownShade,
             )
         }
 
@@ -542,6 +601,9 @@ fun ViagaraNavHost(
                     dev.viagaralauncher.service.DefaultLauncherUtil.requestSetDefaultLauncher(context)
                 },
                 onOpenBackupSettings = { navController.navigate("settings/backup") },
+                launcherMode = launcherMode,
+                onSetLauncherMode = { mode -> scope.launch { app.prefs.setLauncherMode(mode) } },
+                onOpenPixelSettings = { navController.navigate("settings/pixel") },
                 isBetaTester = isBetaTester,
                 onSetIsBetaTester = { enabled ->
                     scope.launch {
@@ -706,6 +768,45 @@ fun ViagaraNavHost(
 
         composable("wallpapers/settings") {
             WallpaperSettingsScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/pixel") {
+            val iconPacks = remember { app.iconPackRepository.getInstalledIconPacks() }
+            PixelSettingsScreen(
+                gridSize = pixelGridSize,
+                previewApps = allApps.take(4),
+                iconPacks = iconPacks,
+                iconPackPackage = iconPackPackage,
+                iconSizeDp = iconSizeDp,
+                iconShape = iconShape,
+                themedIcons = themedIcons,
+                themedIconStyle = themedIconStyle,
+                showAtAGlance = pixelShowAtAGlance,
+                showSearchBar = pixelShowSearchBar,
+                showHomeLabels = pixelShowHomeLabels,
+                showDockLabels = pixelShowDockLabels,
+                showSuggestedApps = pixelShowSuggestedApps,
+                swipeDownShade = pixelSwipeDownShade,
+                onSetGridSize = { scope.launch { app.prefs.setPixelGridSize(it) } },
+                onSetIconPack = { scope.launch { app.prefs.setIconPackPackage(it) } },
+                onSetIconSize = { scope.launch { app.prefs.setIconSizeDp(it) } },
+                onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
+                onSetThemedIcons = { scope.launch { app.prefs.setThemedIcons(it) } },
+                onSetThemedIconStyle = { scope.launch { app.prefs.setThemedIconStyle(it) } },
+                onSetShowAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(it) } },
+                onSetShowSearchBar = { scope.launch { app.prefs.setPixelShowSearchBar(it) } },
+                onSetShowHomeLabels = { scope.launch { app.prefs.setPixelShowHomeLabels(it) } },
+                onSetShowDockLabels = { scope.launch { app.prefs.setPixelShowDockLabels(it) } },
+                onSetShowSuggestedApps = { scope.launch { app.prefs.setPixelShowSuggestedApps(it) } },
+                onSetSwipeDownShade = { scope.launch { app.prefs.setPixelSwipeDownShade(it) } },
+                onResetLayout = {
+                    scope.launch {
+                        app.prefs.resetPixelLayout()
+                        navController.popBackStack()
+                    }
+                },
                 onBack = { navController.popBackStack() },
             )
         }

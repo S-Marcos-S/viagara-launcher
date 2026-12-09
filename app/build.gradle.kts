@@ -27,7 +27,11 @@ val gitBranchName: String = providers.environmentVariable("GITHUB_REF_NAME").orN
     }.standardOutput.asText.get().trim()
 }.getOrDefault("")
 
-val isBetaBuild: Boolean = gitBranchName == "test" || gitBranchName.startsWith("test/") || gitBranchName.contains("beta")
+val isBetaBuild: Boolean = gitBranchName == "test" ||
+    gitBranchName.startsWith("test/") ||
+    gitBranchName == "pixel-launcher" ||
+    gitBranchName.startsWith("pixel") ||
+    gitBranchName.contains("beta")
 
 val buildTimeMillis: Long = System.currentTimeMillis()
 
@@ -51,8 +55,8 @@ android {
     defaultConfig {
         applicationId = "dev.viagaralauncher"
         minSdk = 26
-        versionCode = 307
-        versionName = "0.61.2"
+        versionCode = 320
+        versionName = "0.61.15"
 
         buildConfigField("String", "GIT_SHA", "\"$gitCommitSha\"")
         buildConfigField("Long", "BUILD_TIME_MILLIS", "${buildTimeMillis}L")

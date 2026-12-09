@@ -62,7 +62,11 @@ import dev.viagaralauncher.data.CustomClockStyle
 import dev.viagaralauncher.data.EdgeSide
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.HomePaddings
+import dev.viagaralauncher.data.LauncherMode
 import dev.viagaralauncher.data.PaddingSlot
+import dev.viagaralauncher.data.PixelGridItem
+import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.data.folderToken
 import dev.viagaralauncher.media.NowPlayingBus
 import dev.viagaralauncher.media.isListenerEnabled
@@ -78,6 +82,7 @@ import dev.viagaralauncher.ui.applist.ScrubberGeometry
 import dev.viagaralauncher.ui.applist.ScrubState
 import dev.viagaralauncher.ui.applist.buildAppListModel
 import dev.viagaralauncher.ui.common.FolderPickerDialog
+import dev.viagaralauncher.ui.pixel.PixelHomeScreen
 import dev.viagaralauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -128,6 +133,16 @@ fun HomeRoute(
     hideStatusBar: Boolean = false,
     onPeekStatusBar: () -> Unit,
     onNavigate: (String) -> Unit,
+    launcherMode: LauncherMode = LauncherMode.MINIMAL,
+    pixelGridSize: PixelGridSize = PixelGridSize.GRID_4X5,
+    pixelHomeLayout: List<PixelGridItem> = emptyList(),
+    pixelLayoutInitialized: Boolean = false,
+    pixelShowAtAGlance: Boolean = true,
+    pixelShowSearchBar: Boolean = true,
+    pixelShowHomeLabels: Boolean = true,
+    pixelShowDockLabels: Boolean = false,
+    pixelShowSuggestedApps: Boolean = true,
+    pixelSwipeDownShade: Boolean = true,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -157,6 +172,8 @@ fun HomeRoute(
     var showHomeOptions by remember { mutableStateOf(false) }
     var showAgendaSheet by remember { mutableStateOf(false) }
     var agendaCreateTaskTrigger by remember { mutableStateOf(false) }
+    var pixelExtraEmptyPageRequested by remember { mutableStateOf(false) }
+    var pixelRemovePageAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val agendaRequest by dev.viagaralauncher.agenda.AgendaEvents.request.collectAsState()
     LaunchedEffect(agendaRequest) {
         if (agendaRequest.openSheet) {
@@ -343,7 +360,48 @@ fun HomeRoute(
         }
     }
 
-    LaunchedEffect(settings.edgeSide, view, band) {
+    // Auto-seed initial Pixel layout once when switching to Pixel mode, and prune invalid entries
+    val appWidgetManager = remember { android.appwidget.AppWidgetManager.getInstance(context) }
+    val validWidgetIds = remember(pixelHomeLayout, launcherMode) {
+        pixelHomeLayout.asSequence()
+            .filter { it.widgetId > 0 }
+            .map { it.widgetId }
+            .filter { wid -> runCatching { appWidgetManager.getAppWidgetInfo(wid) != null }.getOrDefault(false) }
+            .toSet()
+    }
+    LaunchedEffect(launcherMode, pixelLayoutInitialized, appsByKey, folders, favoriteKeys, pixelGridSize, pixelShowAtAGlance) {
+        if (launcherMode == LauncherMode.PIXEL && !pixelLayoutInitialized && appsByKey.isNotEmpty()) {
+            val seeded = PixelLayoutEngine.buildInitialLayout(
+                favoriteTokens = favoriteKeys,
+                appsByKey = appsByKey,
+                foldersById = folders.associateBy { it.id },
+                cols = pixelGridSize.cols,
+                rows = pixelGridSize.rows,
+                atAGlanceEnabled = pixelShowAtAGlance,
+            )
+            app.prefs.setPixelHomeLayout(seeded, markInitialized = true)
+        }
+    }
+    LaunchedEffect(launcherMode, pixelHomeLayout, appsByKey, folders, validWidgetIds) {
+        if (launcherMode == LauncherMode.PIXEL && pixelLayoutInitialized && appsByKey.isNotEmpty()) {
+            val folderIds = folders.map { it.id }.toSet()
+            val pruned = PixelLayoutEngine.pruneInvalidItems(
+                items = pixelHomeLayout,
+                validAppKeys = appsByKey.keys,
+                validFolderIds = folderIds,
+                validWidgetIds = validWidgetIds,
+            )
+            if (pruned.size != pixelHomeLayout.size) {
+                app.prefs.setPixelHomeLayout(pruned, markInitialized = true)
+            }
+        }
+    }
+
+    LaunchedEffect(launcherMode, settings.edgeSide, view, band) {
+        if (launcherMode == LauncherMode.PIXEL) {
+            view.post { ViewCompat.setSystemGestureExclusionRects(view, emptyList()) }
+            return@LaunchedEffect
+        }
         view.post {
             val density = view.resources.displayMetrics.density
             val widthPx = (EDGE_ZONE_WIDTH.value * density).toInt()
@@ -381,6 +439,71 @@ fun HomeRoute(
             .fillMaxSize()
             .onSizeChanged { viewportHeightPx = it.height },
     ) {
+        if (launcherMode == LauncherMode.PIXEL) {
+            PixelHomeScreen(
+                app = app,
+                homeIntentTick = homeIntentTick,
+                gridSize = pixelGridSize,
+                layoutItems = pixelHomeLayout,
+                appsByKey = appsByKey,
+                folders = folders,
+                favoriteKeys = remember(favoriteKeys) { favoriteKeys.toSet() },
+                hiddenApps = hiddenApps,
+                nameOverrides = nameOverrides,
+                notificationsByPackage = notificationsByPackage,
+                showAtAGlance = pixelShowAtAGlance,
+                showSearchBar = pixelShowSearchBar,
+                showHomeLabels = pixelShowHomeLabels,
+                showDockLabels = pixelShowDockLabels,
+                showSuggestedApps = pixelShowSuggestedApps,
+                swipeDownShade = pixelSwipeDownShade,
+                nowPlayingEnabled = settings.nowPlayingEnabled,
+                showAppNotifications = settings.showAppNotifications,
+                doubleTapToLock = settings.doubleTapToLock,
+                hapticsEnabled = settings.hapticsEnabled,
+                iconSizeDp = settings.iconSizeDp,
+                dimWallpaperAlpha = settings.dimWallpaperAlpha,
+                dimHomeAlpha = settings.dimHomeAlpha,
+                contentColor = settings.contentColor,
+                appInspectorEnabled = settings.appInspectorEnabled,
+                widgetActions = widgetActions,
+                onUpdateLayout = { updated -> scope.launch { app.prefs.setPixelHomeLayout(updated, markInitialized = true) } },
+                onLaunch = { appInfo, bounds ->
+                    app.appRepository.launch(appInfo.componentName, sourceBounds = bounds, sourceView = view)
+                },
+                onDoubleTapLock = handleDoubleTapLock,
+                onUpsertFolder = { folder -> scope.launch { app.prefs.upsertFolder(folder) } },
+                onDeleteFolder = { folderId -> scope.launch { app.prefs.deleteFolder(folderId) } },
+                onUpsertFolderAndLayout = { folder, updated ->
+                    scope.launch { app.prefs.upsertFolderAndSetPixelHomeLayout(folder, updated) }
+                },
+                onDeleteFolderAndLayout = { folderId, updated ->
+                    scope.launch { app.prefs.deleteFolderAndSetPixelHomeLayout(folderId, updated) }
+                },
+                onRemoveWidget = { wid -> widgetActions.onRemoveWidget(wid) },
+                onOpenAgenda = { showAgendaSheet = !showAgendaSheet },
+                onOpenSearch = { onNavigate("search") },
+                onOpenSettings = { onNavigate("settings") },
+                onOpenPixelSettings = { onNavigate("settings/pixel") },
+                onOpenHomeOptions = { removeAction ->
+                    pixelRemovePageAction = removeAction
+                    showHomeOptions = true
+                },
+                onOpenNetworkMonitor = { onNavigate("network_monitor") },
+                onOpenWallpapers = { onNavigate("wallpapers") },
+                onToggleFavorite = { appInfo ->
+                    scope.launch {
+                        if (appInfo.key in favoriteKeys) app.prefs.removeFavorite(appInfo.key)
+                        else app.prefs.addFavorite(appInfo.key)
+                    }
+                },
+                onHideApp = { appInfo -> scope.launch { app.prefs.setHidden(appInfo.key, true) } },
+                onRenameApp = { appInfo, name -> scope.launch { app.prefs.setNameOverride(appInfo.key, name) } },
+                onChangeAppIcon = { appInfo -> onNavigate(iconPickerRoute(appInfo.key)) },
+                extraEmptyPageRequested = pixelExtraEmptyPageRequested,
+                onConsumeExtraEmptyPage = { pixelExtraEmptyPageRequested = false },
+            )
+        } else {
         // Hidden entirely while the list is up, so only the wallpaper sits behind it — and
         // kept composed the same way, so coming back is instant.
         // Opening answers a finger on the edge and must not lag behind it, so it snaps. Coming
@@ -716,8 +839,13 @@ fun HomeRoute(
                     .zIndex(2f),
             )
         }
+        } // end else (MINIMAL mode)
 
-        val clockBottomDp = with(density) { (clockBottomPx as Float).toDp() }
+        val clockBottomDp = if (launcherMode == LauncherMode.PIXEL) {
+            0.dp
+        } else {
+            with(density) { (clockBottomPx as Float).toDp() }
+        }
         dev.viagaralauncher.agenda.AgendaBottomSheet(
             isVisible = showAgendaSheet,
             onDismiss = { showAgendaSheet = false },
@@ -736,6 +864,15 @@ fun HomeRoute(
             onOpenThemes = { showHomeOptions = false; onNavigate("themes") },
             onOpenWallpaperPicker = { showHomeOptions = false; onNavigate("wallpapers") },
             onEditLayout = { showHomeOptions = false; homeEditMode = true },
+            isPixelMode = launcherMode == LauncherMode.PIXEL,
+            canRemovePage = launcherMode == LauncherMode.PIXEL && pixelRemovePageAction != null,
+            onAddPage = { showHomeOptions = false; pixelExtraEmptyPageRequested = true },
+            onRemovePage = {
+                showHomeOptions = false
+                pixelRemovePageAction?.invoke()
+                pixelRemovePageAction = null
+            },
+            onOpenPixelSettings = { showHomeOptions = false; onNavigate("settings/pixel") },
         )
 
         val insetsController = remember(view) {

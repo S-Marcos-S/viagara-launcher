@@ -1,4 +1,5 @@
-### 🌌 Novidades da Versão v0.61.2
+### ✨ Novidades da Versão v0.61.15
 
-- **Tela de Wallpapers (Paridade Wallpapers FOSS v1.6.0):** Cabeçalho translúcido com navegação por abas deslizáveis, seleção múltipla e download em lote com cancelamento na notificação, botão flutuante de voltar ao topo, envio de novos wallpapers e player acelerado por hardware para Live Wallpapers.
-- **Papel de Parede Diário, Sincronização e Resiliência:** Troca exata à meia-noite com pré-carregamento em segundo plano via WorkManager, escolha de tela alvo, pausa automática ao alterar externamente, configurações dedicadas com limpeza de cache e fallback resiliente de carregamento/download.
+- **Rolagem Segura na Gaveta Pixel:** Evitada a abertura acidental de aplicativos ao interromper rolagem/inércia ou durante gestos rápidos de rolagem na gaveta de apps.
+- **Movimentação de Widgets Grandes:** Corrigidos o arraste direto sobre widgets roláveis/clicáveis, a compensação do ponto de toque ao arrastar e a sobreposição da grade no modo *Mover* para widgets grandes.
+- **Ícones Temáticos no Modo Pixel:** Adicionados os controles completos de *Ícones temáticos*, *Estilo dos ícones* (Material You, Minimalista, OLED Escuro e Vidro), *Pacote de ícones* e prévia ao vivo em **Configurações Pixel Home**, além de pastas adaptadas ao estilo temático ativo.

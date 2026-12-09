@@ -1,0 +1,1129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.viagaralauncher.ui.pixel
+
+import android.content.Intent
+import android.graphics.Rect
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddToHomeScreen
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toRect
+import dev.viagaralauncher.R
+import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.notification.AppNotificationItem
+import dev.viagaralauncher.root.AppRootInspector
+import dev.viagaralauncher.root.ShizukuBridge
+import dev.viagaralauncher.service.HapticUtil
+import dev.viagaralauncher.ui.applist.AppInspectionTarget
+import dev.viagaralauncher.ui.applist.AppRootInspectorOverlay
+import dev.viagaralauncher.ui.applist.ProcessesPageContent
+import dev.viagaralauncher.ui.common.AppIcon
+import dev.viagaralauncher.ui.common.AppMenuDialog
+import dev.viagaralauncher.ui.common.AppMenuItem
+import dev.viagaralauncher.ui.common.EditAppDialog
+import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.dynamicBorderColor
+import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
+import dev.viagaralauncher.util.AppUninstallManager
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * Pixel-style full-screen vertical app drawer with Material You search bar pill,
+ * optional Suggested Apps row, multi-column A-Z icon grid, right-edge fast letter
+ * scrubber with floating preview bubble, pull-down-to-close physics, and optional
+ * Root/Shizuku Processes page.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PixelAppDrawer(
+    visible: Boolean,
+    allApps: List<AppInfo>,
+    hiddenApps: Set<String>,
+    favoriteKeys: Set<String>,
+    nameOverrides: Map<String, String>,
+    notificationsByPackage: Map<String, List<AppNotificationItem>>,
+    cols: Int,
+    iconSizeDp: Int,
+    showSuggestedApps: Boolean,
+    showAppNotifications: Boolean,
+    hapticsEnabled: Boolean,
+    appInspectorEnabled: Boolean,
+    dimWallpaperAlpha: Float,
+    closedFractionProvider: () -> Float,
+    onDragFractionDeltaPx: (Float) -> Unit,
+    onSettleDrawer: (open: Boolean, initialVelFraction: Float) -> Unit,
+    onDismiss: () -> Unit,
+    onLaunch: (AppInfo, Rect?) -> Unit,
+    onAddToHome: (AppInfo) -> Unit,
+    onDragStartToHome: (AppInfo, Offset) -> Unit = { _, _ -> },
+    onToggleFavorite: (AppInfo) -> Unit,
+    onHideApp: (AppInfo) -> Unit,
+    onRenameApp: (AppInfo, String?) -> Unit,
+    onChangeAppIcon: (AppInfo) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenPixelSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenNetworkMonitor: () -> Unit,
+    onOpenWallpapers: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val colorScheme = MaterialTheme.colorScheme
+    val isGlassActive = LocalGlassThemeActive.current
+
+    val shizukuStatus by ShizukuBridge.status.collectAsState()
+    val processesAvailable = remember(shizukuStatus, visible, appInspectorEnabled) {
+        appInspectorEnabled && AppRootInspector.isPrivilegePossible(context)
+    }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var menuForApp by remember { mutableStateOf<AppInfo?>(null) }
+    var editAppTarget by remember { mutableStateOf<AppInfo?>(null) }
+    var inspectorTarget by remember { mutableStateOf<AppInspectionTarget?>(null) }
+    var overflowMenuOpen by remember { mutableStateOf(false) }
+
+    val gridState = rememberLazyGridState()
+    var viewportHeightPx by remember { mutableIntStateOf(1) }
+    var pullingDrawerDown by remember { mutableStateOf(false) }
+    var gestureStartedAtTop by remember { mutableStateOf(false) }
+    val currentClosedFractionProvider by rememberUpdatedState(closedFractionProvider)
+    val isDrawerClosed by remember {
+        derivedStateOf { currentClosedFractionProvider() >= 0.999f }
+    }
+
+    val pagerState = rememberPagerState(pageCount = { if (processesAvailable) 2 else 1 })
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            searchQuery = ""
+            focusManager.clearFocus()
+            overflowMenuOpen = false
+            menuForApp = null
+            editAppTarget = null
+            inspectorTarget = null
+            pullingDrawerDown = false
+        }
+    }
+
+    LaunchedEffect(isDrawerClosed, visible) {
+        if (isDrawerClosed && !visible) {
+            gridState.scrollToItem(0)
+        }
+    }
+
+    val nestedScrollConnection = remember(viewportHeightPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && pullingDrawerDown) {
+                    onDragFractionDeltaPx(available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                // Once the list itself scrolls during this gesture, require lifting and starting
+                // a second swipe at the top before closing the drawer.
+                if (consumed.y != 0f) {
+                    gestureStartedAtTop = false
+                }
+                if (gestureStartedAtTop &&
+                    available.y > 0f &&
+                    source == NestedScrollSource.UserInput &&
+                    gridState.firstVisibleItemIndex == 0 &&
+                    gridState.firstVisibleItemScrollOffset == 0
+                ) {
+                    pullingDrawerDown = true
+                    onDragFractionDeltaPx(available.y)
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                gestureStartedAtTop = false
+                val cf = currentClosedFractionProvider()
+                if (pullingDrawerDown || cf > 0.001f) {
+                    pullingDrawerDown = false
+                    val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                    val velFrac = available.y / vh
+                    val shouldClose = when {
+                        available.y > 550f -> true
+                        available.y < -550f -> false
+                        else -> cf > 0.22f
+                    }
+                    onSettleDrawer(!shouldClose, velFrac)
+                    return available
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    if (!visible && isDrawerClosed) return
+
+    BackHandler(enabled = visible) {
+        when {
+            inspectorTarget != null -> inspectorTarget = null
+            pagerState.currentPage != 0 -> scope.launch { pagerState.animateScrollToPage(0) }
+            searchQuery.isNotEmpty() -> searchQuery = ""
+            else -> onDismiss()
+        }
+    }
+
+    val visibleApps = remember(allApps, hiddenApps, nameOverrides) {
+        allApps
+            .filter { it.key !in hiddenApps }
+            .sortedBy { (nameOverrides[it.key] ?: it.label).lowercase() }
+    }
+
+    val filteredApps = remember(visibleApps, searchQuery, nameOverrides) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) visibleApps
+        else visibleApps.filter { app ->
+            val label = (nameOverrides[app.key] ?: app.label).lowercase()
+            label.contains(q) || app.packageName.lowercase().contains(q)
+        }
+    }
+
+    val suggestedApps = remember(visibleApps, favoriteKeys, notificationsByPackage, cols, showSuggestedApps, searchQuery) {
+        if (!showSuggestedApps || searchQuery.isNotBlank()) emptyList()
+        else {
+            val activeNotif = visibleApps.filter { !notificationsByPackage[it.packageName].isNullOrEmpty() }
+            val favs = visibleApps.filter { it.key in favoriteKeys }
+            val combined = (activeNotif + favs + visibleApps).distinctBy { it.key }
+            combined.take(cols)
+        }
+    }
+
+    // Build letter index for the fast right-edge A-Z scrubber inside LazyVerticalGrid.
+    val letterIndexMap = remember(filteredApps, nameOverrides, suggestedApps) {
+        val map = LinkedHashMap<Char, Int>()
+        val baseOffset = if (suggestedApps.isNotEmpty()) 1 + suggestedApps.size + 1 else 0
+        filteredApps.forEachIndexed { idx, app ->
+            val first = (nameOverrides[app.key] ?: app.label).firstOrNull()?.uppercaseChar() ?: '#'
+            val letter = if (first.isLetter()) first else '#'
+            if (!map.containsKey(letter)) {
+                map[letter] = baseOffset + idx
+            }
+        }
+        map
+    }
+    val scrubberLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
+    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
+    var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
+
+    val surfaceBg = if (isGlassActive) {
+        dynamicSurfaceColor(alpha = 0.88f)
+    } else {
+        colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { viewportHeightPx = it.height.coerceAtLeast(1) }
+            .graphicsLayer {
+                val cf = currentClosedFractionProvider()
+                val openFraction = (1f - cf).coerceIn(0f, 1f)
+                alpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
+                translationY = cf * viewportHeightPx
+            }
+            .background(surfaceBg),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = processesAvailable && activeScrubLetter == null,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            if (page == 0) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    // Subtle Pixel drag handle (also supports dragging down to dismiss with velocity)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(viewportHeightPx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown()
+                                    val velocityTracker = VelocityTracker().apply {
+                                        addPointerInputChange(down)
+                                    }
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                                            val vy = velocityTracker.calculateVelocity().y
+                                            val velFrac = vy / vh
+                                            val shouldClose = when {
+                                                vy > 550f -> true
+                                                vy < -550f -> false
+                                                else -> currentClosedFractionProvider() > 0.22f
+                                            }
+                                            onSettleDrawer(!shouldClose, velFrac)
+                                            break
+                                        }
+                                        velocityTracker.addPointerInputChange(change)
+                                        val deltaY = change.position.y - change.previousPosition.y
+                                        change.consume()
+                                        onDragFractionDeltaPx(deltaY)
+                                    }
+                                }
+                            }
+                            .padding(top = 8.dp, bottom = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.onSurface.copy(alpha = 0.25f)),
+                        )
+                    }
+
+                    // Top Pixel Search Bar Pill
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = colorScheme.surfaceVariant.copy(alpha = if (isGlassActive) 0.52f else 0.78f),
+                        border = BorderStroke(
+                            1.dp,
+                            dynamicBorderColor(alpha = 0.16f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .height(50.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 16.dp, end = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.pixel_drawer_search_hint),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        color = colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(colorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = {
+                                            val first = filteredApps.firstOrNull()
+                                            if (first != null) {
+                                                onLaunch(first, null)
+                                            } else {
+                                                focusManager.clearFocus()
+                                            }
+                                        },
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Clear,
+                                        contentDescription = stringResource(R.string.pixel_clear_search),
+                                        tint = colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            Box {
+                                IconButton(onClick = { overflowMenuOpen = true }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.app_list_menu_more),
+                                        tint = colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = overflowMenuOpen,
+                                    onDismissRequest = { overflowMenuOpen = false },
+                                ) {
+                                    if (processesAvailable) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.app_list_menu_processes)) },
+                                            leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
+                                            onClick = {
+                                                overflowMenuOpen = false
+                                                scope.launch { pagerState.animateScrollToPage(1) }
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_list_menu_search)) },
+                                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenSearch()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_list_menu_network)) },
+                                        leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenNetworkMonitor()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.home_option_wallpaper)) },
+                                        leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenWallpapers()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.pixel_settings_title)) },
+                                        leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenPixelSettings()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_list_menu_settings)) },
+                                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenSettings()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Main Grid + Fast Scrubber
+                    var gridBoxHeightPx by remember { mutableIntStateOf(1) }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .onSizeChanged { gridBoxHeightPx = it.height.coerceAtLeast(1) },
+                    ) {
+                        if (filteredApps.isEmpty() && searchQuery.isNotBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Apps,
+                                    contentDescription = null,
+                                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(44.dp),
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = stringResource(R.string.pixel_no_apps_found, searchQuery.trim()),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colorScheme.onSurface,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val url = "https://www.google.com/search?q=${Uri.encode(searchQuery.trim())}"
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.pixel_search_web))
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val url = "https://play.google.com/store/search?q=${Uri.encode(searchQuery.trim())}&c=apps"
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.pixel_search_store))
+                                    }
+                                }
+                            }
+                        } else {
+                            val navPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                            val gridContentPadding = remember(navPadding) {
+                                PaddingValues(
+                                    start = 12.dp,
+                                    end = 28.dp,
+                                    top = 8.dp,
+                                    bottom = navPadding + 24.dp,
+                                )
+                            }
+                            val currentOnLaunch by rememberUpdatedState(onLaunch)
+                            val currentOnDragStartToHome by rememberUpdatedState(onDragStartToHome)
+                            val handleTileClick = remember {
+                                { targetApp: AppInfo, bounds: Rect? -> currentOnLaunch(targetApp, bounds) }
+                            }
+                            val handleTileLongClick = remember(view, hapticsEnabled) {
+                                { targetApp: AppInfo ->
+                                    HapticUtil.tick(view, hapticsEnabled)
+                                    menuForApp = targetApp
+                                }
+                            }
+                            val handleTileDragToHome = remember {
+                                { targetApp: AppInfo, rootPt: Offset -> currentOnDragStartToHome(targetApp, rootPt) }
+                            }
+                            val isScrollingOrBusy = remember(gridState, pagerState) {
+                                {
+                                    gridState.isScrollInProgress ||
+                                        pagerState.isScrollInProgress ||
+                                        pullingDrawerDown ||
+                                        activeScrubLetter != null ||
+                                        currentClosedFractionProvider() > 0.12f
+                                }
+                            }
+
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(cols.coerceIn(4, 6)),
+                                state = gridState,
+                                contentPadding = gridContentPadding,
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(gridState) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(
+                                                requireUnconsumed = false,
+                                                pass = PointerEventPass.Initial,
+                                            )
+                                            gestureStartedAtTop =
+                                                gridState.firstVisibleItemIndex == 0 &&
+                                                gridState.firstVisibleItemScrollOffset == 0
+                                            pullingDrawerDown = false
+                                        }
+                                    }
+                                    .nestedScroll(nestedScrollConnection),
+                            ) {
+                                if (suggestedApps.isNotEmpty()) {
+                                    item(
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        key = "suggested_header",
+                                        contentType = "header",
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.pixel_drawer_suggested),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                    items(
+                                        items = suggestedApps,
+                                        key = { "suggested_${it.key}" },
+                                        contentType = { "app_tile" },
+                                    ) { app ->
+                                        PixelDrawerAppTile(
+                                            app = app,
+                                            displayName = nameOverrides[app.key] ?: app.label,
+                                            iconSizeDp = iconSizeDp,
+                                            hasNotification = showAppNotifications &&
+                                                !notificationsByPackage[app.packageName].isNullOrEmpty(),
+                                            hapticsEnabled = hapticsEnabled,
+                                            isScrollingProvider = isScrollingOrBusy,
+                                            onClickApp = handleTileClick,
+                                            onLongClickApp = handleTileLongClick,
+                                            onDragStartAppToHome = handleTileDragToHome,
+                                        )
+                                    }
+                                    item(
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        key = "suggested_divider",
+                                        contentType = "divider",
+                                    ) {
+                                        Column {
+                                            HorizontalDivider(
+                                                color = colorScheme.onSurface.copy(alpha = 0.1f),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.pixel_drawer_all_apps),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                items(
+                                    items = filteredApps,
+                                    key = { "app_${it.key}" },
+                                    contentType = { "app_tile" },
+                                ) { app ->
+                                    PixelDrawerAppTile(
+                                        app = app,
+                                        displayName = nameOverrides[app.key] ?: app.label,
+                                        iconSizeDp = iconSizeDp,
+                                        hasNotification = showAppNotifications &&
+                                            !notificationsByPackage[app.packageName].isNullOrEmpty(),
+                                        hapticsEnabled = hapticsEnabled,
+                                        isScrollingProvider = isScrollingOrBusy,
+                                        onClickApp = handleTileClick,
+                                        onLongClickApp = handleTileLongClick,
+                                        onDragStartAppToHome = handleTileDragToHome,
+                                    )
+                                }
+                            }
+
+                            // Fast A-Z Right-Edge Scrubber
+                            if (scrubberLetters.size > 1 && searchQuery.isBlank()) {
+                                var railHeightPx by remember { mutableIntStateOf(1) }
+                                var railTopInBoxPx by remember { mutableFloatStateOf(0f) }
+                                val railInnerPadPx = with(density) { 8.dp.toPx() }
+
+                                fun updateScrubAtY(localY: Float) {
+                                    val usableH = (railHeightPx - railInnerPadPx * 2f).coerceAtLeast(1f)
+                                    val clamped = (localY - railInnerPadPx).coerceIn(0f, usableH)
+                                    val idx = ((clamped / usableH) * scrubberLetters.size)
+                                        .toInt()
+                                        .coerceIn(0, scrubberLetters.lastIndex)
+                                    val ch = scrubberLetters[idx]
+                                    val letterCenterLocal = railInnerPadPx + ((idx + 0.5f) / scrubberLetters.size) * usableH
+                                    activeScrubCenterYPx = railTopInBoxPx + letterCenterLocal
+                                    if (activeScrubLetter != ch) {
+                                        activeScrubLetter = ch
+                                        HapticUtil.tick(view, hapticsEnabled)
+                                        letterIndexMap[ch]?.let { targetIdx ->
+                                            scope.launch { gridState.scrollToItem(targetIdx) }
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .fillMaxHeight(0.72f)
+                                        .width(26.dp)
+                                        .onGloballyPositioned { coords ->
+                                            railTopInBoxPx = coords.positionInParent().y
+                                            railHeightPx = coords.size.height.coerceAtLeast(1)
+                                        }
+                                        .pointerInput(scrubberLetters, letterIndexMap) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown()
+                                                down.consume()
+                                                updateScrubAtY(down.position.y)
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!change.pressed) break
+                                                    change.consume()
+                                                    updateScrubAtY(change.position.y)
+                                                }
+                                                activeScrubLetter = null
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.SpaceEvenly,
+                                        modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp),
+                                    ) {
+                                        scrubberLetters.forEach { ch ->
+                                            val isSelected = activeScrubLetter == ch
+                                            Text(
+                                                text = ch.toString(),
+                                                fontSize = if (isSelected) 12.sp else 10.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) {
+                                                    colorScheme.primary
+                                                } else {
+                                                    colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Floating Letter Scrubber Bubble positioned beside the active letter
+                            val bubbleSizePx = with(density) { 64.dp.toPx() }
+                            val bubbleMarginPx = with(density) { 8.dp.toPx() }
+                            val targetBubbleTopPx = (activeScrubCenterYPx - bubbleSizePx * 0.5f)
+                                .coerceIn(
+                                    bubbleMarginPx,
+                                    (gridBoxHeightPx - bubbleSizePx - bubbleMarginPx).coerceAtLeast(bubbleMarginPx),
+                                )
+                            val animatedBubbleTopPx by animateFloatAsState(
+                                targetValue = targetBubbleTopPx,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessHigh,
+                                ),
+                                label = "scrubberBubbleY",
+                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = activeScrubLetter != null,
+                                enter = fadeIn(tween(80)) + scaleIn(initialScale = 0.82f),
+                                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.82f),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset { IntOffset(0, animatedBubbleTopPx.roundToInt()) }
+                                    .padding(end = 44.dp),
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colorScheme.primaryContainer,
+                                    tonalElevation = 6.dp,
+                                    modifier = Modifier.size(64.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = activeScrubLetter?.toString().orEmpty(),
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = colorScheme.onPrimaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ProcessesPageContent(
+                    allApps = visibleApps,
+                    dimAlpha = dimWallpaperAlpha,
+                    isActivePage = visible && pagerState.currentPage == 1,
+                    onNavigateBackToApps = {
+                        scope.launch { pagerState.animateScrollToPage(0) }
+                    },
+                    onInspectApp = { appInfo, label, bounds ->
+                        inspectorTarget = AppInspectionTarget(
+                            app = appInfo,
+                            displayName = label,
+                            anchorBounds = bounds,
+                        )
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        // Long-press App Context Menu (including Add to Home)
+        menuForApp?.let { target ->
+            val displayName = nameOverrides[target.key] ?: target.label
+            val isFavorite = target.key in favoriteKeys
+            AppMenuDialog(
+                app = target,
+                displayName = displayName,
+                onDismissRequest = { menuForApp = null },
+                items = buildList {
+                    add(
+                        AppMenuItem(
+                            title = stringResource(R.string.pixel_menu_add_to_home),
+                            icon = Icons.Filled.AddToHomeScreen,
+                            onClick = {
+                                menuForApp = null
+                                onAddToHome(target)
+                            },
+                        ),
+                    )
+                    add(
+                        AppMenuItem(
+                            title = stringResource(
+                                if (isFavorite) R.string.applist_remove_favorite else R.string.applist_add_favorite,
+                            ),
+                            icon = Icons.Filled.Star,
+                            onClick = {
+                                menuForApp = null
+                                onToggleFavorite(target)
+                            },
+                        ),
+                    )
+                    if (processesAvailable) {
+                        add(
+                            AppMenuItem(
+                                title = stringResource(R.string.action_root_inspect_app),
+                                icon = Icons.Filled.BugReport,
+                                onClick = {
+                                    menuForApp = null
+                                    inspectorTarget = AppInspectionTarget(target, displayName)
+                                },
+                            ),
+                        )
+                    }
+                    add(
+                        AppMenuItem(
+                            title = stringResource(R.string.action_edit_icon_and_name),
+                            icon = Icons.Filled.Edit,
+                            onClick = {
+                                menuForApp = null
+                                editAppTarget = target
+                            },
+                        ),
+                    )
+                    add(
+                        AppMenuItem(
+                            title = stringResource(R.string.applist_hide),
+                            icon = Icons.Filled.VisibilityOff,
+                            onClick = {
+                                menuForApp = null
+                                onHideApp(target)
+                            },
+                            isDestructive = true,
+                        ),
+                    )
+                    add(
+                        AppMenuItem(
+                            title = stringResource(R.string.action_app_info),
+                            icon = Icons.Filled.Info,
+                            onClick = {
+                                menuForApp = null
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", target.packageName, null),
+                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            },
+                        ),
+                    )
+                    add(
+                        AppMenuItem(
+                            title = stringResource(R.string.action_uninstall),
+                            icon = Icons.Filled.Delete,
+                            onClick = {
+                                menuForApp = null
+                                AppUninstallManager.uninstallStandard(context, target.packageName)
+                            },
+                            isDestructive = true,
+                        ),
+                    )
+                },
+            )
+        }
+
+        editAppTarget?.let { target ->
+            val currentName = nameOverrides[target.key] ?: target.label
+            EditAppDialog(
+                currentName = currentName,
+                onConfirmName = { newName ->
+                    editAppTarget = null
+                    onRenameApp(target, newName)
+                },
+                onChangeIcon = {
+                    editAppTarget = null
+                    onChangeAppIcon(target)
+                },
+                onDismiss = { editAppTarget = null },
+            )
+        }
+
+        AppRootInspectorOverlay(
+            target = inspectorTarget,
+            onDismiss = { inspectorTarget = null },
+            onOpenNetworkMonitor = onOpenNetworkMonitor,
+        )
+    }
+}
+
+@Composable
+private fun PixelDrawerAppTile(
+    app: AppInfo,
+    displayName: String,
+    iconSizeDp: Int,
+    hasNotification: Boolean,
+    hapticsEnabled: Boolean,
+    isScrollingProvider: () -> Boolean,
+    onClickApp: (AppInfo, Rect?) -> Unit,
+    onLongClickApp: (AppInfo) -> Unit,
+    onDragStartAppToHome: (AppInfo, Offset) -> Unit,
+) {
+    val view = LocalView.current
+    val viewConfig = LocalViewConfiguration.current
+    val density = LocalDensity.current
+    val colorScheme = MaterialTheme.colorScheme
+    val coordsHolder = remember {
+        object {
+            var coords: LayoutCoordinates? = null
+        }
+    }
+    var isHolding by remember { mutableStateOf(false) }
+    val clampedIconSize = iconSizeDp.coerceIn(36, 96)
+    val dragThresholdPx = with(density) { 14.dp.toPx() }
+
+    val currentApp by rememberUpdatedState(app)
+    val currentIsScrolling by rememberUpdatedState(isScrollingProvider)
+    val currentOnClick by rememberUpdatedState(onClickApp)
+    val currentOnLongClick by rememberUpdatedState(onLongClickApp)
+    val currentOnDragStartToHome by rememberUpdatedState(onDragStartAppToHome)
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isHolding) {
+                    Modifier.graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .onPlaced { coordsHolder.coords = it }
+            .pointerInput(app.key) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.isConsumed || currentIsScrolling()) {
+                        return@awaitEachGesture
+                    }
+                    val outcome = awaitLongPressOutcome(
+                        down = down,
+                        longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                        touchSlop = viewConfig.touchSlop,
+                        pass = PointerEventPass.Main,
+                        shouldCancel = currentIsScrolling,
+                    )
+
+                    when (outcome) {
+                        TileGestureOutcome.TAP -> {
+                            if (!currentIsScrolling()) {
+                                val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                                val rect = win?.let {
+                                    Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                                }
+                                currentOnClick(currentApp, rect)
+                            }
+                            return@awaitEachGesture
+                        }
+                        TileGestureOutcome.MOVED -> return@awaitEachGesture
+                        TileGestureOutcome.LONG_PRESS -> Unit
+                    }
+
+                    HapticUtil.tick(view, hapticsEnabled)
+                    isHolding = true
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                currentOnLongClick(currentApp)
+                                break
+                            }
+                            change.consume()
+                            val dist = (change.position - down.position).getDistance()
+                            if (dist >= dragThresholdPx) {
+                                isHolding = false
+                                val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                                val currentRoot = if (win != null) {
+                                    Offset(win.left + change.position.x, win.top + change.position.y)
+                                } else {
+                                    change.position
+                                }
+                                currentOnDragStartToHome(currentApp, currentRoot)
+                                break
+                            }
+                        }
+                    } finally {
+                        isHolding = false
+                    }
+                }
+            }
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+    ) {
+        Box {
+            AppIcon(
+                app = app,
+                sizeDp = clampedIconSize,
+            )
+            if (hasNotification) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 2.dp, y = (-2).dp)
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.primary)
+                        .border(1.5.dp, colorScheme.surface, CircleShape),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = displayName,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+            ),
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
