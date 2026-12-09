@@ -53,8 +53,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.R
+import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.data.IconPackRepository
 import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.ThemedIconStyle
+import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.settings.labelRes
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
@@ -70,8 +74,13 @@ import dev.viagaralauncher.ui.theme.glass.GlassSurface
 @Composable
 fun PixelSettingsScreen(
     gridSize: PixelGridSize,
+    previewApps: List<AppInfo>,
+    iconPacks: List<IconPackRepository.IconPackInfo>,
+    iconPackPackage: String?,
     iconSizeDp: Int,
     iconShape: IconShape,
+    themedIcons: Boolean,
+    themedIconStyle: ThemedIconStyle,
     showAtAGlance: Boolean,
     showSearchBar: Boolean,
     showHomeLabels: Boolean,
@@ -79,8 +88,11 @@ fun PixelSettingsScreen(
     showSuggestedApps: Boolean,
     swipeDownShade: Boolean,
     onSetGridSize: (PixelGridSize) -> Unit,
+    onSetIconPack: (String?) -> Unit,
     onSetIconSize: (Int) -> Unit,
     onSetIconShape: (IconShape) -> Unit,
+    onSetThemedIcons: (Boolean) -> Unit,
+    onSetThemedIconStyle: (ThemedIconStyle) -> Unit,
     onSetShowAtAGlance: (Boolean) -> Unit,
     onSetShowSearchBar: (Boolean) -> Unit,
     onSetShowHomeLabels: (Boolean) -> Unit,
@@ -173,6 +185,92 @@ fun PixelSettingsScreen(
                     title = stringResource(R.string.pixel_settings_section_icons),
                     isGlassActive = isGlassActive,
                 ) {
+                    if (previewApps.isNotEmpty()) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_preview),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurface.copy(alpha = 0.65f),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                previewApps.take(4).forEach { sampleApp ->
+                                    AppIcon(
+                                        app = sampleApp,
+                                        sizeDp = iconSizeDp.coerceIn(36, 64),
+                                    )
+                                }
+                            }
+                        }
+                        PixelRowDivider()
+                    }
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_icon_pack),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            FilterChip(
+                                selected = iconPackPackage == null,
+                                onClick = { onSetIconPack(null) },
+                                label = { Text(stringResource(R.string.settings_icon_pack_default)) },
+                            )
+                            iconPacks.forEach { pack ->
+                                FilterChip(
+                                    selected = iconPackPackage == pack.packageName,
+                                    onClick = { onSetIconPack(pack.packageName) },
+                                    label = { Text(pack.label) },
+                                )
+                            }
+                        }
+                        if (iconPacks.isEmpty()) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.settings_icon_pack_none),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurface.copy(alpha = 0.6f),
+                            )
+                        }
+                    }
+                    PixelRowDivider()
+                    PixelSwitchRow(
+                        label = stringResource(R.string.settings_themed_icons),
+                        detail = stringResource(R.string.settings_themed_icons_detail),
+                        checked = themedIcons,
+                        onCheckedChange = onSetThemedIcons,
+                    )
+                    if (themedIcons) {
+                        PixelRowDivider()
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_themed_icons_style),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ThemedIconStyle.entries.forEach { style ->
+                                    FilterChip(
+                                        selected = themedIconStyle == style,
+                                        onClick = { onSetThemedIconStyle(style) },
+                                        label = { Text(stringResource(style.labelRes())) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    PixelRowDivider()
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),

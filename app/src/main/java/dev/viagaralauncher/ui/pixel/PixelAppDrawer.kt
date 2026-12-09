@@ -629,6 +629,15 @@ fun PixelAppDrawer(
                             val handleTileDragToHome = remember {
                                 { targetApp: AppInfo, rootPt: Offset -> currentOnDragStartToHome(targetApp, rootPt) }
                             }
+                            val isScrollingOrBusy = remember(gridState, pagerState) {
+                                {
+                                    gridState.isScrollInProgress ||
+                                        pagerState.isScrollInProgress ||
+                                        pullingDrawerDown ||
+                                        activeScrubLetter != null ||
+                                        currentClosedFractionProvider() > 0.12f
+                                }
+                            }
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(cols.coerceIn(4, 6)),
@@ -678,6 +687,7 @@ fun PixelAppDrawer(
                                             hasNotification = showAppNotifications &&
                                                 !notificationsByPackage[app.packageName].isNullOrEmpty(),
                                             hapticsEnabled = hapticsEnabled,
+                                            isScrollingProvider = isScrollingOrBusy,
                                             onClickApp = handleTileClick,
                                             onLongClickApp = handleTileLongClick,
                                             onDragStartAppToHome = handleTileDragToHome,
@@ -715,6 +725,7 @@ fun PixelAppDrawer(
                                         hasNotification = showAppNotifications &&
                                             !notificationsByPackage[app.packageName].isNullOrEmpty(),
                                         hapticsEnabled = hapticsEnabled,
+                                        isScrollingProvider = isScrollingOrBusy,
                                         onClickApp = handleTileClick,
                                         onLongClickApp = handleTileLongClick,
                                         onDragStartAppToHome = handleTileDragToHome,
@@ -985,6 +996,7 @@ private fun PixelDrawerAppTile(
     iconSizeDp: Int,
     hasNotification: Boolean,
     hapticsEnabled: Boolean,
+    isScrollingProvider: () -> Boolean,
     onClickApp: (AppInfo, Rect?) -> Unit,
     onLongClickApp: (AppInfo) -> Unit,
     onDragStartAppToHome: (AppInfo, Offset) -> Unit,
@@ -1003,6 +1015,7 @@ private fun PixelDrawerAppTile(
     val dragThresholdPx = with(density) { 14.dp.toPx() }
 
     val currentApp by rememberUpdatedState(app)
+    val currentIsScrolling by rememberUpdatedState(isScrollingProvider)
     val currentOnClick by rememberUpdatedState(onClickApp)
     val currentOnLongClick by rememberUpdatedState(onLongClickApp)
     val currentOnDragStartToHome by rememberUpdatedState(onDragStartAppToHome)
@@ -1025,20 +1038,26 @@ private fun PixelDrawerAppTile(
             .pointerInput(app.key) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (down.isConsumed || currentIsScrolling()) {
+                        return@awaitEachGesture
+                    }
                     val outcome = awaitLongPressOutcome(
                         down = down,
                         longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
                         touchSlop = viewConfig.touchSlop,
                         pass = PointerEventPass.Main,
+                        shouldCancel = currentIsScrolling,
                     )
 
                     when (outcome) {
                         TileGestureOutcome.TAP -> {
-                            val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
-                            val rect = win?.let {
-                                Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                            if (!currentIsScrolling()) {
+                                val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                                val rect = win?.let {
+                                    Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                                }
+                                currentOnClick(currentApp, rect)
                             }
-                            currentOnClick(currentApp, rect)
                             return@awaitEachGesture
                         }
                         TileGestureOutcome.MOVED -> return@awaitEachGesture

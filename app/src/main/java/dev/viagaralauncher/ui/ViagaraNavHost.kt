@@ -324,8 +324,10 @@ fun ViagaraNavHost(
     // Rasterise icons in the background so opening the A-Z list doesn't have to. Favorites and
     // folder members go first: they are what the home screen needs before anything else.
     val listIconPx = with(LocalDensity.current) { iconSizeDp.dp.roundToPx() }
-    val priorityKeys = remember(favoriteKeys, folders) {
-        favoriteKeys.toSet() + folders.flatMap { it.apps }
+    val priorityKeys = remember(favoriteKeys, folders, pixelHomeLayout) {
+        favoriteKeys.toSet() +
+            folders.flatMap { it.apps } +
+            pixelHomeLayout.mapNotNull { it.appKey }
     }
     LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons) {
         warmIconCache(context, allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons)
@@ -771,10 +773,16 @@ fun ViagaraNavHost(
         }
 
         composable("settings/pixel") {
+            val iconPacks = remember { app.iconPackRepository.getInstalledIconPacks() }
             PixelSettingsScreen(
                 gridSize = pixelGridSize,
+                previewApps = allApps.take(4),
+                iconPacks = iconPacks,
+                iconPackPackage = iconPackPackage,
                 iconSizeDp = iconSizeDp,
                 iconShape = iconShape,
+                themedIcons = themedIcons,
+                themedIconStyle = themedIconStyle,
                 showAtAGlance = pixelShowAtAGlance,
                 showSearchBar = pixelShowSearchBar,
                 showHomeLabels = pixelShowHomeLabels,
@@ -782,8 +790,11 @@ fun ViagaraNavHost(
                 showSuggestedApps = pixelShowSuggestedApps,
                 swipeDownShade = pixelSwipeDownShade,
                 onSetGridSize = { scope.launch { app.prefs.setPixelGridSize(it) } },
+                onSetIconPack = { scope.launch { app.prefs.setIconPackPackage(it) } },
                 onSetIconSize = { scope.launch { app.prefs.setIconSizeDp(it) } },
                 onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
+                onSetThemedIcons = { scope.launch { app.prefs.setThemedIcons(it) } },
+                onSetThemedIconStyle = { scope.launch { app.prefs.setThemedIconStyle(it) } },
                 onSetShowAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(it) } },
                 onSetShowSearchBar = { scope.launch { app.prefs.setPixelShowSearchBar(it) } },
                 onSetShowHomeLabels = { scope.launch { app.prefs.setPixelShowHomeLabels(it) } },

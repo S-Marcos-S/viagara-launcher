@@ -81,6 +81,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
+import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.common.AppIcon
@@ -93,6 +94,8 @@ import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
+import dev.viagaralauncher.ui.theme.glass.GlassStyle
+import dev.viagaralauncher.ui.theme.glass.GlassSurface
 
 /**
  * Pixel-style circular folder icon displaying either a user custom icon override
@@ -138,22 +141,11 @@ fun PixelFolderIcon(
         }
 
         if (!customIconRendered) {
-            val iconShape = LocalIconConfig.current.iconShape
+            val iconConfig = LocalIconConfig.current
+            val iconShape = iconConfig.iconShape
             val folderShape = remember(iconShape) { iconShape.toComposeShape() }
             val miniSize = ((sizeDp * 0.36f).toInt()).coerceIn(14, 34)
-            Surface(
-                shape = folderShape,
-                color = colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                border = BorderStroke(
-                    width = if (isDropTarget) 2.dp else 1.dp,
-                    color = if (isDropTarget) {
-                        colorScheme.primary
-                    } else {
-                        Color.White.copy(alpha = 0.25f)
-                    },
-                ),
-                modifier = Modifier.fillMaxSize(),
-            ) {
+            val folderGridContent: @Composable () -> Unit = {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -164,7 +156,12 @@ fun PixelFolderIcon(
                         Icon(
                             imageVector = Icons.Filled.FolderOpen,
                             contentDescription = null,
-                            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            tint = when {
+                                iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
+                                    Color(0xFFEDEDED)
+                                iconConfig.themedIcons -> colorScheme.primary
+                                else -> colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            },
                             modifier = Modifier.size((sizeDp * 0.45f).dp),
                         )
                     } else {
@@ -190,6 +187,52 @@ fun PixelFolderIcon(
                             }
                         }
                     }
+                }
+            }
+
+            if (iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.GLASS) {
+                GlassSurface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isDropTarget) Modifier.border(2.dp, colorScheme.primary, folderShape)
+                            else Modifier,
+                        ),
+                    cornerFraction = iconShape.cornerFraction,
+                    style = GlassStyle.ICON,
+                ) {
+                    folderGridContent()
+                }
+            } else {
+                val containerColor = if (iconConfig.themedIcons) {
+                    when (iconConfig.themedIconStyle) {
+                        ThemedIconStyle.MATERIAL_YOU -> colorScheme.secondaryContainer.copy(alpha = 0.88f)
+                        ThemedIconStyle.MINIMALIST -> colorScheme.secondaryContainer.copy(alpha = 0.24f)
+                        ThemedIconStyle.OLED_DARK -> Color.Black
+                        ThemedIconStyle.GLASS -> colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                    }
+                } else {
+                    colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                }
+                val containerBorderColor = when {
+                    isDropTarget -> colorScheme.primary
+                    iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
+                        Color(0xFF262626)
+                    iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MINIMALIST ->
+                        colorScheme.primary.copy(alpha = 0.35f)
+                    iconConfig.themedIcons -> colorScheme.primary.copy(alpha = 0.28f)
+                    else -> Color.White.copy(alpha = 0.25f)
+                }
+                Surface(
+                    shape = folderShape,
+                    color = containerColor,
+                    border = BorderStroke(
+                        width = if (isDropTarget) 2.dp else 1.dp,
+                        color = containerBorderColor,
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    folderGridContent()
                 }
             }
         }
