@@ -12,7 +12,6 @@ import android.widget.Toast
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.window.DialogWindowProvider
 import dev.viagaralauncher.data.DailyQuote
-import dev.viagaralauncher.data.DailyQuoteManager
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -1061,7 +1060,7 @@ fun HomeScreen(
                         )
                 )
 
-                val todayQuote = remember { DailyQuoteManager.getQuoteForToday() }
+                val todayQuote = rememberDailyQuote(refreshTick = homeIntentTick)
 
                 BottomDailyQuoteBlock(
                     quote = todayQuote,

@@ -33,6 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -136,9 +140,11 @@ fun NiagaraClockWidget(
     val context = LocalContext.current
     val handleDateClick: () -> Unit = onDateClick ?: { launchCalendarApp(context) }
     var currentTime by remember { mutableStateOf(Date()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    // Listen for system time broadcast ticks to update the clock efficiently without polling loops
-    DisposableEffect(context) {
+    // Listen for system time/date broadcasts and lifecycle resume to keep clock and quote fresh
+    DisposableEffect(context, lifecycleOwner) {
+        currentTime = Date()
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 currentTime = Date()
@@ -146,16 +152,30 @@ fun NiagaraClockWidget(
         }
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_DATE_CHANGED)
             addAction(Intent.ACTION_TIME_CHANGED)
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
-        context.registerReceiver(receiver, filter)
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
+                currentTime = Date()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             try {
                 context.unregisterReceiver(receiver)
             } catch (_: Exception) {
                 // Receiver might not have been registered or already unregistered
             }
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -425,7 +445,8 @@ fun NiagaraClockWidget(
                     )
                 }
                 ClockStyle.DAILY_REFLECTION -> {
-                    val dailyQuote = remember(currentTime) { DailyQuoteManager.getQuoteForToday() }
+                    val dayKey = DailyQuoteManager.currentDayKey(currentTime)
+                    val dailyQuote = remember(dayKey) { DailyQuoteManager.getQuoteForDate(currentTime) }
                     val compactDatePattern = if (Locale.getDefault().language == "pt") {
                         "EEE, d 'de' MMM"
                     } else {
@@ -456,7 +477,8 @@ fun NiagaraClockWidget(
                     )
                 }
                 ClockStyle.DAILY_REFLECTION_STATS -> {
-                    val dailyQuote = remember(currentTime) { DailyQuoteManager.getQuoteForToday() }
+                    val dayKey = DailyQuoteManager.currentDayKey(currentTime)
+                    val dailyQuote = remember(dayKey) { DailyQuoteManager.getQuoteForDate(currentTime) }
                     val compactDatePattern = if (Locale.getDefault().language == "pt") {
                         "EEE, d 'de' MMM"
                     } else {

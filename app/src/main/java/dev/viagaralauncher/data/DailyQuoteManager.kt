@@ -2,6 +2,7 @@
 package dev.viagaralauncher.data
 
 import java.util.Calendar
+import java.util.Date
 
 data class DailyQuote(
     val quote: String,
@@ -20,6 +21,28 @@ data class DailyQuote(
  * - Domingo: Paz interior, serenidade profunda, renovação e esperança.
  */
 object DailyQuoteManager {
+
+    /**
+     * Returns a stable key representing the current calendar day and week,
+     * changing whenever the date, weekday, or timezone rolls over.
+     */
+    fun currentDayKey(calendar: Calendar = Calendar.getInstance()): String {
+        val year = calendar.get(Calendar.YEAR)
+        val dayOfYear = calendar.get(Calendar.DAY_OF_YEAR)
+        val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
+        val weekOfYear = calendar.get(Calendar.WEEK_OF_YEAR)
+        return "$year-$dayOfYear-$dayOfWeek-$weekOfYear"
+    }
+
+    fun currentDayKey(date: Date): String {
+        val calendar = Calendar.getInstance().apply { time = date }
+        return currentDayKey(calendar)
+    }
+
+    fun getQuoteForDate(date: Date): DailyQuote {
+        val calendar = Calendar.getInstance().apply { time = date }
+        return getQuoteForToday(calendar)
+    }
 
     fun getQuoteForToday(calendar: Calendar = Calendar.getInstance()): DailyQuote {
         val dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)

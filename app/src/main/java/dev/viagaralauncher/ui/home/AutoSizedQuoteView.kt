@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.ui.home
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,10 +13,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -27,7 +37,76 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.viagaralauncher.data.DailyQuote
+import dev.viagaralauncher.data.DailyQuoteManager
+
+/**
+ * Observes calendar day rollovers, system time/timezone adjustments, screen-on,
+ * and lifecycle resume events so the daily quote updates automatically each day
+ * without forcing a recomposition on every minute tick.
+ */
+@Composable
+internal fun rememberDailyQuote(refreshTick: Int = 0): DailyQuote {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var dayKey by remember { mutableStateOf(DailyQuoteManager.currentDayKey()) }
+
+    fun refreshDayKey() {
+        val latest = DailyQuoteManager.currentDayKey()
+        if (latest != dayKey) {
+            dayKey = latest
+        }
+    }
+
+    LaunchedEffect(refreshTick) {
+        refreshDayKey()
+    }
+
+    DisposableEffect(context, lifecycleOwner) {
+        refreshDayKey()
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                refreshDayKey()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
+                refreshDayKey()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+                // Receiver might not have been registered or already unregistered
+            }
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    return remember(dayKey) { DailyQuoteManager.getQuoteForToday() }
+}
 
 internal data class AutoSizedQuoteResult(
     val quoteFontSize: TextUnit,
