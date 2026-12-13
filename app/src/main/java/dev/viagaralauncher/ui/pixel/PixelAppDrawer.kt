@@ -363,10 +363,7 @@ fun PixelAppDrawer(
 
     val isDark = isSystemInDarkTheme()
     val surfaceBg = colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
-    // Full-screen frosted glass backdrop uses the single-fetch hardware fast-path (no per-pixel liquid SDF overhead)
-    val drawerGlassStyle = remember {
-        GlassStyle.DIALOG.copy(shadow = 0f, refraction = 0f, rim = 0f, outlineWidth = 0f)
-    }
+    val drawerGlassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0f) }
     val baseBodySmall = MaterialTheme.typography.bodySmall
     val tileLabelStyle = remember(baseBodySmall) {
         baseBodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp)
