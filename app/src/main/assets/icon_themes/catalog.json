@@ -2,38 +2,6 @@
   "version": 1,
   "themes": [
     {
-      "id": "monet_gradient",
-      "name": "Monet Gradient",
-      "namePt": "Gradiente Monet",
-      "author": "Viagara Team",
-      "description": "Dynamic Material You gradient icons harmonized with the active wallpaper.",
-      "renderMode": "container",
-      "background": {
-        "type": "gradient",
-        "color": "primaryContainer",
-        "gradientEndColor": "tertiaryContainer",
-        "gradientAngle": 135,
-        "alpha": 1.0
-      },
-      "border": {
-        "widthDp": 0.8,
-        "color": "primary",
-        "alpha": 0.35
-      },
-      "glyph": {
-        "color": "primary",
-        "alpha": 1.0,
-        "scaleCircle": 0.66,
-        "scaleDefault": 0.72
-      },
-      "folder": {
-        "backgroundColor": "primaryContainer",
-        "backgroundAlpha": 0.88,
-        "borderColor": "primary",
-        "borderAlpha": 0.35
-      }
-    },
-    {
       "id": "neon_cyber",
       "name": "Neon Cyber",
       "namePt": "Neon Cyber",
