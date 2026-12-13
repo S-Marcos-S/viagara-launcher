@@ -1,6 +1,5 @@
-### ✨ Novidades da Versão v0.61.20
+### ✨ Novidades da Versão v0.61.21
 
-- **Redimensionamento Fluido (HyperOS / ColorOS Flux):** Moldura luminosa contínua com efeito elástico, alça curva no canto inferior direito, alças laterais, guias da grade e badge animado de dimensões.
-- **Widgets Sobrepostos (Pilhas 3D):** Arraste um widget sobre outro para empilhar, deslize verticalmente com transição 3D em profundidade, indicador lateral auto-ocultável e editor completo da pilha.
-- **Pastas com Tamanhos Flexíveis (Super Folders):** Redimensione pastas (`1×1`, `2×1`, `1×2`, `2×2`, `3×2`, `3×3`) com abertura direta de apps, mini-grade expansível, vidro completo e animação de zoom elástico.
-- **Correção do Gesto de Recentes:** Bloqueada a abertura acidental da gaveta de apps ao subir da barra de gestos inferior para Apps Recentes.
+- **Reordenação ao Vivo em Pastas:** Segure e arraste qualquer ícone dentro de uma pasta aberta para reposicioná-lo em tempo real com animação elástica e feedback tátil.
+- **Arrastar Contínuo para Fora da Pasta:** Arrastar um ícone para fora fecha a pasta automaticamente sem interromper o gesto, permitindo soltá-lo na tela inicial, dock ou outra pasta.
+- **Abertura Automática de Pastas (500ms):** Mantenha um ícone arrastado sobre qualquer pasta por 500ms para preencher o anel de progresso, abrir a pasta automaticamente e escolher a posição exata.

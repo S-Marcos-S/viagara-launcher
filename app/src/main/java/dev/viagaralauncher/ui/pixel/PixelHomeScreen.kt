@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -170,12 +171,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private sealed interface DragDropTarget {
     data object None : DragDropTarget
     data object RemoveZone : DragDropTarget
     data object UninstallZone : DragDropTarget
+    data class OpenFolderSlot(
+        val folderId: String,
+        val insertIndex: Int,
+    ) : DragDropTarget
     data class Cell(
         val page: Int,
         val row: Int,
@@ -192,6 +198,7 @@ private data class PixelDragState(
     val startPointerInRoot: Offset,
     val isDraggingActive: Boolean,
     val isFromDrawer: Boolean = false,
+    val sourceFolderId: String? = null,
     val isNativeWidget: Boolean = false,
     val widgetPreviewBitmap: ImageBitmap? = null,
     val widgetWidthPx: Float = 0f,
@@ -286,6 +293,11 @@ fun PixelHomeScreen(
         onDeleteFolder(folderId)
         onUpdateLayout(updated)
     },
+    onUpdateFoldersAndLayout: (List<Folder>, List<String>, List<PixelGridItem>) -> Unit = { upserts, deleteIds, updated ->
+        upserts.forEach(onUpsertFolder)
+        deleteIds.forEach(onDeleteFolder)
+        onUpdateLayout(updated)
+    },
     onRemoveWidget: (Int) -> Unit,
     onOpenAgenda: () -> Unit,
     onOpenSearch: () -> Unit,
@@ -369,6 +381,11 @@ fun PixelHomeScreen(
 
     var activeFolderId by remember { mutableStateOf<String?>(null) }
     var activeFolderSourceBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val folderBoundsById = remember { mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>() }
+    var openFolderCardBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var openFolderHoverIndex by remember { mutableStateOf<Int?>(null) }
+    var isSpringLoadEntryGrace by remember { mutableStateOf(false) }
+    val springLoadProgress = remember { Animatable(0f) }
     var stackEditorItemId by remember { mutableStateOf<String?>(null) }
     var menuForItem by remember { mutableStateOf<PixelGridItem?>(null) }
     var widgetMenuForItem by remember { mutableStateOf<PixelGridItem?>(null) }
@@ -457,6 +474,8 @@ fun PixelHomeScreen(
             settleDrawer(false)
             activeFolderId = null
             activeFolderSourceBounds = null
+            isSpringLoadEntryGrace = false
+            openFolderHoverIndex = null
             stackEditorItemId = null
             menuForItem = null
             widgetMenuForItem = null
@@ -499,7 +518,7 @@ fun PixelHomeScreen(
     val activeWorkspacePage = (autoFlipTargetPage ?: pagerState.currentPage)
         .coerceIn(0, (effectivePageCount - 1).coerceAtLeast(0))
     val edgeFlipDir = when {
-        !isDraggingActive || viewportSize.width <= 0 || localDragX < 0f -> 0
+        !isDraggingActive || activeFolderId != null || viewportSize.width <= 0 || localDragX < 0f -> 0
         localDragX <= edgeMarginPx && activeWorkspacePage > 0 -> -1
         localDragX >= viewportSize.width - edgeMarginPx && activeWorkspacePage < effectivePageCount - 1 -> 1
         else -> 0
@@ -575,6 +594,8 @@ fun PixelHomeScreen(
     // Evaluate current drop target from pointer position
     val currentDropTarget: DragDropTarget = remember(
         dragState,
+        activeFolderId,
+        openFolderHoverIndex,
         workspaceBoundsInRoot,
         dockBoundsInRoot,
         removeZoneBounds,
@@ -589,7 +610,15 @@ fun PixelHomeScreen(
             DragDropTarget.None
         } else {
             val pt = state.pointerInRoot
+            val currentOpenFolderId = activeFolderId
             when {
+                currentOpenFolderId != null && state.item.type == PixelItemType.APP ->
+                    if (openFolderHoverIndex != null) {
+                        DragDropTarget.OpenFolderSlot(currentOpenFolderId, openFolderHoverIndex!!)
+                    } else {
+                        DragDropTarget.None
+                    }
+
                 removeZoneBounds != androidx.compose.ui.geometry.Rect.Zero && removeZoneBounds.contains(pt) ->
                     DragDropTarget.RemoveZone
 
@@ -724,6 +753,41 @@ fun PixelHomeScreen(
         }
     }
 
+    // 500ms Spring-Loaded Folder Trigger (HyperOS / ColorOS / Launcher3):
+    // Hovering a dragged app over any folder for 500ms sweeps the progress ring and opens the folder
+    // right under the floating drag ghost so the user can drop at an exact slot.
+    val hoveredFolderIdForSpringLoad: String? = remember(
+        activeFolderId,
+        dragState?.isDraggingActive,
+        dragState?.item?.type,
+        currentDropTarget,
+    ) {
+        if (activeFolderId != null ||
+            dragState?.isDraggingActive != true ||
+            dragState?.item?.type != PixelItemType.APP
+        ) {
+            null
+        } else {
+            (currentDropTarget as? DragDropTarget.Cell)
+                ?.folderMergeTarget
+                ?.takeIf { it.type == PixelItemType.FOLDER }
+                ?.folderId
+        }
+    }
+    LaunchedEffect(hoveredFolderIdForSpringLoad) {
+        springLoadProgress.snapTo(0f)
+        val targetId = hoveredFolderIdForSpringLoad ?: return@LaunchedEffect
+        springLoadProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 500, easing = LinearEasing),
+        )
+        HapticUtil.tick(view, latestEdgeHaptics)
+        activeFolderSourceBounds = folderBoundsById[targetId]
+        isSpringLoadEntryGrace = true
+        activeFolderId = targetId
+        springLoadProgress.snapTo(0f)
+    }
+
     val currentLayout by rememberUpdatedState(layoutItems)
     val currentFolders by rememberUpdatedState(foldersById)
     val currentGridSize by rememberUpdatedState(gridSize)
@@ -734,10 +798,137 @@ fun PixelHomeScreen(
     val latestDropTarget by rememberUpdatedState(currentDropTarget)
     val latestRootOffsetInWindow by rememberUpdatedState(rootOffsetInWindow)
 
-    fun commitDrop(dragged: PixelGridItem, fromDrawer: Boolean, target: DragDropTarget) {
+    // Drag-Out Auto-Close (Launcher3 / HyperOS exit hysteresis):
+    // Dragging an app outside the open folder card closes the folder smoothly while continuing
+    // the exact same drag gesture onto the workspace, dock, or another folder.
+    val isDraggingAppInsideOpenFolder = activeFolderId != null &&
+        dragState?.isDraggingActive == true &&
+        dragState?.item?.type == PixelItemType.APP
+    val latestOpenCardBounds by rememberUpdatedState(openFolderCardBounds)
+    val latestActiveSourceBounds by rememberUpdatedState(activeFolderSourceBounds)
+    val immediateExitThresholdPx = with(density) { 28.dp.toPx() }
+    val springSourceGraceMarginPx = with(density) { 36.dp.toPx() }
+
+    LaunchedEffect(isDraggingAppInsideOpenFolder, activeFolderId) {
+        if (!isDraggingAppInsideOpenFolder) {
+            isSpringLoadEntryGrace = false
+            return@LaunchedEffect
+        }
+        var hasEnteredCard = !isSpringLoadEntryGrace
+        var outsideElapsedMs = 0L
+        var graceElapsedMs = 0L
+        val tickMs = 30L
+        while (true) {
+            delay(tickMs)
+            val state = latestDragState
+            if (state == null || !state.isDraggingActive) break
+            val card = latestOpenCardBounds
+            if (card == androidx.compose.ui.geometry.Rect.Zero) continue
+            val pt = state.pointerInRoot
+            if (card.contains(pt)) {
+                hasEnteredCard = true
+                if (isSpringLoadEntryGrace) isSpringLoadEntryGrace = false
+                outsideElapsedMs = 0L
+                continue
+            }
+            if (!hasEnteredCard) {
+                graceElapsedMs += tickMs
+                if (graceElapsedMs < 350L) continue
+                val src = latestActiveSourceBounds
+                val nearSource = src != null &&
+                    src != androidx.compose.ui.geometry.Rect.Zero &&
+                    pt.x in (src.left - springSourceGraceMarginPx)..(src.right + springSourceGraceMarginPx) &&
+                    pt.y in (src.top - springSourceGraceMarginPx)..(src.bottom + springSourceGraceMarginPx)
+                if (nearSource) {
+                    outsideElapsedMs = 0L
+                    continue
+                }
+                outsideElapsedMs += tickMs
+                if (outsideElapsedMs >= 260L) {
+                    HapticUtil.tick(view, latestEdgeHaptics)
+                    isSpringLoadEntryGrace = false
+                    activeFolderId = null
+                    break
+                }
+            } else {
+                val dx = when {
+                    pt.x < card.left -> card.left - pt.x
+                    pt.x > card.right -> pt.x - card.right
+                    else -> 0f
+                }
+                val dy = when {
+                    pt.y < card.top -> card.top - pt.y
+                    pt.y > card.bottom -> pt.y - card.bottom
+                    else -> 0f
+                }
+                val outsideDist = hypot(dx, dy)
+                outsideElapsedMs += tickMs
+                if (outsideDist >= immediateExitThresholdPx || outsideElapsedMs >= 180L) {
+                    HapticUtil.tick(view, latestEdgeHaptics)
+                    isSpringLoadEntryGrace = false
+                    activeFolderId = null
+                    break
+                }
+            }
+        }
+    }
+
+    fun commitDrop(
+        dragged: PixelGridItem,
+        fromDrawer: Boolean,
+        sourceFolderId: String?,
+        target: DragDropTarget,
+    ) {
         when (target) {
+            is DragDropTarget.OpenFolderSlot -> {
+                val appKey = dragged.appKey ?: return
+                val targetFolder = currentFolders[target.folderId] ?: return
+                if (sourceFolderId != null) {
+                    val sourceFolder = currentFolders[sourceFolderId] ?: return
+                    val (updatedSource, updatedTarget, finalLayout) = PixelLayoutEngine.moveAppBetweenFolders(
+                        items = currentLayout,
+                        sourceFolder = sourceFolder,
+                        appKey = appKey,
+                        targetFolder = targetFolder,
+                        insertIndex = target.insertIndex,
+                    )
+                    val upserts = listOfNotNull(updatedSource, updatedTarget).distinctBy { it.id }
+                    val deleteIds = if (updatedSource == null && sourceFolder.id != targetFolder.id) {
+                        listOf(sourceFolder.id)
+                    } else {
+                        emptyList()
+                    }
+                    HapticUtil.tick(view, currentHapticsEnabled)
+                    onUpdateFoldersAndLayout(upserts, deleteIds, finalLayout)
+                } else {
+                    val sourceId = if (fromDrawer) null else dragged.id
+                    val (updatedFolder, updatedLayout) = PixelLayoutEngine.addAppToFolderLayout(
+                        items = currentLayout,
+                        draggedItemId = sourceId,
+                        draggedAppKey = appKey,
+                        folder = targetFolder,
+                        insertIndex = target.insertIndex,
+                    )
+                    HapticUtil.tick(view, currentHapticsEnabled)
+                    onUpsertFolderAndLayout(updatedFolder, updatedLayout)
+                }
+            }
+
             is DragDropTarget.RemoveZone -> {
-                if (!fromDrawer) {
+                if (sourceFolderId != null && dragged.appKey != null) {
+                    val sourceFolder = currentFolders[sourceFolderId] ?: return
+                    val (updatedSource, updatedLayout) = PixelLayoutEngine.removeAppFromFolderLayout(
+                        items = currentLayout,
+                        folder = sourceFolder,
+                        appKeyToRemove = dragged.appKey,
+                    )
+                    HapticUtil.tick(view, currentHapticsEnabled)
+                    if (updatedSource == null) {
+                        onDeleteFolderAndLayout(sourceFolder.id, updatedLayout)
+                    } else {
+                        onUpsertFolderAndLayout(updatedSource, updatedLayout)
+                    }
+                } else if (!fromDrawer) {
                     val removedWidgetIds = if (dragged.type == PixelItemType.WIDGET) dragged.allWidgetIds else emptyList()
                     val updated = currentLayout.filterNot {
                         it.id == dragged.id ||
@@ -758,7 +949,80 @@ fun PixelHomeScreen(
             is DragDropTarget.Cell -> {
                 val stackTarget = target.widgetStackTarget
                 val mergeTarget = target.folderMergeTarget
-                if (stackTarget != null && dragged.type == PixelItemType.WIDGET) {
+                if (sourceFolderId != null && dragged.type == PixelItemType.APP && dragged.appKey != null) {
+                    val sourceFolder = currentFolders[sourceFolderId] ?: return
+                    when {
+                        mergeTarget != null && mergeTarget.type == PixelItemType.FOLDER -> {
+                            val targetFolder = mergeTarget.folderId?.let { currentFolders[it] } ?: return
+                            val (updatedSource, updatedTarget, finalLayout) = PixelLayoutEngine.moveAppBetweenFolders(
+                                items = currentLayout,
+                                sourceFolder = sourceFolder,
+                                appKey = dragged.appKey,
+                                targetFolder = targetFolder,
+                                insertIndex = null,
+                            )
+                            val upserts = listOfNotNull(updatedSource, updatedTarget).distinctBy { it.id }
+                            val deleteIds = if (updatedSource == null && sourceFolder.id != targetFolder.id) {
+                                listOf(sourceFolder.id)
+                            } else {
+                                emptyList()
+                            }
+                            HapticUtil.tick(view, currentHapticsEnabled)
+                            onUpdateFoldersAndLayout(upserts, deleteIds, finalLayout)
+                        }
+
+                        mergeTarget != null && mergeTarget.type == PixelItemType.APP -> {
+                            val (updatedSource, afterRemoval) = PixelLayoutEngine.removeAppFromFolderLayout(
+                                items = currentLayout,
+                                folder = sourceFolder,
+                                appKeyToRemove = dragged.appKey,
+                            )
+                            val newFolderId = "px_${UUID.randomUUID().toString().take(8)}"
+                            val merged = PixelLayoutEngine.mergeAppsIntoFolder(
+                                items = afterRemoval,
+                                draggedItemId = null,
+                                draggedAppKey = dragged.appKey,
+                                targetItemId = mergeTarget.id,
+                                newFolderId = newFolderId,
+                            ) ?: return
+                            val newFolder = Folder(
+                                id = newFolderId,
+                                name = context.getString(R.string.pixel_folder_default_name),
+                                apps = merged.first,
+                            )
+                            val upserts = listOfNotNull(updatedSource, newFolder)
+                            val deleteIds = if (updatedSource == null) listOf(sourceFolder.id) else emptyList()
+                            HapticUtil.tick(view, currentHapticsEnabled)
+                            onUpdateFoldersAndLayout(upserts, deleteIds, merged.second)
+                        }
+
+                        target.canPlace -> {
+                            val moved = PixelLayoutEngine.moveAppFromFolderToCell(
+                                items = currentLayout,
+                                sourceFolder = sourceFolder,
+                                appKey = dragged.appKey,
+                                targetPage = target.page,
+                                targetRow = target.row,
+                                targetCol = target.col,
+                                cols = currentGridSize.cols,
+                                rows = currentGridSize.rows,
+                                atAGlanceEnabled = currentShowAtAGlance,
+                            )
+                            if (moved != null) {
+                                if (target.page >= 0) {
+                                    pendingMinPageCount = maxOf(pendingMinPageCount, target.page + 1)
+                                }
+                                HapticUtil.tick(view, currentHapticsEnabled)
+                                val (updatedSource, updatedLayout) = moved
+                                if (updatedSource == null) {
+                                    onDeleteFolderAndLayout(sourceFolder.id, updatedLayout)
+                                } else {
+                                    onUpsertFolderAndLayout(updatedSource, updatedLayout)
+                                }
+                            }
+                        }
+                    }
+                } else if (stackTarget != null && dragged.type == PixelItemType.WIDGET) {
                     val stacked = PixelLayoutEngine.stackWidgets(
                         items = currentLayout,
                         draggedItemId = dragged.id,
@@ -859,10 +1123,12 @@ fun PixelHomeScreen(
         val active = latestDragState
         val dropTarget = latestDropTarget
         if (active != null) {
-            commitDrop(active.item, active.isFromDrawer, dropTarget)
+            commitDrop(active.item, active.isFromDrawer, active.sourceFolderId, dropTarget)
         } else {
             showTrailingBlankPage = false
         }
+        isSpringLoadEntryGrace = false
+        openFolderHoverIndex = null
         dragState = null
     }
 
@@ -943,8 +1209,10 @@ fun PixelHomeScreen(
                 }
             }
             // Unconsumed vertical swipe gestures on home background (open Drawer / expand Notification Shade)
-            .pointerInput(drawerVisible, swipeDownShade, resizingWidgetId, dragState?.isDraggingActive) {
-                if (drawerVisible || resizingWidgetId != null || dragState?.isDraggingActive == true) return@pointerInput
+            .pointerInput(drawerVisible, swipeDownShade, resizingWidgetId, activeFolderId, dragState?.isDraggingActive) {
+                if (drawerVisible || resizingWidgetId != null || activeFolderId != null || dragState?.isDraggingActive == true) {
+                    return@pointerInput
+                }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startedInBottomSystemGestureZone =
@@ -1298,6 +1566,11 @@ fun PixelHomeScreen(
                                             PixelItemType.FOLDER -> {
                                                 val folder = item.folderId?.let { foldersById[it] }
                                                 if (folder != null) {
+                                                    val folderSpringProgress = if (hoveredFolderIdForSpringLoad == folder.id) {
+                                                        springLoadProgress.value
+                                                    } else {
+                                                        0f
+                                                    }
                                                     PixelFlexibleFolderTile(
                                                         item = item,
                                                         folder = folder,
@@ -1308,10 +1581,13 @@ fun PixelHomeScreen(
                                                         showLabel = showHomeLabels,
                                                         labelColor = contentColor,
                                                         isDropTarget = isDropMergeTarget,
+                                                        springLoadProgress = folderSpringProgress,
                                                         hapticsEnabled = hapticsEnabled,
+                                                        onBoundsChanged = { bounds -> folderBoundsById[folder.id] = bounds },
                                                         onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                         onOpenFolder = { bounds ->
                                                             activeFolderSourceBounds = bounds
+                                                            isSpringLoadEntryGrace = false
                                                             activeFolderId = folder.id
                                                         },
                                                         onLaunchApp = onLaunch,
@@ -1659,6 +1935,11 @@ fun PixelHomeScreen(
                                                             val pkg = appsByKey[key]?.packageName ?: return@any false
                                                             !notificationsByPackage[pkg].isNullOrEmpty()
                                                         }
+                                                        val dockFolderSpringProgress = if (hoveredFolderIdForSpringLoad == folder.id) {
+                                                            springLoadProgress.value
+                                                        } else {
+                                                            0f
+                                                        }
                                                         PixelGridFolderTile(
                                                             item = item,
                                                             folder = folder,
@@ -1668,9 +1949,15 @@ fun PixelHomeScreen(
                                                             labelColor = contentColor,
                                                             hasNotification = hasNotif,
                                                             isDropTarget = isMerge,
+                                                            springLoadProgress = dockFolderSpringProgress,
                                                             hapticsEnabled = hapticsEnabled,
+                                                            onBoundsChanged = { bounds -> folderBoundsById[folder.id] = bounds },
                                                             onHoldingAnyChanged = { isHoldingAnyTile = it },
-                                                            onOpenFolder = { activeFolderId = folder.id },
+                                                            onOpenFolder = { bounds ->
+                                                                activeFolderSourceBounds = bounds
+                                                                isSpringLoadEntryGrace = false
+                                                                activeFolderId = folder.id
+                                                            },
                                                             onDragStarted = { rootPt ->
                                                                 isHoldingAnyTile = false
                                                                 dragState = PixelDragState(item, rootPt, rootPt, true)
@@ -1773,9 +2060,9 @@ fun PixelHomeScreen(
                 }
             }
 
-            // Active Drag Top Drop Bar: Remove & Uninstall
+            // Active Drag Top Drop Bar: Remove & Uninstall (hidden while folder overlay is open)
             AnimatedVisibility(
-                visible = dragState?.isDraggingActive == true,
+                visible = dragState?.isDraggingActive == true && activeFolderId == null,
                 enter = fadeIn(tween(150)) + slideInVertically { -it },
                 exit = fadeOut(tween(140)) + slideOutVertically { -it },
                 modifier = Modifier
@@ -1974,7 +2261,93 @@ fun PixelHomeScreen(
             modifier = Modifier.zIndex(30f),
         )
 
-        // Floating Ghost Under Finger While Dragging (above drawer and workspace)
+        // Single-Window In-Root Folder Overlay (below floating drag ghost for continuous drag-in/drag-out)
+        val activeFolder = activeFolderId?.let { foldersById[it] }
+        PixelFolderOverlay(
+            activeFolder = activeFolder,
+            appsByKey = appsByKey,
+            nameOverrides = nameOverrides,
+            notificationsByPackage = notificationsByPackage,
+            showAppNotifications = showAppNotifications,
+            hapticsEnabled = hapticsEnabled,
+            sourceBoundsInWindow = activeFolderSourceBounds,
+            draggedAppKey = dragState
+                ?.takeIf { it.isDraggingActive && it.item.type == PixelItemType.APP }
+                ?.item
+                ?.appKey,
+            dragPointerInWindow = dragState
+                ?.takeIf { it.isDraggingActive && it.item.type == PixelItemType.APP }
+                ?.pointerInRoot,
+            isSpringLoadGrace = isSpringLoadEntryGrace,
+            onStartDragAppFromFolder = { folder, targetApp, ptrWin ->
+                isHoldingAnyTile = false
+                isSpringLoadEntryGrace = false
+                dragState = PixelDragState(
+                    item = PixelGridItem(
+                        id = "folder_drag_${folder.id}_${targetApp.key}",
+                        type = PixelItemType.APP,
+                        page = pagerState.currentPage,
+                        row = 0,
+                        col = 0,
+                        appKey = targetApp.key,
+                    ),
+                    pointerInRoot = ptrWin,
+                    startPointerInRoot = ptrWin,
+                    isDraggingActive = true,
+                    sourceFolderId = folder.id,
+                )
+            },
+            onFolderCardBoundsChanged = { bounds -> openFolderCardBounds = bounds },
+            onHoverSlotChanged = { slotIdx -> openFolderHoverIndex = slotIdx },
+            onDismiss = {
+                activeFolderId = null
+                activeFolderSourceBounds = null
+                isSpringLoadEntryGrace = false
+                openFolderHoverIndex = null
+            },
+            onLaunchApp = onLaunch,
+            onRenameFolder = { folder, newName ->
+                onUpsertFolder(folder.copy(name = newName))
+            },
+            onRemoveAppFromFolder = { folder, targetApp ->
+                val (updatedFolder, updatedLayout) = PixelLayoutEngine.removeAppFromFolderLayout(
+                    items = layoutItems,
+                    folder = folder,
+                    appKeyToRemove = targetApp.key,
+                )
+                if (updatedFolder == null) {
+                    onDeleteFolderAndLayout(folder.id, updatedLayout)
+                    activeFolderId = null
+                } else {
+                    onUpsertFolder(updatedFolder)
+                }
+            },
+            onMoveAppOutToHome = { folder, targetApp ->
+                val (updatedFolder, baseLayout) = PixelLayoutEngine.removeAppFromFolderLayout(
+                    items = layoutItems,
+                    folder = folder,
+                    appKeyToRemove = targetApp.key,
+                )
+                val finalLayout = PixelLayoutEngine.addAppToWorkspace(
+                    items = baseLayout,
+                    appKey = targetApp.key,
+                    cols = gridSize.cols,
+                    rows = gridSize.rows,
+                    atAGlanceEnabled = showAtAGlance,
+                    preferredPage = pagerState.currentPage,
+                )
+                if (updatedFolder == null) {
+                    onDeleteFolderAndLayout(folder.id, finalLayout)
+                    activeFolderId = null
+                } else {
+                    onUpsertFolderAndLayout(updatedFolder, finalLayout)
+                }
+            },
+            onDissolveFolder = { folder -> dissolveFolderOnHome(folder) },
+            modifier = Modifier.zIndex(35f),
+        )
+
+        // Floating Ghost Under Finger While Dragging (above drawer, folder overlay, and workspace)
         val ghostDrag = dragState
         val isActivelyDragging = ghostDrag?.isDraggingActive == true
         val dragLiftScale by animateFloatAsState(
@@ -2002,7 +2375,7 @@ fun PixelHomeScreen(
             val anchorOffset = if (isWidget) ghostDrag.grabOffsetFromCenterPx else Offset.Zero
             Box(
                 modifier = Modifier
-                    .zIndex(40f)
+                    .zIndex(45f)
                     .offset {
                         IntOffset(
                             (ghostDrag.pointerInRoot.x - rootOffsetInWindow.x - anchorOffset.x - halfW).roundToInt(),
@@ -2085,63 +2458,6 @@ fun PixelHomeScreen(
                     }
                 }
             }
-        }
-
-        // Active Open Folder Popup
-        val activeFolder = activeFolderId?.let { foldersById[it] }
-        if (activeFolder != null) {
-            PixelFolderDialog(
-                folder = activeFolder,
-                appsByKey = appsByKey,
-                nameOverrides = nameOverrides,
-                notificationsByPackage = notificationsByPackage,
-                showAppNotifications = showAppNotifications,
-                hapticsEnabled = hapticsEnabled,
-                onDismiss = {
-                    activeFolderId = null
-                    activeFolderSourceBounds = null
-                },
-                onLaunchApp = onLaunch,
-                onRenameFolder = { folder, newName ->
-                    onUpsertFolder(folder.copy(name = newName))
-                },
-                onRemoveAppFromFolder = { folder, targetApp ->
-                    val (updatedFolder, updatedLayout) = PixelLayoutEngine.removeAppFromFolderLayout(
-                        items = layoutItems,
-                        folder = folder,
-                        appKeyToRemove = targetApp.key,
-                    )
-                    if (updatedFolder == null) {
-                        onDeleteFolderAndLayout(folder.id, updatedLayout)
-                        activeFolderId = null
-                    } else {
-                        onUpsertFolder(updatedFolder)
-                    }
-                },
-                onMoveAppOutToHome = { folder, targetApp ->
-                    val (updatedFolder, baseLayout) = PixelLayoutEngine.removeAppFromFolderLayout(
-                        items = layoutItems,
-                        folder = folder,
-                        appKeyToRemove = targetApp.key,
-                    )
-                    val finalLayout = PixelLayoutEngine.addAppToWorkspace(
-                        items = baseLayout,
-                        appKey = targetApp.key,
-                        cols = gridSize.cols,
-                        rows = gridSize.rows,
-                        atAGlanceEnabled = showAtAGlance,
-                        preferredPage = pagerState.currentPage,
-                    )
-                    if (updatedFolder == null) {
-                        onDeleteFolderAndLayout(folder.id, finalLayout)
-                        activeFolderId = null
-                    } else {
-                        onUpsertFolderAndLayout(updatedFolder, finalLayout)
-                    }
-                },
-                onDissolveFolder = { folder -> dissolveFolderOnHome(folder) },
-                sourceBoundsInWindow = activeFolderSourceBounds,
-            )
         }
 
         // Context Menu for Home/Dock App or Folder
@@ -2258,7 +2574,8 @@ fun PixelHomeScreen(
                             },
                             onOpen = {
                                 menuForItem = null
-                                activeFolderSourceBounds = null
+                                activeFolderSourceBounds = folderBoundsById[folder.id]
+                                isSpringLoadEntryGrace = false
                                 activeFolderId = folder.id
                             },
                             onDissolve = {
@@ -2629,9 +2946,11 @@ private fun PixelGridFolderTile(
     labelColor: Color,
     hasNotification: Boolean,
     isDropTarget: Boolean,
+    springLoadProgress: Float = 0f,
     hapticsEnabled: Boolean,
+    onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     onHoldingAnyChanged: (Boolean) -> Unit = {},
-    onOpenFolder: () -> Unit,
+    onOpenFolder: (androidx.compose.ui.geometry.Rect) -> Unit,
     onDragStarted: (Offset) -> Unit,
     onDragEnded: () -> Unit,
     onLongPressMenu: () -> Unit,
@@ -2642,6 +2961,7 @@ private fun PixelGridFolderTile(
     var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var isHolding by remember { mutableStateOf(false) }
     val dragThresholdPx = with(density) { 10.dp.toPx() }
+    val currentOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
 
     val holdScale by animateFloatAsState(
         targetValue = if (isHolding) 1.08f else 1f,
@@ -2666,7 +2986,11 @@ private fun PixelGridFolderTile(
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootBounds = it.boundsInWindow() }
+            .onGloballyPositioned { coords ->
+                val win = coords.boundsInWindow()
+                rootBounds = win
+                currentOnBoundsChanged(win)
+            }
             .pixelTileDragGestures(
                 key1 = item.id,
                 key2 = folder.id,
@@ -2675,7 +2999,7 @@ private fun PixelGridFolderTile(
                 rootBoundsProvider = { rootBounds },
                 onHoldingChanged = { isHolding = it },
                 onHoldingAnyChanged = onHoldingAnyChanged,
-                onTap = onOpenFolder,
+                onTap = { onOpenFolder(rootBounds) },
                 onDragStarted = onDragStarted,
                 onDragEnded = onDragEnded,
                 onLongPressMenu = onLongPressMenu,
@@ -2688,6 +3012,7 @@ private fun PixelGridFolderTile(
             sizeDp = clampedIconSize,
             hasNotification = hasNotification,
             isDropTarget = isDropTarget,
+            springLoadProgress = springLoadProgress,
             modifier = Modifier.graphicsLayer {
                 scaleX = holdScale
                 scaleY = holdScale

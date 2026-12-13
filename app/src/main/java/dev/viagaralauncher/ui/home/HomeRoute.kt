@@ -483,6 +483,9 @@ fun HomeRoute(
                 onDeleteFolderAndLayout = { folderId, updated ->
                     scope.launch { app.prefs.deleteFolderAndSetPixelHomeLayout(folderId, updated) }
                 },
+                onUpdateFoldersAndLayout = { upserts, deleteIds, updated ->
+                    scope.launch { app.prefs.updateFoldersAndPixelHomeLayout(upserts, deleteIds, updated) }
+                },
                 onRemoveWidget = { wid -> widgetActions.onRemoveWidget(wid) },
                 onOpenAgenda = { showAgendaSheet = !showAgendaSheet },
                 onOpenSearch = { onNavigate("search") },

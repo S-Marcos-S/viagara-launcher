@@ -554,4 +554,48 @@ class PixelLayoutTest {
         assertEquals(2, updated.col)
         assertEquals(3, updated.row)
     }
+
+    @Test
+    fun `folder drag reorder, indexed insert, drag-out to cell, and cross-folder transfer work cleanly`() {
+        val folderA = Folder(id = "fA", name = "A", apps = listOf("app/1", "app/2", "app/3"))
+        val folderB = Folder(id = "fB", name = "B", apps = listOf("app/4", "app/5"))
+        val itemA = PixelGridItem(id = "iA", type = PixelItemType.FOLDER, page = 0, row = 1, col = 0, spanX = 2, spanY = 2, folderId = "fA")
+        val itemB = PixelGridItem(id = "iB", type = PixelItemType.FOLDER, page = 0, row = 1, col = 2, folderId = "fB")
+
+        // Reorder inside same folder
+        val reorderedA = PixelLayoutEngine.reorderAppInFolder(folderA, "app/1", 2)
+        assertEquals(listOf("app/2", "app/3", "app/1"), reorderedA.apps)
+
+        // Move app out of folder A onto empty workspace cell
+        val movedOut = PixelLayoutEngine.moveAppFromFolderToCell(
+            items = listOf(itemA, itemB),
+            sourceFolder = folderA,
+            appKey = "app/2",
+            targetPage = 0,
+            targetRow = 3,
+            targetCol = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(movedOut)
+        assertEquals(listOf("app/1", "app/3"), movedOut!!.first!!.apps)
+        assertTrue(movedOut.second.any { it.type == PixelItemType.APP && it.appKey == "app/2" && it.row == 3 && it.col == 1 })
+
+        // Move app from 2-app folder B into folder A at index 1 -> collapses folder B to 1x1 app!
+        val (newB, newA, layoutAfterTransfer) = PixelLayoutEngine.moveAppBetweenFolders(
+            items = listOf(itemA, itemB),
+            sourceFolder = folderB,
+            appKey = "app/4",
+            targetFolder = folderA,
+            insertIndex = 1,
+        )
+        assertNull(newB)
+        assertEquals(listOf("app/1", "app/4", "app/2", "app/3"), newA.apps)
+        val collapsedB = layoutAfterTransfer.first { it.id == "iB" }
+        assertEquals(PixelItemType.APP, collapsedB.type)
+        assertEquals("app/5", collapsedB.appKey)
+        assertEquals(1, collapsedB.spanX)
+        assertEquals(1, collapsedB.spanY)
+    }
 }

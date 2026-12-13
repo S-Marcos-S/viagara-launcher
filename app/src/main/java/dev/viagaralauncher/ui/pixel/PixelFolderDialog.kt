@@ -4,20 +4,21 @@ package dev.viagaralauncher.ui.pixel
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
-import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -57,36 +59,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
@@ -107,8 +113,9 @@ import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 
 /**
- * Pixel-style circular folder icon displaying either a user custom icon override
- * or a 2x2 miniature grid of up to four member app icons inside a frosted container.
+ * Pixel-style folder icon displaying either a user custom icon override or a 2x2 miniature
+ * grid of up to four member app icons, with an optional sweeping spring-load progress ring
+ * when dragging an app over the folder for 500ms.
  */
 @Composable
 fun PixelFolderIcon(
@@ -117,12 +124,17 @@ fun PixelFolderIcon(
     sizeDp: Int,
     hasNotification: Boolean = false,
     isDropTarget: Boolean = false,
+    springLoadProgress: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val scale by animateFloatAsState(
-        targetValue = if (isDropTarget) 1.14f else 1f,
-        animationSpec = tween(durationMillis = 140),
+        targetValue = when {
+            springLoadProgress > 0f -> 1.14f + 0.08f * springLoadProgress
+            isDropTarget -> 1.14f
+            else -> 1f
+        },
+        animationSpec = tween(durationMillis = 120),
         label = "folderDropScale",
     )
 
@@ -246,6 +258,34 @@ fun PixelFolderIcon(
             }
         }
 
+        // Sweeping 500ms spring-load progress arc ring
+        if (springLoadProgress > 0.01f) {
+            val ringColor = colorScheme.primary
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = 3.dp.toPx()
+                val pad = strokePx * 0.5f
+                val arcSize = Size(size.width - strokePx, size.height - strokePx)
+                drawArc(
+                    color = Color.White.copy(alpha = 0.35f),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * springLoadProgress.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
+        }
+
         if (hasNotification) {
             Box(
                 modifier = Modifier
@@ -260,153 +300,255 @@ fun PixelFolderIcon(
     }
 }
 
+private sealed interface FolderOverlaySlot {
+    val stableKey: String
+    data class AppSlot(val app: AppInfo) : FolderOverlaySlot {
+        override val stableKey: String = "app_${app.key}"
+    }
+    data class Placeholder(val appKey: String) : FolderOverlaySlot {
+        override val stableKey: String = "placeholder_$appKey"
+    }
+}
+
 /**
- * Floating Pixel folder popup dialog with inline folder title editing, multi-column app grid,
- * notification badges, and member removal / dissolve folder controls.
+ * Single-window in-root HyperOS / ColorOS / Launcher3 folder overlay rendered directly inside
+ * the launcher root [Box] (below the floating drag ghost) so a single continuous finger gesture
+ * can smoothly reorder icons inside the folder, drag an icon out of the folder onto the home
+ * screen/dock/another folder, or spring-load open a folder after hovering for 500ms.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PixelFolderDialog(
-    folder: Folder,
+fun PixelFolderOverlay(
+    activeFolder: Folder?,
     appsByKey: Map<String, AppInfo>,
     nameOverrides: Map<String, String>,
     notificationsByPackage: Map<String, List<AppNotificationItem>>,
     showAppNotifications: Boolean,
     hapticsEnabled: Boolean,
+    sourceBoundsInWindow: androidx.compose.ui.geometry.Rect?,
+    draggedAppKey: String?,
+    dragPointerInWindow: Offset?,
+    isSpringLoadGrace: Boolean = false,
+    onStartDragAppFromFolder: (Folder, AppInfo, Offset) -> Unit,
+    onFolderCardBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onHoverSlotChanged: (Int?) -> Unit,
     onDismiss: () -> Unit,
     onLaunchApp: (AppInfo, Rect?) -> Unit,
     onRenameFolder: (Folder, String) -> Unit,
     onRemoveAppFromFolder: (Folder, AppInfo) -> Unit,
     onMoveAppOutToHome: (Folder, AppInfo) -> Unit,
     onDissolveFolder: (Folder) -> Unit,
-    sourceBoundsInWindow: androidx.compose.ui.geometry.Rect? = null,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val viewConfig = LocalViewConfiguration.current
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+
+    // Keep the closing folder rendered until its reverse spring-collapse finishes
+    var renderedFolder by remember { mutableStateOf(activeFolder) }
+    var renderedSourceBounds by remember { mutableStateOf(sourceBoundsInWindow) }
+    val openProgress = remember { Animatable(0f) }
+
+    LaunchedEffect(activeFolder) {
+        if (activeFolder != null) {
+            renderedFolder = activeFolder
+        }
+    }
+
+    LaunchedEffect(activeFolder?.id) {
+        if (activeFolder != null) {
+            renderedFolder = activeFolder
+            renderedSourceBounds = sourceBoundsInWindow
+            openProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        } else if (renderedFolder != null) {
+            onHoverSlotChanged(null)
+            onFolderCardBoundsChanged(androidx.compose.ui.geometry.Rect.Zero)
+            openProgress.animateTo(0f, animationSpec = tween(durationMillis = 150))
+            renderedFolder = null
+            renderedSourceBounds = null
+        }
+    }
+
+    val folder = activeFolder ?: renderedFolder ?: return
+    val isShowing = activeFolder != null
 
     var editingTitle by remember(folder.id) { mutableStateOf(false) }
     var draftTitle by remember(folder.id, folder.name) { mutableStateOf(folder.name) }
     var menuForApp by remember { mutableStateOf<AppInfo?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var isDismissing by remember { mutableStateOf(false) }
+    var cardBoundsInWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    var gridBoundsInWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
 
-    // HyperOS / ColorOS spring-zoom opening animation anchored to the folder's tile bounds
-    val openProgress = remember(folder.id) { Animatable(0f) }
-    LaunchedEffect(folder.id) {
-        openProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-        )
-    }
-
-    fun dismissAnimated() {
-        if (isDismissing) return
-        isDismissing = true
-        if (editingTitle && draftTitle.isNotBlank() && draftTitle != folder.name) {
-            onRenameFolder(folder, draftTitle.trim())
-        }
-        scope.launch {
-            openProgress.animateTo(0f, animationSpec = tween(durationMillis = 150))
-            onDismiss()
-        }
-    }
+    val gridState = rememberLazyGridState()
+    val dragThresholdPx = with(density) { 10.dp.toPx() }
+    val fallbackRowStridePx = with(density) { 94.dp.toPx() }
+    val verticalSpacingPx = with(density) { 14.dp.toPx() }
 
     val memberApps = remember(folder.apps, appsByKey) {
         folder.apps.mapNotNull { appsByKey[it] }
     }
-
-    DisposableEffect(view) {
-        val dialogWindow = (view.parent as? DialogWindowProvider)?.window
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dialogWindow != null) {
-            dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            val params = dialogWindow.attributes
-            params.blurBehindRadius = 36
-            dialogWindow.attributes = params
-        }
-        onDispose {}
+    val baseApps = remember(memberApps, draggedAppKey) {
+        if (draggedAppKey == null) memberApps else memberApps.filterNot { it.key == draggedAppKey }
     }
 
-    Dialog(
-        onDismissRequest = { dismissAnimated() },
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false,
-        ),
+    // Live slot index computation whenever an app is dragged inside the open folder card
+    val liveHoverIndex: Int? = remember(
+        isShowing,
+        draggedAppKey,
+        dragPointerInWindow,
+        isSpringLoadGrace,
+        cardBoundsInWindow,
+        gridBoundsInWindow,
+        baseApps.size,
+        gridState.firstVisibleItemIndex,
+        gridState.firstVisibleItemScrollOffset,
     ) {
-        val cardContent: @Composable () -> Unit = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
+        if (!isShowing || draggedAppKey == null || dragPointerInWindow == null) {
+            null
+        } else if (cardBoundsInWindow == androidx.compose.ui.geometry.Rect.Zero ||
+            !cardBoundsInWindow.contains(dragPointerInWindow)
+        ) {
+            if (isSpringLoadGrace) baseApps.size else null
+        } else if (gridBoundsInWindow == androidx.compose.ui.geometry.Rect.Zero || baseApps.isEmpty()) {
+            0
+        } else {
+            val cols = 4
+            val cellW = (gridBoundsInWindow.width / cols).coerceAtLeast(1f)
+            val measuredItemH = gridState.layoutInfo.visibleItemsInfo.firstOrNull()?.size?.height?.toFloat()
+            val rowStride = if (measuredItemH != null && measuredItemH > 10f) {
+                measuredItemH + verticalSpacingPx
+            } else {
+                fallbackRowStridePx
+            }
+            val scrollPx = (gridState.firstVisibleItemIndex / cols) * rowStride +
+                gridState.firstVisibleItemScrollOffset.toFloat()
+            val relX = (dragPointerInWindow.x - gridBoundsInWindow.left).coerceIn(0f, gridBoundsInWindow.width - 1f)
+            val relY = (dragPointerInWindow.y - gridBoundsInWindow.top + scrollPx).coerceAtLeast(0f)
+            val col = (relX / cellW).toInt().coerceIn(0, cols - 1)
+            val row = (relY / rowStride).toInt().coerceAtLeast(0)
+            (row * cols + col).coerceIn(0, baseApps.size)
+        }
+    }
+
+    // Report live hover slot to PixelHomeScreen + play tactile tick on each reorder shift
+    var lastTickedHoverSlot by remember(folder.id, draggedAppKey) { mutableIntStateOf(-1) }
+    LaunchedEffect(liveHoverIndex, isShowing) {
+        onHoverSlotChanged(if (isShowing) liveHoverIndex else null)
+        if (isShowing && liveHoverIndex != null) {
+            if (lastTickedHoverSlot != -1 && lastTickedHoverSlot != liveHoverIndex) {
+                HapticUtil.tick(view, hapticsEnabled)
+            }
+            lastTickedHoverSlot = liveHoverIndex
+        } else {
+            lastTickedHoverSlot = -1
+        }
+    }
+
+    val displaySlots = remember(baseApps, draggedAppKey, liveHoverIndex) {
+        buildList<FolderOverlaySlot> {
+            baseApps.forEach { add(FolderOverlaySlot.AppSlot(it)) }
+            if (draggedAppKey != null && liveHoverIndex != null) {
+                val safeIdx = liveHoverIndex.coerceIn(0, size)
+                add(safeIdx, FolderOverlaySlot.Placeholder(draggedAppKey))
+            }
+        }
+    }
+
+    fun requestClose() {
+        if (editingTitle && draftTitle.isNotBlank() && draftTitle != folder.name) {
+            onRenameFolder(folder, draftTitle.trim())
+        }
+        editingTitle = false
+        menuForApp = null
+        onDismiss()
+    }
+
+    BackHandler(enabled = isShowing) {
+        requestClose()
+    }
+
+    val currentFolder by rememberUpdatedState(folder)
+    val currentOnStartDrag by rememberUpdatedState(onStartDragAppFromFolder)
+    val currentOnLaunch by rememberUpdatedState(onLaunchApp)
+    val currentHaptics by rememberUpdatedState(hapticsEnabled)
+
+    val cardContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+        ) {
+            // Header: Folder Name / Inline Editor
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                // Header: Folder Name / Inline Editor
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (editingTitle) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            BasicTextField(
-                                value = draftTitle,
-                                onValueChange = { draftTitle = it.take(28) },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.titleLarge.copy(
-                                    color = colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                cursorBrush = SolidColor(colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(
-                                    onDone = {
-                                        val finalName = draftTitle.trim().ifEmpty { folder.name }
-                                        onRenameFolder(folder, finalName)
-                                        editingTitle = false
-                                    },
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        IconButton(
-                            onClick = {
-                                val finalName = draftTitle.trim().ifEmpty { folder.name }
-                                onRenameFolder(folder, finalName)
-                                editingTitle = false
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = stringResource(R.string.action_done),
-                                tint = colorScheme.primary,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = folder.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                if (editingTitle) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        BasicTextField(
+                            value = draftTitle,
+                            onValueChange = { draftTitle = it.take(28) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleLarge.copy(
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            cursorBrush = SolidColor(colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val finalName = draftTitle.trim().ifEmpty { folder.name }
+                                    onRenameFolder(folder, finalName)
+                                    editingTitle = false
+                                },
+                            ),
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { editingTitle = true }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                         )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        onClick = {
+                            val finalName = draftTitle.trim().ifEmpty { folder.name }
+                            onRenameFolder(folder, finalName)
+                            editingTitle = false
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = stringResource(R.string.action_done),
+                            tint = colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = folder.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = draggedAppKey == null) { editingTitle = true }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                    if (draggedAppKey == null) {
                         IconButton(onClick = { editingTitle = true }) {
                             Icon(
                                 imageVector = Icons.Filled.Edit,
@@ -415,7 +557,7 @@ fun PixelFolderDialog(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        IconButton(onClick = { dismissAnimated() }) {
+                        IconButton(onClick = { requestClose() }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.action_close),
@@ -424,87 +566,190 @@ fun PixelFolderDialog(
                         }
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-                if (memberApps.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.home_folder_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        contentPadding = PaddingValues(vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp),
-                    ) {
-                        items(memberApps, key = { it.key }) { app ->
-                            var itemBounds by remember { mutableStateOf<Rect?>(null) }
-                            val label = nameOverrides[app.key] ?: app.label
-                            val hasNotif = showAppNotifications &&
-                                !notificationsByPackage[app.packageName].isNullOrEmpty()
+            if (displaySlots.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.home_folder_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    state = gridState,
+                    userScrollEnabled = draggedAppKey == null,
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 104.dp, max = 336.dp)
+                        .onGloballyPositioned { gridBoundsInWindow = it.boundsInWindow() },
+                ) {
+                    items(displaySlots, key = { it.stableKey }) { slot ->
+                        when (slot) {
+                            is FolderOverlaySlot.Placeholder -> {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(74.dp)
+                                        .animateItem(
+                                            fadeInSpec = tween(140),
+                                            fadeOutSpec = tween(110),
+                                            placementSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        )
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(colorScheme.primary.copy(alpha = 0.16f))
+                                        .border(
+                                            width = 1.8.dp,
+                                            color = colorScheme.primary.copy(alpha = 0.78f),
+                                            shape = RoundedCornerShape(18.dp),
+                                        ),
+                                )
+                            }
 
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .onGloballyPositioned { coords ->
-                                        itemBounds = coords.boundsInWindow().let {
-                                            Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                            is FolderOverlaySlot.AppSlot -> {
+                                val app = slot.app
+                                var itemBounds by remember { mutableStateOf<Rect?>(null) }
+                                var tileBoundsInWin by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                                var isHoldingTile by remember { mutableStateOf(false) }
+                                val holdScale by animateFloatAsState(
+                                    targetValue = if (isHoldingTile) 1.10f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                    label = "folderMemberHoldScale",
+                                )
+                                val label = nameOverrides[app.key] ?: app.label
+                                val hasNotif = showAppNotifications &&
+                                    !notificationsByPackage[app.packageName].isNullOrEmpty()
+
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(
+                                            fadeInSpec = tween(140),
+                                            fadeOutSpec = tween(110),
+                                            placementSpec = spring(
+                                                dampingRatio = 0.78f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        )
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .onGloballyPositioned { coords ->
+                                            val win = coords.boundsInWindow()
+                                            tileBoundsInWin = win
+                                            itemBounds = Rect(
+                                                win.left.toInt(),
+                                                win.top.toInt(),
+                                                win.right.toInt(),
+                                                win.bottom.toInt(),
+                                            )
+                                        }
+                                        .graphicsLayer {
+                                            scaleX = holdScale
+                                            scaleY = holdScale
+                                        }
+                                        .pointerInput(folder.id, app.key) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val outcome = awaitLongPressOutcome(
+                                                    down = down,
+                                                    longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                                                    touchSlop = viewConfig.touchSlop,
+                                                    pass = PointerEventPass.Main,
+                                                )
+                                                when (outcome) {
+                                                    TileGestureOutcome.TAP -> {
+                                                        requestClose()
+                                                        currentOnLaunch(app, itemBounds)
+                                                        return@awaitEachGesture
+                                                    }
+                                                    TileGestureOutcome.MOVED -> return@awaitEachGesture
+                                                    TileGestureOutcome.LONG_PRESS -> Unit
+                                                }
+
+                                                HapticUtil.tick(view, currentHaptics)
+                                                isHoldingTile = true
+                                                var maxDist = 0f
+                                                var startedDrag = false
+                                                try {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                        if (!change.pressed) {
+                                                            if (!startedDrag) {
+                                                                menuForApp = app
+                                                            }
+                                                            break
+                                                        }
+                                                        change.consume()
+                                                        val dist = (change.position - down.position).getDistance()
+                                                        if (dist > maxDist) maxDist = dist
+                                                        if (maxDist >= dragThresholdPx) {
+                                                            startedDrag = true
+                                                            isHoldingTile = false
+                                                            val ptrWin = Offset(
+                                                                tileBoundsInWin.left + change.position.x,
+                                                                tileBoundsInWin.top + change.position.y,
+                                                            )
+                                                            currentOnStartDrag(currentFolder, app, ptrWin)
+                                                            break
+                                                        }
+                                                    }
+                                                } finally {
+                                                    isHoldingTile = false
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                                ) {
+                                    Box {
+                                        AppIcon(app = app, sizeDp = 46)
+                                        if (hasNotif) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 2.dp, y = (-2).dp)
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colorScheme.primary)
+                                                    .border(1.5.dp, colorScheme.surface, CircleShape),
+                                            )
                                         }
                                     }
-                                    .combinedClickable(
-                                        onClick = {
-                                            onDismiss()
-                                            onLaunchApp(app, itemBounds)
-                                        },
-                                        onLongClick = {
-                                            HapticUtil.tick(view, hapticsEnabled)
-                                            menuForApp = app
-                                        },
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
                                     )
-                                    .padding(vertical = 4.dp, horizontal = 2.dp),
-                            ) {
-                                Box {
-                                    AppIcon(app = app, sizeDp = 46)
-                                    if (hasNotif) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .offset(x = 2.dp, y = (-2).dp)
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(colorScheme.primary)
-                                                .border(1.5.dp, colorScheme.surface, CircleShape),
-                                        )
-                                    }
                                 }
-                                Spacer(modifier = Modifier.height(5.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                    color = colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                )
                             }
                         }
                     }
                 }
+            }
 
+            if (draggedAppKey == null) {
                 Spacer(modifier = Modifier.height(8.dp))
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -526,62 +771,94 @@ fun PixelFolderDialog(
                 }
             }
         }
+    }
 
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .onSizeChanged { containerSize = it }
-                .background(Color.Black.copy(alpha = (0.36f * openProgress.value).coerceIn(0f, 0.36f)))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { dismissAnimated() },
-                ),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.9f)
-                    .padding(horizontal = 8.dp)
-                    .graphicsLayer {
-                        val p = openProgress.value.coerceIn(0f, 1.15f)
-                        val scale = 0.42f + 0.58f * p
-                        scaleX = scale
-                        scaleY = scale
-                        alpha = (p * 1.4f).coerceIn(0f, 1f)
-                        if (sourceBoundsInWindow != null &&
-                            sourceBoundsInWindow != androidx.compose.ui.geometry.Rect.Zero &&
-                            containerSize.width > 0 &&
-                            containerSize.height > 0
-                        ) {
-                            val inv = (1f - p).coerceIn(-0.15f, 1f)
-                            translationX = (sourceBoundsInWindow.center.x - containerSize.width * 0.5f) * inv
-                            translationY = (sourceBoundsInWindow.center.y - containerSize.height * 0.5f) * inv
-                        }
-                    }
-                    .clickable(
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { containerSize = it }
+            .background(Color.Black.copy(alpha = (0.42f * openProgress.value).coerceIn(0f, 0.42f)))
+            .then(
+                if (isShowing && draggedAppKey == null) {
+                    Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {},
-                    ),
-            ) {
-                if (isGlassActive) {
-                    GlassDialogContainer(
-                        cornerRadiusDp = 28.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        cardContent()
-                    }
+                        onClick = { requestClose() },
+                    )
                 } else {
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = dynamicSurfaceColor(alpha = 0.94f),
-                        border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.16f)),
-                        tonalElevation = 8.dp,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        cardContent()
+                    Modifier
+                },
+            ),
+    ) {
+        val cardScaleDragBoost by animateFloatAsState(
+            targetValue = if (draggedAppKey != null && liveHoverIndex != null) 1.02f else 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+            label = "folderCardDragBoost",
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.9f)
+                .padding(horizontal = 8.dp)
+                .onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInWindow()
+                    cardBoundsInWindow = bounds
+                    if (isShowing) {
+                        onFolderCardBoundsChanged(bounds)
                     }
+                }
+                .graphicsLayer {
+                    val p = openProgress.value.coerceIn(0f, 1.15f)
+                    val scale = (0.40f + 0.60f * p) * cardScaleDragBoost
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = (p * 1.35f).coerceIn(0f, 1f)
+                    val src = renderedSourceBounds
+                    if (src != null &&
+                        src != androidx.compose.ui.geometry.Rect.Zero &&
+                        containerSize.width > 0 &&
+                        containerSize.height > 0
+                    ) {
+                        val inv = (1f - p).coerceIn(-0.15f, 1f)
+                        translationX = (src.center.x - containerSize.width * 0.5f) * inv
+                        translationY = (src.center.y - containerSize.height * 0.5f) * inv
+                    }
+                }
+                .then(
+                    if (isShowing && draggedAppKey == null) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (isGlassActive) {
+                GlassDialogContainer(
+                    cornerRadiusDp = 28.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    cardContent()
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = dynamicSurfaceColor(alpha = 0.94f),
+                    border = BorderStroke(
+                        width = if (draggedAppKey != null && liveHoverIndex != null) 1.8.dp else 1.dp,
+                        color = if (draggedAppKey != null && liveHoverIndex != null) {
+                            colorScheme.primary.copy(alpha = 0.65f)
+                        } else {
+                            dynamicBorderColor(alpha = 0.16f)
+                        },
+                    ),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    cardContent()
                 }
             }
         }

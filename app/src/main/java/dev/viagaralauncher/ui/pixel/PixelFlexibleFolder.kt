@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -49,9 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -111,7 +115,9 @@ fun PixelFlexibleFolderTile(
     showLabel: Boolean,
     labelColor: Color,
     isDropTarget: Boolean,
+    springLoadProgress: Float = 0f,
     hapticsEnabled: Boolean,
+    onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     onHoldingAnyChanged: (Boolean) -> Unit,
     onOpenFolder: (androidx.compose.ui.geometry.Rect) -> Unit,
     onLaunchApp: (AppInfo, Rect?) -> Unit,
@@ -142,6 +148,7 @@ fun PixelFlexibleFolderTile(
 
     val containerScale by animateFloatAsState(
         targetValue = when {
+            springLoadProgress > 0f -> if (isExpanded) 1.035f + 0.03f * springLoadProgress else 1.12f
             isDropTarget -> if (isExpanded) 1.035f else 1.12f
             isHolding -> if (isExpanded) 1.03f else 1.08f
             else -> 1f
@@ -163,6 +170,7 @@ fun PixelFlexibleFolderTile(
     }
 
     val currentOnOpenFolder by rememberUpdatedState(onOpenFolder)
+    val currentOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
     val currentOnDragStarted by rememberUpdatedState(onDragStarted)
     val currentOnDragEnded by rememberUpdatedState(onDragEnded)
     val currentOnLongPressMenu by rememberUpdatedState(onLongPressMenu)
@@ -176,7 +184,11 @@ fun PixelFlexibleFolderTile(
             verticalArrangement = Arrangement.Center,
             modifier = modifier
                 .fillMaxSize()
-                .onGloballyPositioned { rootBounds = it.boundsInWindow() }
+                .onGloballyPositioned { coords ->
+                    val win = coords.boundsInWindow()
+                    rootBounds = win
+                    currentOnBoundsChanged(win)
+                }
                 .pointerInput(item.id, folder.id) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -243,6 +255,7 @@ fun PixelFlexibleFolderTile(
                 sizeDp = iconSizeDp.coerceIn(36, 96),
                 hasNotification = anyHasNotification,
                 isDropTarget = isDropTarget,
+                springLoadProgress = springLoadProgress,
                 modifier = Modifier.graphicsLayer {
                     scaleX = containerScale
                     scaleY = containerScale
@@ -282,7 +295,11 @@ fun PixelFlexibleFolderTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootBounds = it.boundsInWindow() }
+            .onGloballyPositioned { coords ->
+                val win = coords.boundsInWindow()
+                rootBounds = win
+                currentOnBoundsChanged(win)
+            }
             .padding(horizontal = 4.dp, vertical = 4.dp),
     ) {
         val cardModifier = Modifier
@@ -466,6 +483,31 @@ fun PixelFlexibleFolderTile(
             }
         }
 
+        val cardContainerContent: @Composable () -> Unit = {
+            Box(modifier = Modifier.fillMaxSize()) {
+                gridInnerContent()
+                if (springLoadProgress > 0.01f) {
+                    val glowColor = colorScheme.primary
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val p = springLoadProgress.coerceIn(0f, 1f)
+                        val strokePx = (2.dp + 2.dp * p).toPx()
+                        val pad = strokePx * 0.5f
+                        drawRoundRect(
+                            color = glowColor.copy(alpha = 0.08f + 0.14f * p),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                        )
+                        drawRoundRect(
+                            color = glowColor.copy(alpha = 0.55f + 0.45f * p),
+                            topLeft = Offset(pad, pad),
+                            size = Size(size.width - strokePx, size.height - strokePx),
+                            cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            style = Stroke(width = strokePx),
+                        )
+                    }
+                }
+            }
+        }
+
         if (useGlass) {
             GlassSurface(
                 cornerPx = cornerPx,
@@ -474,7 +516,7 @@ fun PixelFlexibleFolderTile(
                 surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
                 modifier = cardModifier,
             ) {
-                gridInnerContent()
+                cardContainerContent()
             }
         } else {
             val bgColor = when {
@@ -496,7 +538,7 @@ fun PixelFlexibleFolderTile(
                 border = BorderStroke(1.dp, borderCol),
                 modifier = cardModifier,
             ) {
-                gridInnerContent()
+                cardContainerContent()
             }
         }
 

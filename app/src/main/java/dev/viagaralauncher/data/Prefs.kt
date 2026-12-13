@@ -1004,6 +1004,20 @@ class Prefs(private val context: Context) {
         }
     }
 
+    /** Atomically upserts/deletes multiple folders and updates the Pixel layout in one transaction. */
+    suspend fun updateFoldersAndPixelHomeLayout(
+        upserts: List<Folder>,
+        deleteIds: List<String>,
+        items: List<PixelGridItem>,
+    ) {
+        context.dataStore.edit { pref ->
+            deleteIds.forEach { pref.deleteFolderInPrefs(it) }
+            upserts.forEach { pref.upsertFolderInPrefs(it) }
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
     suspend fun setPixelShowAtAGlance(enabled: Boolean) {
         context.dataStore.edit { pref ->
             pref[Keys.PIXEL_SHOW_AT_A_GLANCE] = enabled

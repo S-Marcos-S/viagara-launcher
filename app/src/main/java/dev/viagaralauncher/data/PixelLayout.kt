@@ -390,15 +390,20 @@ object PixelLayoutEngine {
     }
 
     /**
-     * Adds [draggedAppKey] (optionally removing its source grid item [draggedItemId]) into [folder].
+     * Adds or inserts [draggedAppKey] (optionally removing its source grid item [draggedItemId])
+     * into [folder] at [insertIndex] (or appended to the end if null).
      */
     fun addAppToFolderLayout(
         items: List<PixelGridItem>,
         draggedItemId: String?,
         draggedAppKey: String,
         folder: Folder,
+        insertIndex: Int? = null,
     ): Pair<Folder, List<PixelGridItem>> {
-        val updatedFolder = folder.copy(apps = (folder.apps + draggedAppKey).distinct())
+        val without = folder.apps.filterNot { it == draggedAppKey }.toMutableList()
+        val idx = (insertIndex ?: without.size).coerceIn(0, without.size)
+        without.add(idx, draggedAppKey)
+        val updatedFolder = folder.copy(apps = without)
         val updatedLayout = if (draggedItemId != null) {
             items.filterNot { it.id == draggedItemId }
         } else {
@@ -407,9 +412,79 @@ object PixelLayoutEngine {
         return updatedFolder to updatedLayout
     }
 
+    /** Reorders [appKey] inside [folder] to [targetIndex]. */
+    fun reorderAppInFolder(
+        folder: Folder,
+        appKey: String,
+        targetIndex: Int,
+    ): Folder {
+        if (appKey !in folder.apps) return folder
+        val remaining = folder.apps.filterNot { it == appKey }.toMutableList()
+        val safeIdx = targetIndex.coerceIn(0, remaining.size)
+        remaining.add(safeIdx, appKey)
+        return folder.copy(apps = remaining)
+    }
+
+    /**
+     * Moves [appKey] from [sourceFolder] onto a target workspace/dock cell.
+     * Collapses [sourceFolder] to a 1x1 app tile if only 1 app remains.
+     * Returns null if the target cell cannot fit a 1x1 app.
+     */
+    fun moveAppFromFolderToCell(
+        items: List<PixelGridItem>,
+        sourceFolder: Folder,
+        appKey: String,
+        targetPage: Int,
+        targetRow: Int,
+        targetCol: Int,
+        cols: Int,
+        rows: Int,
+        atAGlanceEnabled: Boolean,
+    ): Pair<Folder?, List<PixelGridItem>>? {
+        if (appKey !in sourceFolder.apps) return null
+        val (updatedSource, afterRemoval) = removeAppFromFolderLayout(items, sourceFolder, appKey)
+        val placed = placeAppAt(
+            items = afterRemoval,
+            appKey = appKey,
+            targetPage = targetPage,
+            targetRow = targetRow,
+            targetCol = targetCol,
+            cols = cols,
+            rows = rows,
+            atAGlanceEnabled = atAGlanceEnabled,
+        ) ?: return null
+        return updatedSource to placed
+    }
+
+    /**
+     * Moves [appKey] from [sourceFolder] directly into [targetFolder] at [insertIndex] (or end).
+     * If [sourceFolder] and [targetFolder] have the same ID, reorders [appKey] inside that folder.
+     */
+    fun moveAppBetweenFolders(
+        items: List<PixelGridItem>,
+        sourceFolder: Folder,
+        appKey: String,
+        targetFolder: Folder,
+        insertIndex: Int? = null,
+    ): Triple<Folder?, Folder, List<PixelGridItem>> {
+        if (sourceFolder.id == targetFolder.id) {
+            val reordered = reorderAppInFolder(sourceFolder, appKey, insertIndex ?: sourceFolder.apps.lastIndex)
+            return Triple(reordered, reordered, items)
+        }
+        val (updatedSource, afterRemoval) = removeAppFromFolderLayout(items, sourceFolder, appKey)
+        val (updatedTarget, finalLayout) = addAppToFolderLayout(
+            items = afterRemoval,
+            draggedItemId = null,
+            draggedAppKey = appKey,
+            folder = targetFolder,
+            insertIndex = insertIndex,
+        )
+        return Triple(updatedSource, updatedTarget, finalLayout)
+    }
+
     /**
      * Removes [appKeyToRemove] from [folder]. When 1 or fewer apps remain, collapses the folder
-     * back into a single app tile (or removes it if empty) and returns a null [Folder] signal
+     * back into a single 1x1 app tile (or removes it if empty) and returns a null [Folder] signal
      * indicating the folder record should be deleted.
      */
     fun removeAppFromFolderLayout(
@@ -422,8 +497,17 @@ object PixelLayoutEngine {
             val survivor = remaining.firstOrNull()
             val updatedLayout = items.mapNotNull { item ->
                 if (item.folderId == folder.id) {
-                    if (survivor != null) item.copy(type = PixelItemType.APP, appKey = survivor, folderId = null)
-                    else null
+                    if (survivor != null) {
+                        item.copy(
+                            type = PixelItemType.APP,
+                            appKey = survivor,
+                            folderId = null,
+                            spanX = 1,
+                            spanY = 1,
+                        )
+                    } else {
+                        null
+                    }
                 } else {
                     item
                 }
