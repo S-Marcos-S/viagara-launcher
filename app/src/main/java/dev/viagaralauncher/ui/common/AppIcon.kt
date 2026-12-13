@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -37,14 +38,19 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -58,6 +64,7 @@ import androidx.core.graphics.drawable.toBitmap
 import dev.viagaralauncher.ViagaraApp
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.IconShape
+import dev.viagaralauncher.data.RemoteIconThemeDefinition
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
@@ -66,6 +73,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Per-app icon overrides are stored either as a gallery `content://` URI or as `pack:<pkg>:<drawable>`. */
 const val ICON_PACK_OVERRIDE_PREFIX = "pack:"
@@ -180,6 +190,7 @@ data class IconConfig(
     val themedIcons: Boolean = false,
     val themedIconStyle: ThemedIconStyle = ThemedIconStyle.MATERIAL_YOU,
     val iconShape: IconShape = IconShape.MATERIAL_YOU,
+    val remoteIconTheme: RemoteIconThemeDefinition? = null,
 )
 
 fun IconShape.toComposeShape(): Shape = when (this) {
@@ -190,7 +201,7 @@ fun IconShape.toComposeShape(): Shape = when (this) {
 }
 
 val LocalIconConfig = staticCompositionLocalOf {
-    IconConfig(null, emptyMap(), false, ThemedIconStyle.MATERIAL_YOU, IconShape.MATERIAL_YOU)
+    IconConfig(null, emptyMap(), false, ThemedIconStyle.MATERIAL_YOU, IconShape.MATERIAL_YOU, null)
 }
 
 @Composable
@@ -202,6 +213,7 @@ fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier) {
             sizeDp = sizeDp,
             modifier = modifier,
             style = config.themedIconStyle,
+            remoteTheme = config.remoteIconTheme,
         )
     } else {
         val context = LocalContext.current
@@ -257,6 +269,7 @@ fun ThemedAppIcon(
     shape: IconShape = LocalIconConfig.current.iconShape,
     tintColor: Color? = null,
     containerColor: Color? = null,
+    remoteTheme: RemoteIconThemeDefinition? = null,
 ) {
     val context = LocalContext.current
     val viagaraApp = context.applicationContext as ViagaraApp
@@ -285,6 +298,19 @@ fun ThemedAppIcon(
     val effectiveTintColor = tintColor ?: MaterialTheme.colorScheme.primary
     val effectiveContainerColor = containerColor ?: MaterialTheme.colorScheme.secondaryContainer
     val currentBitmap = bitmap
+
+    if (remoteTheme != null) {
+        RemoteThemedIconContainer(
+            theme = remoteTheme,
+            sizeDp = sizeDp,
+            bitmap = currentBitmap,
+            contentDescription = app.label,
+            shape = shape,
+            tintColorOverride = tintColor,
+            modifier = modifier,
+        )
+        return
+    }
 
     when (style) {
         ThemedIconStyle.MATERIAL_YOU -> {
@@ -365,6 +391,7 @@ fun GlassIconContainer(
     tintColor: Color? = null,
     style: GlassStyle = GlassStyle.ICON,
     shape: IconShape = LocalIconConfig.current.iconShape,
+    tintOpacity: Int = 20,
 ) {
     val isDark = isSystemInDarkTheme()
     val defaultGlyphColor = if (isDark) Color(0xFFF2F2F2) else MaterialTheme.colorScheme.primary
@@ -374,6 +401,7 @@ fun GlassIconContainer(
         modifier = modifier.size(sizeDp.dp),
         cornerFraction = shape.cornerFraction,
         style = style,
+        tintOpacity = tintOpacity,
     ) {
         if (bitmap != null) {
             val glyphScale = if (shape == IconShape.CIRCLE) 0.66f else 0.72f
@@ -383,6 +411,234 @@ fun GlassIconContainer(
                 colorFilter = ColorFilter.tint(effectiveGlyphTint, BlendMode.SrcIn),
                 modifier = Modifier.size((sizeDp * glyphScale).dp),
             )
+        }
+    }
+}
+
+/**
+ * Resolves a remote icon theme color token or `#RRGGBB` / `#AARRGGBB` hex string against the
+ * active Material You [ColorScheme].
+ */
+fun resolveIconThemeColor(
+    spec: String?,
+    colorScheme: ColorScheme,
+    isDark: Boolean,
+    fallback: Color,
+): Color {
+    val clean = spec?.trim().orEmpty()
+    if (clean.isEmpty()) return fallback
+    if (clean.startsWith("#")) {
+        return runCatching { Color(AndroidColor.parseColor(clean)) }.getOrDefault(fallback)
+    }
+    return when (clean.lowercase()) {
+        "primary" -> colorScheme.primary
+        "onprimary" -> colorScheme.onPrimary
+        "primarycontainer" -> colorScheme.primaryContainer
+        "onprimarycontainer" -> colorScheme.onPrimaryContainer
+        "secondary" -> colorScheme.secondary
+        "onsecondary" -> colorScheme.onSecondary
+        "secondarycontainer" -> colorScheme.secondaryContainer
+        "onsecondarycontainer" -> colorScheme.onSecondaryContainer
+        "tertiary" -> colorScheme.tertiary
+        "ontertiary" -> colorScheme.onTertiary
+        "tertiarycontainer" -> colorScheme.tertiaryContainer
+        "ontertiarycontainer" -> colorScheme.onTertiaryContainer
+        "surface" -> colorScheme.surface
+        "onsurface" -> colorScheme.onSurface
+        "surfacevariant" -> colorScheme.surfaceVariant
+        "onsurfacevariant" -> colorScheme.onSurfaceVariant
+        "surfacecontainer" -> colorScheme.surfaceContainer
+        "surfacecontainerhigh" -> colorScheme.surfaceContainerHigh
+        "outline" -> colorScheme.outline
+        "outlinevariant" -> colorScheme.outlineVariant
+        "error" -> colorScheme.error
+        "black" -> Color.Black
+        "white" -> Color.White
+        "transparent" -> Color.Transparent
+        "auto_glyph" -> if (isDark) Color(0xFFF2F2F2) else colorScheme.primary
+        else -> fallback
+    }
+}
+
+/**
+ * Renders a monochrome app or folder glyph using a remotely hosted [RemoteIconThemeDefinition].
+ * Supports `"container"` (solid or angled gradient + border + glow + solid/gradient glyph),
+ * `"flat"` (minimalist floating glyph with optional glow/gradient), and `"glass"`.
+ */
+@Composable
+fun RemoteThemedIconContainer(
+    theme: RemoteIconThemeDefinition,
+    sizeDp: Int,
+    bitmap: ImageBitmap?,
+    contentDescription: String?,
+    shape: IconShape = LocalIconConfig.current.iconShape,
+    tintColorOverride: Color? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = isSystemInDarkTheme()
+    val composeShape = remember(shape) { shape.toComposeShape() }
+
+    val resolvedGlyphColor = (tintColorOverride ?: resolveIconThemeColor(
+        spec = theme.glyphColor,
+        colorScheme = colorScheme,
+        isDark = isDark,
+        fallback = colorScheme.primary,
+    )).copy(alpha = theme.glyphAlpha)
+
+    val resolvedGlyphGradientEnd = if (tintColorOverride == null && theme.glyphGradientEndColor != null) {
+        resolveIconThemeColor(
+            spec = theme.glyphGradientEndColor,
+            colorScheme = colorScheme,
+            isDark = isDark,
+            fallback = resolvedGlyphColor,
+        ).copy(alpha = theme.glyphAlpha)
+    } else {
+        null
+    }
+
+    if (theme.renderMode == "glass") {
+        val customGlassStyle = remember(theme) {
+            GlassStyle.ICON.copy(
+                refraction = theme.glassRefraction,
+                depth = theme.glassDepth,
+                dispersion = theme.glassDispersion,
+                vibrancy = theme.glassVibrancy,
+                rim = theme.glassRim,
+                outlineWidth = theme.glassOutlineWidth,
+                outlineOpacity = theme.glassOutlineOpacity,
+            )
+        }
+        GlassIconContainer(
+            sizeDp = sizeDp,
+            bitmap = bitmap,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            tintColor = resolvedGlyphColor,
+            style = customGlassStyle,
+            shape = shape,
+            tintOpacity = theme.glassTintOpacity,
+        )
+        return
+    }
+
+    val glyphScale = if (theme.renderMode == "flat") {
+        1f
+    } else if (shape == IconShape.CIRCLE) {
+        theme.glyphScaleCircle
+    } else {
+        theme.glyphScaleDefault
+    }
+
+    val bgStartColor = resolveIconThemeColor(
+        spec = theme.backgroundColor,
+        colorScheme = colorScheme,
+        isDark = isDark,
+        fallback = colorScheme.secondaryContainer,
+    ).copy(alpha = theme.backgroundAlpha)
+
+    val bgEndColor = theme.backgroundGradientEndColor?.let {
+        resolveIconThemeColor(
+            spec = it,
+            colorScheme = colorScheme,
+            isDark = isDark,
+            fallback = bgStartColor,
+        ).copy(alpha = theme.backgroundAlpha)
+    }
+
+    val borderCol = theme.borderColor?.let {
+        resolveIconThemeColor(
+            spec = it,
+            colorScheme = colorScheme,
+            isDark = isDark,
+            fallback = colorScheme.outline,
+        ).copy(alpha = theme.borderAlpha)
+    }
+
+    val glowColor = if (theme.glyphGlowRadiusDp > 0f) {
+        resolveIconThemeColor(
+            spec = theme.glyphGlowColor ?: theme.glyphColor,
+            colorScheme = colorScheme,
+            isDark = isDark,
+            fallback = resolvedGlyphColor,
+        ).copy(alpha = theme.glyphGlowAlpha)
+    } else {
+        null
+    }
+
+    val containerModifier = if (theme.renderMode == "flat" || theme.backgroundType == "none") {
+        modifier.size(sizeDp.dp)
+    } else {
+        val bgMod = if (theme.backgroundType == "gradient" && bgEndColor != null) {
+            val angleRad = theme.backgroundGradientAngle.toDouble() * PI / 180.0
+            val cosA = cos(angleRad).toFloat()
+            val sinA = sin(angleRad).toFloat()
+            Modifier.drawBehind {
+                val halfW = size.width * 0.5f
+                val halfH = size.height * 0.5f
+                val start = Offset(halfW - cosA * halfW, halfH - sinA * halfH)
+                val end = Offset(halfW + cosA * halfW, halfH + sinA * halfH)
+                drawRect(brush = Brush.linearGradient(colors = listOf(bgStartColor, bgEndColor), start = start, end = end))
+            }
+        } else {
+            Modifier.background(bgStartColor, composeShape)
+        }
+        val borderMod = if (theme.borderWidthDp > 0f && borderCol != null) {
+            Modifier.border(theme.borderWidthDp.dp, borderCol, composeShape)
+        } else {
+            Modifier
+        }
+        modifier
+            .size(sizeDp.dp)
+            .clip(composeShape)
+            .then(bgMod)
+            .then(borderMod)
+    }
+
+    Box(
+        modifier = containerModifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        if (glowColor != null) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val radius = (size.minDimension * 0.42f + theme.glyphGlowRadiusDp.dp.toPx())
+                    .coerceAtMost(size.minDimension * 0.65f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowColor, Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            }
+        }
+        if (bitmap != null) {
+            val glyphSize = (sizeDp * glyphScale).dp
+            if (resolvedGlyphGradientEnd != null) {
+                val glyphBrush = remember(resolvedGlyphColor, resolvedGlyphGradientEnd) {
+                    Brush.linearGradient(colors = listOf(resolvedGlyphColor, resolvedGlyphGradientEnd))
+                }
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    modifier = Modifier
+                        .size(glyphSize)
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(brush = glyphBrush, blendMode = BlendMode.SrcIn)
+                        },
+                )
+            } else {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    colorFilter = ColorFilter.tint(resolvedGlyphColor, BlendMode.SrcIn),
+                    modifier = Modifier.size(glyphSize),
+                )
+            }
         }
     }
 }

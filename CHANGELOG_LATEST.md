@@ -1,3 +1,4 @@
-### ✨ Novidades da Versão v0.61.25
+### ✨ Novidades da Versão v0.61.26
 
-- **Tema OLED Preto Puro:** Barra de pesquisa da tela inicial, pastas abertas, pastas flexíveis, opções da launcher, agenda, gaveta de apps, tela de busca e configurações agora usam preto OLED puro (`#000000`) sem transparência nem elevação acinzentada.
+- **Temas de Ícones Remotos via GitHub (`icon_themes/`):** Novos estilos de ícones temáticos publicados no repositório aparecem automaticamente nas Configurações (mesmo layout em chips), sem precisar atualizar o app — com suporte a gradientes, bordas, brilho neon, vidro e cores dinâmicas Monet.
+- **Widget de Agenda Pós-Atualização:** Corrigido o recarregamento automático do widget de agenda logo após atualizar a launcher, sem precisar ir aos apps recentes e voltar.

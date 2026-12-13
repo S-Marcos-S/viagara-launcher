@@ -54,7 +54,17 @@ fun FolderIconImage(override: String, sizeDp: Int, modifier: Modifier = Modifier
     if (bitmap != null) {
         val composeShape = remember(config.iconShape) { config.iconShape.toComposeShape() }
         if (config.themedIcons) {
-            when (config.themedIconStyle) {
+            val remoteTheme = config.remoteIconTheme
+            if (remoteTheme != null) {
+                RemoteThemedIconContainer(
+                    theme = remoteTheme,
+                    sizeDp = sizeDp,
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    shape = config.iconShape,
+                    modifier = modifier,
+                )
+            } else when (config.themedIconStyle) {
                 ThemedIconStyle.MATERIAL_YOU -> {
                     val glyphScale = if (config.iconShape == IconShape.CIRCLE) 0.68f else 0.74f
                     Box(

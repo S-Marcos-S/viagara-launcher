@@ -81,6 +81,7 @@ import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.common.LocalIconConfig
+import dev.viagaralauncher.ui.common.resolveIconThemeColor
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
@@ -202,7 +203,11 @@ fun PixelFlexibleFolderTile(
     )
     val folderShape = RoundedCornerShape(cornerRadius)
     val cornerPx = with(density) { cornerRadius.toPx() }
-    val useGlass = isGlassActive || (iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.GLASS)
+    val remoteIconTheme = iconConfig.remoteIconTheme
+    val useGlass = isGlassActive || (iconConfig.themedIcons && (
+        (remoteIconTheme == null && iconConfig.themedIconStyle == ThemedIconStyle.GLASS) ||
+            remoteIconTheme?.renderMode == "glass"
+        ))
     val glassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0.35f) }
 
     // Persistent root container so the permanent corner resize handle survives 1x1 <-> 2x1 <-> 2x2 morphs mid-drag
@@ -617,6 +622,12 @@ fun PixelFlexibleFolderTile(
                 } else {
                     val bgColor = when {
                         isOledActive -> Color.Black
+                        iconConfig.themedIcons && remoteIconTheme != null -> resolveIconThemeColor(
+                            spec = remoteIconTheme.folderBackgroundColor ?: remoteIconTheme.backgroundColor,
+                            colorScheme = colorScheme,
+                            isDark = isDark,
+                            fallback = colorScheme.secondaryContainer,
+                        ).copy(alpha = remoteIconTheme.folderBackgroundAlpha)
                         iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
                             Color.Black
                         iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MATERIAL_YOU ->
@@ -626,6 +637,12 @@ fun PixelFlexibleFolderTile(
                     val borderCol = when {
                         isDropTarget -> colorScheme.primary
                         isOledActive -> Color(0xFF262626)
+                        iconConfig.themedIcons && remoteIconTheme != null -> resolveIconThemeColor(
+                            spec = remoteIconTheme.folderBorderColor ?: remoteIconTheme.borderColor ?: remoteIconTheme.glyphColor,
+                            colorScheme = colorScheme,
+                            isDark = isDark,
+                            fallback = colorScheme.primary,
+                        ).copy(alpha = remoteIconTheme.folderBorderAlpha)
                         iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
                             Color(0xFF2A2A2A)
                         else -> dynamicBorderColor(alpha = 0.24f)

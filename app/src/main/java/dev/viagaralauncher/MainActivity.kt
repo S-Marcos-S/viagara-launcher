@@ -23,12 +23,14 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dev.viagaralauncher.data.AppFont
 import dev.viagaralauncher.data.IconShape
+import dev.viagaralauncher.data.IconThemeRepository
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.service.StatusBarFader
 import dev.viagaralauncher.ui.ViagaraNavHost
 import dev.viagaralauncher.ui.common.IconConfig
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.theme.ViagaraTheme
+import dev.viagaralauncher.widget.AgendaListWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,10 +110,33 @@ class MainActivity : ComponentActivity() {
             val iconOverrides by app.prefs.iconOverrides.collectAsState(initial = emptyMap())
             val themedIcons by app.prefs.themedIcons.collectAsState(initial = false)
             val themedIconStyle by app.prefs.themedIconStyle.collectAsState(initial = ThemedIconStyle.MATERIAL_YOU)
+            val remoteIconThemeId by app.prefs.remoteIconThemeId.collectAsState(initial = null)
+            remember { IconThemeRepository.ensureLocalLoaded(this@MainActivity); true }
+            val remoteIconThemes by IconThemeRepository.themes.collectAsState()
+            LaunchedEffect(Unit) {
+                IconThemeRepository.refreshCatalog(this@MainActivity, force = false)
+            }
+            val activeRemoteIconTheme = remember(remoteIconThemeId, remoteIconThemes) {
+                remoteIconThemeId?.let { id -> remoteIconThemes.firstOrNull { it.id == id } }
+            }
             val iconShape by app.prefs.iconShape.collectAsState(initial = IconShape.MATERIAL_YOU)
             val activeThemeId by app.prefs.activeThemeId.collectAsState(initial = "system_dynamic")
-            val iconConfig = remember(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape) {
-                IconConfig(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape)
+            val iconConfig = remember(
+                iconPackPackage,
+                iconOverrides,
+                themedIcons,
+                themedIconStyle,
+                iconShape,
+                activeRemoteIconTheme,
+            ) {
+                IconConfig(
+                    pack = iconPackPackage,
+                    overrides = iconOverrides,
+                    themedIcons = themedIcons,
+                    themedIconStyle = themedIconStyle,
+                    iconShape = iconShape,
+                    remoteIconTheme = activeRemoteIconTheme,
+                )
             }
 
             ViagaraTheme(font = font, activeThemeId = activeThemeId) {
@@ -270,6 +295,12 @@ class MainActivity : ComponentActivity() {
                 runCatching { appWidgetManager.getAppWidgetInfo(id) != null }.getOrDefault(false)
             }
             dev.viagaralauncher.backup.BackupManager.checkAndRunAutoBackup(this@MainActivity, app.prefs)
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Re-bind the built-in Agenda widget once AppWidgetHostViews have mounted so
+            // RemoteViewsService recovers immediately after an in-place launcher update.
+            delay(350L)
+            AgendaListWidgetProvider.notifyDataChanged(this@MainActivity)
         }
     }
 

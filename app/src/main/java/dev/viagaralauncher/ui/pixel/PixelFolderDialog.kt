@@ -20,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,6 +105,7 @@ import dev.viagaralauncher.ui.common.AppMenuDialog
 import dev.viagaralauncher.ui.common.AppMenuItem
 import dev.viagaralauncher.ui.common.FolderIconImage
 import dev.viagaralauncher.ui.common.LocalIconConfig
+import dev.viagaralauncher.ui.common.resolveIconThemeColor
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
@@ -212,7 +214,12 @@ fun PixelFolderIcon(
                 }
             }
 
-            if (iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.GLASS) {
+            val remoteIconTheme = iconConfig.remoteIconTheme
+            val useGlassFolder = iconConfig.themedIcons && (
+                (remoteIconTheme == null && iconConfig.themedIconStyle == ThemedIconStyle.GLASS) ||
+                    remoteIconTheme?.renderMode == "glass"
+                )
+            if (useGlassFolder) {
                 GlassSurface(
                     modifier = Modifier
                         .fillMaxSize()
@@ -227,8 +234,15 @@ fun PixelFolderIcon(
                 }
             } else {
                 val isOledActive = LocalOledThemeActive.current
+                val isDarkTheme = isSystemInDarkTheme()
                 val containerColor = when {
                     isOledActive -> Color.Black
+                    iconConfig.themedIcons && remoteIconTheme != null -> resolveIconThemeColor(
+                        spec = remoteIconTheme.folderBackgroundColor ?: remoteIconTheme.backgroundColor,
+                        colorScheme = colorScheme,
+                        isDark = isDarkTheme,
+                        fallback = colorScheme.secondaryContainer,
+                    ).copy(alpha = remoteIconTheme.folderBackgroundAlpha)
                     iconConfig.themedIcons -> when (iconConfig.themedIconStyle) {
                         ThemedIconStyle.MATERIAL_YOU -> colorScheme.secondaryContainer.copy(alpha = 0.88f)
                         ThemedIconStyle.MINIMALIST -> colorScheme.secondaryContainer.copy(alpha = 0.24f)
@@ -240,6 +254,12 @@ fun PixelFolderIcon(
                 val containerBorderColor = when {
                     isDropTarget -> colorScheme.primary
                     isOledActive -> Color(0xFF262626)
+                    iconConfig.themedIcons && remoteIconTheme != null -> resolveIconThemeColor(
+                        spec = remoteIconTheme.folderBorderColor ?: remoteIconTheme.borderColor ?: remoteIconTheme.glyphColor,
+                        colorScheme = colorScheme,
+                        isDark = isDarkTheme,
+                        fallback = colorScheme.primary,
+                    ).copy(alpha = remoteIconTheme.folderBorderAlpha)
                     iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
                         Color(0xFF262626)
                     iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MINIMALIST ->

@@ -6,10 +6,13 @@ import android.content.Context
 import android.content.Intent
 import dev.viagaralauncher.network.NetSpeedSettings
 import dev.viagaralauncher.network.SpeedMonitorService
+import dev.viagaralauncher.widget.AgendaListWidgetProvider
+import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
 
 /**
  * BroadcastReceiver triggered by Android OS when this application is updated/replaced.
- * Automatically cleans up any downloaded update APK files from Downloads and MediaStore.
+ * Automatically cleans up any downloaded update APK files from Downloads and MediaStore,
+ * and refreshes built-in widgets so their RemoteViewsService bindings recover immediately.
  */
 class MyPackageReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -18,6 +21,8 @@ class MyPackageReplacedReceiver : BroadcastReceiver() {
             if (NetSpeedSettings(context).isEnabled) {
                 SpeedMonitorService.start(context)
             }
+            AgendaListWidgetProvider.notifyDataChanged(context)
+            NowPlayingAppWidgetProvider.syncFromBus(context)
         }
     }
 }

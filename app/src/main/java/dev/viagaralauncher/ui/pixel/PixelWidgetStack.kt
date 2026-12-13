@@ -104,6 +104,7 @@ import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
+import dev.viagaralauncher.widget.AgendaListWidgetProvider
 import dev.viagaralauncher.widget.LongPressFrameLayout
 import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
 import kotlinx.coroutines.delay
@@ -596,6 +597,9 @@ private fun PixelSingleWidgetHost(
                             currentTargetH,
                         )
                         lastReportedSizeDp = currentTargetW to currentTargetH
+                        if (providerInfo.provider.className == AgendaListWidgetProvider::class.java.name) {
+                            post { AgendaListWidgetProvider.refreshWidget(ctx.applicationContext, widgetId) }
+                        }
                     }
                 }.getOrNull()
 

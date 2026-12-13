@@ -89,8 +89,10 @@ import dev.viagaralauncher.data.ClockStyle
 import dev.viagaralauncher.data.EdgeSide
 import dev.viagaralauncher.data.IconPackRepository
 import dev.viagaralauncher.data.IconShape
+import dev.viagaralauncher.data.IconThemeRepository
 import dev.viagaralauncher.data.LauncherMode
 import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.RemoteIconThemeDefinition
 import dev.viagaralauncher.data.TextColorMode
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.data.Prefs
@@ -163,8 +165,10 @@ fun SettingsScreen(
     onOpenClockStyle: () -> Unit = {},
     themedIcons: Boolean = false,
     themedIconStyle: ThemedIconStyle = ThemedIconStyle.MATERIAL_YOU,
+    remoteIconThemeId: String? = null,
     onSetThemedIcons: (Boolean) -> Unit = {},
     onSetThemedIconStyle: (ThemedIconStyle) -> Unit = {},
+    onSetRemoteIconThemeId: (String?) -> Unit = {},
     iconShape: IconShape = IconShape.MATERIAL_YOU,
     onSetIconShape: (IconShape) -> Unit = {},
     activeThemeId: String = "system_dynamic",
@@ -215,8 +219,10 @@ fun SettingsScreen(
     val settingsContext = LocalContext.current
     val prefs = remember(settingsContext) { Prefs(settingsContext) }
     val shizukuStatus by ShizukuBridge.status.collectAsState()
+    val remoteIconThemes by IconThemeRepository.themes.collectAsState()
     LaunchedEffect(Unit) {
         ShizukuBridge.refreshStatus(settingsContext)
+        IconThemeRepository.refreshCatalog(settingsContext, force = true)
     }
     val hasPrivilegeOrShizuku = remember(isRootAvailable, shizukuStatus) {
         isRootAvailable || AppRootInspector.isPrivilegePossible(settingsContext)
@@ -352,7 +358,13 @@ fun SettingsScreen(
                     )
                     if (themedIcons) {
                         RowDivider()
-                        ThemedIconStyleRow(themedIconStyle, onSetThemedIconStyle)
+                        ThemedIconStyleRow(
+                            selected = themedIconStyle,
+                            selectedRemoteId = remoteIconThemeId,
+                            remoteThemes = remoteIconThemes,
+                            onSelectBuiltIn = onSetThemedIconStyle,
+                            onSelectRemote = { remote -> onSetRemoteIconThemeId(remote.id) },
+                        )
                     }
                     RowDivider()
                     val iconMin = if (isPixelMode) 36f else 32f
@@ -1202,7 +1214,16 @@ private fun IconShapeRow(selected: IconShape, onSelect: (IconShape) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemedIconStyleRow(selected: ThemedIconStyle, onSelect: (ThemedIconStyle) -> Unit) {
+private fun ThemedIconStyleRow(
+    selected: ThemedIconStyle,
+    selectedRemoteId: String?,
+    remoteThemes: List<RemoteIconThemeDefinition>,
+    onSelectBuiltIn: (ThemedIconStyle) -> Unit,
+    onSelectRemote: (RemoteIconThemeDefinition) -> Unit,
+) {
+    val isPortuguese = remember {
+        java.util.Locale.getDefault().language.equals("pt", ignoreCase = true)
+    }
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(stringResource(R.string.settings_themed_icons_style), style = MaterialTheme.typography.bodyMedium)
         FlowRow(
@@ -1211,7 +1232,16 @@ private fun ThemedIconStyleRow(selected: ThemedIconStyle, onSelect: (ThemedIconS
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ThemedIconStyle.entries.forEach { style ->
-                FilledChip(stringResource(style.labelRes()), selected == style) { onSelect(style) }
+                FilledChip(
+                    label = stringResource(style.labelRes()),
+                    selected = selectedRemoteId == null && selected == style,
+                ) { onSelectBuiltIn(style) }
+            }
+            remoteThemes.forEach { remote ->
+                FilledChip(
+                    label = remote.localizedName(isPortuguese),
+                    selected = selectedRemoteId == remote.id,
+                ) { onSelectRemote(remote) }
             }
         }
     }

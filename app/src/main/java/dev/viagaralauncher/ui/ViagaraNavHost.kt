@@ -249,6 +249,7 @@ fun ViagaraNavHost(
 
     val themedIcons by app.prefs.themedIcons.collectAsState(initial = false)
     val themedIconStyle by app.prefs.themedIconStyle.collectAsState(initial = ThemedIconStyle.MATERIAL_YOU)
+    val remoteIconThemeId by app.prefs.remoteIconThemeId.collectAsState(initial = null)
     val iconShape by app.prefs.iconShape.collectAsState(initial = IconShape.MATERIAL_YOU)
     val activeThemeId by app.prefs.activeThemeId.collectAsState(initial = "system_dynamic")
 
@@ -589,8 +590,10 @@ fun ViagaraNavHost(
                 onOpenClockStyle = { navController.navigate("settings/clock") },
                 themedIcons = themedIcons,
                 themedIconStyle = themedIconStyle,
+                remoteIconThemeId = remoteIconThemeId,
                 onSetThemedIcons = { scope.launch { app.prefs.setThemedIcons(it) } },
                 onSetThemedIconStyle = { scope.launch { app.prefs.setThemedIconStyle(it) } },
+                onSetRemoteIconThemeId = { scope.launch { app.prefs.setRemoteIconThemeId(it) } },
                 iconShape = iconShape,
                 onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
                 activeThemeId = activeThemeId,

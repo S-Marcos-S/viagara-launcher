@@ -136,6 +136,7 @@ class Prefs(private val context: Context) {
         val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
         val THEMED_ICONS = booleanPreferencesKey("themed_icons")
         val THEMED_ICON_STYLE = stringPreferencesKey("themed_icon_style")
+        val REMOTE_ICON_THEME_ID = stringPreferencesKey("remote_icon_theme_id")
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
         val NOW_PLAYING_ENABLED = booleanPreferencesKey("now_playing_enabled")
         val AUDIO_VISUALIZER_ENABLED = booleanPreferencesKey("audio_visualizer_enabled")
@@ -297,6 +298,10 @@ class Prefs(private val context: Context) {
     val themedIconStyle: Flow<ThemedIconStyle> = data.map {
         runCatching { ThemedIconStyle.valueOf(it[Keys.THEMED_ICON_STYLE] ?: ThemedIconStyle.MATERIAL_YOU.name) }
             .getOrDefault(ThemedIconStyle.MATERIAL_YOU)
+    }.distinctUntilChanged()
+
+    val remoteIconThemeId: Flow<String?> = data.map {
+        it[Keys.REMOTE_ICON_THEME_ID]?.takeIf(String::isNotBlank)
     }.distinctUntilChanged()
 
     val iconShape: Flow<IconShape> = data.map {
@@ -626,7 +631,20 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun setThemedIconStyle(v: ThemedIconStyle) {
-        context.dataStore.edit { it[Keys.THEMED_ICON_STYLE] = v.name }
+        context.dataStore.edit { pref ->
+            pref[Keys.THEMED_ICON_STYLE] = v.name
+            pref.remove(Keys.REMOTE_ICON_THEME_ID)
+        }
+    }
+
+    suspend fun setRemoteIconThemeId(id: String?) {
+        context.dataStore.edit { pref ->
+            if (id.isNullOrBlank()) {
+                pref.remove(Keys.REMOTE_ICON_THEME_ID)
+            } else {
+                pref[Keys.REMOTE_ICON_THEME_ID] = id.trim()
+            }
+        }
     }
 
     suspend fun setIconShape(v: IconShape) {
