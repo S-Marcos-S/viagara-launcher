@@ -449,4 +449,109 @@ class PixelLayoutTest {
         assertEquals("app/B", collapsed.appKey)
         assertNull(collapsed.folderId)
     }
+
+    @Test
+    fun `stackWidgets combines widgets, persists roundtrip, reorders, and unstacks cleanly`() {
+        val w1 = PixelGridItem(id = "w1", type = PixelItemType.WIDGET, page = 0, row = 1, col = 0, spanX = 4, spanY = 2, widgetId = 101)
+        val w2 = PixelGridItem(id = "w2", type = PixelItemType.WIDGET, page = 0, row = 3, col = 0, spanX = 4, spanY = 2, widgetId = 202)
+
+        val stacked = PixelLayoutEngine.stackWidgets(listOf(w1, w2), draggedItemId = "w2", targetItemId = "w1")
+        assertNotNull(stacked)
+        val stackItem = stacked!!.single()
+        assertTrue(stackItem.isWidgetStack)
+        assertEquals(listOf(101, 202), stackItem.allWidgetIds)
+        assertEquals(1, stackItem.activeStackIndex)
+        assertEquals(202, stackItem.activeWidgetId)
+
+        // JSON encode/decode round-trip
+        val decoded = PixelLayoutEngine.decode(PixelLayoutEngine.encode(stacked)).single()
+        assertEquals(listOf(101, 202), decoded.allWidgetIds)
+        assertEquals(1, decoded.activeStackIndex)
+        assertEquals(202, decoded.activeWidgetId)
+
+        // Reorder preserves active widget selection
+        val reordered = PixelLayoutEngine.reorderWidgetStack(stacked, "w1", listOf(202, 101), activeWidgetId = 202).single()
+        assertEquals(listOf(202, 101), reordered.allWidgetIds)
+        assertEquals(0, reordered.activeStackIndex)
+
+        // Unstack extracts widget onto free cell and unwraps remaining stack
+        val unstacked = PixelLayoutEngine.unstackWidget(
+            items = listOf(reordered),
+            stackItemId = "w1",
+            widgetIdToExtract = 202,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertEquals(2, unstacked.size)
+        val originalSlot = unstacked.first { it.id == "w1" }
+        assertFalse(originalSlot.isWidgetStack)
+        assertEquals(101, originalSlot.widgetId)
+        assertTrue(unstacked.any { it.id != "w1" && it.widgetId == 202 })
+    }
+
+    @Test
+    fun `pruneInvalidItems keeps surviving widgets inside a stack`() {
+        val stack = PixelGridItem(
+            id = "s1",
+            type = PixelItemType.WIDGET,
+            page = 0,
+            row = 1,
+            col = 0,
+            spanX = 4,
+            spanY = 2,
+            widgetId = 202,
+            stackedWidgetIds = listOf(101, 202, 303),
+            activeStackIndex = 1,
+        )
+        val prunedTwo = PixelLayoutEngine.pruneInvalidItems(
+            items = listOf(stack),
+            validAppKeys = emptySet(),
+            validFolderIds = emptySet(),
+            validWidgetIds = setOf(101, 303),
+        ).single()
+        assertEquals(listOf(101, 303), prunedTwo.allWidgetIds)
+        assertTrue(prunedTwo.isWidgetStack)
+
+        val prunedOne = PixelLayoutEngine.pruneInvalidItems(
+            items = listOf(prunedTwo),
+            validAppKeys = emptySet(),
+            validFolderIds = emptySet(),
+            validWidgetIds = setOf(303),
+        ).single()
+        assertFalse(prunedOne.isWidgetStack)
+        assertEquals(303, prunedOne.widgetId)
+    }
+
+    @Test
+    fun `resizeItem supports flexible folder resizing with inward edge auto-anchor`() {
+        val cornerFolder = PixelGridItem(
+            id = "f1",
+            type = PixelItemType.FOLDER,
+            page = 0,
+            row = 4,
+            col = 3,
+            spanX = 1,
+            spanY = 1,
+            folderId = "folder_1",
+        )
+        val expanded = PixelLayoutEngine.resizeItem(
+            items = listOf(cornerFolder),
+            itemId = "f1",
+            newRow = 4,
+            newCol = 3,
+            newSpanX = 2,
+            newSpanY = 2,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+            autoAnchorInward = true,
+        )
+        assertNotNull(expanded)
+        val updated = expanded!!.single()
+        assertEquals(2, updated.spanX)
+        assertEquals(2, updated.spanY)
+        assertEquals(2, updated.col)
+        assertEquals(3, updated.row)
+    }
 }

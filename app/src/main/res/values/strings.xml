@@ -1444,6 +1444,17 @@
     <string name="pixel_widget_resize">Resize widget</string>
     <string name="pixel_widget_move">Move widget</string>
     <string name="pixel_widget_configure">Widget settings</string>
+    <string name="pixel_widget_stack_edit">Edit stack</string>
+    <string name="pixel_widget_stack_add">Add widget to stack</string>
+    <string name="pixel_widget_stack_unstack">Move out of stack</string>
+    <string name="pixel_widget_stack_remove_all">Remove stack</string>
+    <string name="pixel_widget_stack_drop_hint">Stack</string>
+    <string name="pixel_widget_stack_title">Widget stack</string>
+    <string name="pixel_widget_stack_count">%1$d widgets</string>
+    <string name="pixel_widget_stack_move_up">Move up</string>
+    <string name="pixel_widget_stack_move_down">Move down</string>
+    <string name="pixel_folder_resize">Resize folder</string>
+    <string name="pixel_folder_size_preset">%1$d×%2$d</string>
     <string name="pixel_add_page">Add home page</string>
     <string name="pixel_remove_page">Remove page</string>
     <string name="now_playing_widget_name">Now Playing</string>

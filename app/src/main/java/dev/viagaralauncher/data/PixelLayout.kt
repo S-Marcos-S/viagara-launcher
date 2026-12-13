@@ -52,7 +52,28 @@ data class PixelGridItem(
     val appKey: String? = null,
     val folderId: String? = null,
     val widgetId: Int = -1,
-)
+    val stackedWidgetIds: List<Int> = emptyList(),
+    val activeStackIndex: Int = 0,
+) {
+    /** Ordered list of all widget IDs hosted in this slot (1 for standalone, 2+ for a stack). */
+    val allWidgetIds: List<Int>
+        get() = when {
+            stackedWidgetIds.isNotEmpty() -> stackedWidgetIds
+            widgetId > 0 -> listOf(widgetId)
+            else -> emptyList()
+        }
+
+    val isWidgetStack: Boolean
+        get() = type == PixelItemType.WIDGET && allWidgetIds.size > 1
+
+    /** Currently visible widget ID in this cell or stack. */
+    val activeWidgetId: Int
+        get() {
+            val ids = allWidgetIds
+            if (ids.isEmpty()) return widgetId
+            return ids[activeStackIndex.coerceIn(0, ids.lastIndex)]
+        }
+}
 
 data class GridPlacement(
     val page: Int,
@@ -422,15 +443,58 @@ object PixelLayoutEngine {
         cols: Int,
         rows: Int,
         atAGlanceEnabled: Boolean,
+    ): List<PixelGridItem>? = resizeItem(
+        items = items,
+        itemId = itemId,
+        newRow = newRow,
+        newCol = newCol,
+        newSpanX = newSpanX,
+        newSpanY = newSpanY,
+        cols = cols,
+        rows = rows,
+        atAGlanceEnabled = atAGlanceEnabled,
+    )
+
+    /**
+     * Resizes a workspace widget or flexible folder to the requested bounds.
+     * Supports direct resizing as well as smart inward anchoring when enlarging from an edge.
+     */
+    fun resizeItem(
+        items: List<PixelGridItem>,
+        itemId: String,
+        newRow: Int,
+        newCol: Int,
+        newSpanX: Int,
+        newSpanY: Int,
+        cols: Int,
+        rows: Int,
+        atAGlanceEnabled: Boolean,
+        autoAnchorInward: Boolean = false,
     ): List<PixelGridItem>? {
-        val item = items.firstOrNull { it.id == itemId && it.type == PixelItemType.WIDGET } ?: return null
+        val item = items.firstOrNull {
+            it.id == itemId && (it.type == PixelItemType.WIDGET || it.type == PixelItemType.FOLDER)
+        } ?: return null
+        if (item.page < 0) return null
+        val minRow = reservedTopRows(item.page, atAGlanceEnabled)
+        val clampedSpanX = newSpanX.coerceIn(1, cols)
+        val clampedSpanY = newSpanY.coerceIn(1, (rows - minRow).coerceAtLeast(1))
+        val targetCol = if (autoAnchorInward) {
+            newCol.coerceIn(0, (cols - clampedSpanX).coerceAtLeast(0))
+        } else {
+            newCol
+        }
+        val targetRow = if (autoAnchorInward) {
+            newRow.coerceIn(minRow, (rows - clampedSpanY).coerceAtLeast(minRow))
+        } else {
+            newRow
+        }
         if (!canPlaceItem(
                 items = items,
                 page = item.page,
-                row = newRow,
-                col = newCol,
-                spanX = newSpanX,
-                spanY = newSpanY,
+                row = targetRow,
+                col = targetCol,
+                spanX = clampedSpanX,
+                spanY = clampedSpanY,
                 cols = cols,
                 rows = rows,
                 atAGlanceEnabled = atAGlanceEnabled,
@@ -441,11 +505,184 @@ object PixelLayoutEngine {
         }
         return items.map {
             if (it.id == itemId) {
-                it.copy(row = newRow, col = newCol, spanX = newSpanX, spanY = newSpanY)
+                it.copy(row = targetRow, col = targetCol, spanX = clampedSpanX, spanY = clampedSpanY)
             } else {
                 it
             }
         }
+    }
+
+    /**
+     * Combines a dragged widget (or widget stack) onto an existing target workspace widget,
+     * adopting the target's footprint and bringing the newly stacked widget to the top.
+     */
+    fun stackWidgets(
+        items: List<PixelGridItem>,
+        draggedItemId: String,
+        targetItemId: String,
+    ): List<PixelGridItem>? {
+        if (draggedItemId == targetItemId) return null
+        val dragged = items.firstOrNull { it.id == draggedItemId && it.type == PixelItemType.WIDGET } ?: return null
+        val target = items.firstOrNull { it.id == targetItemId && it.type == PixelItemType.WIDGET && it.page >= 0 } ?: return null
+        val combined = (target.allWidgetIds + dragged.allWidgetIds).filter { it > 0 }.distinct()
+        if (combined.size < 2) return null
+        val newActiveIdx = combined.lastIndex
+        return items
+            .filterNot { it.id == draggedItemId }
+            .map {
+                if (it.id == targetItemId) {
+                    it.copy(
+                        widgetId = combined[newActiveIdx],
+                        stackedWidgetIds = combined,
+                        activeStackIndex = newActiveIdx,
+                    )
+                } else {
+                    it
+                }
+            }
+    }
+
+    /** Appends a newly bound Android widget ID directly into an existing workspace widget or stack. */
+    fun addWidgetIdToStack(
+        items: List<PixelGridItem>,
+        targetItemId: String,
+        newWidgetId: Int,
+    ): List<PixelGridItem>? {
+        if (newWidgetId <= 0) return null
+        val target = items.firstOrNull { it.id == targetItemId && it.type == PixelItemType.WIDGET } ?: return null
+        val combined = (target.allWidgetIds + newWidgetId).filter { it > 0 }.distinct()
+        if (combined.isEmpty()) return null
+        val newActiveIdx = combined.lastIndex
+        return items.map {
+            if (it.id == targetItemId) {
+                it.copy(
+                    widgetId = combined[newActiveIdx],
+                    stackedWidgetIds = if (combined.size > 1) combined else emptyList(),
+                    activeStackIndex = if (combined.size > 1) newActiveIdx else 0,
+                )
+            } else {
+                it
+            }
+        }
+    }
+
+    /** Switches the active visible card inside a widget stack. */
+    fun setActiveStackIndex(
+        items: List<PixelGridItem>,
+        itemId: String,
+        newIndex: Int,
+    ): List<PixelGridItem> {
+        return items.map { item ->
+            if (item.id == itemId && item.type == PixelItemType.WIDGET) {
+                val ids = item.allWidgetIds
+                if (ids.size > 1) {
+                    val safeIdx = newIndex.coerceIn(0, ids.lastIndex)
+                    item.copy(
+                        widgetId = ids[safeIdx],
+                        stackedWidgetIds = ids,
+                        activeStackIndex = safeIdx,
+                    )
+                } else {
+                    item
+                }
+            } else {
+                item
+            }
+        }
+    }
+
+    /** Reorders widget IDs inside a stack while keeping the active widget selected. */
+    fun reorderWidgetStack(
+        items: List<PixelGridItem>,
+        itemId: String,
+        newOrder: List<Int>,
+        activeWidgetId: Int? = null,
+    ): List<PixelGridItem> {
+        val cleaned = newOrder.filter { it > 0 }.distinct()
+        if (cleaned.isEmpty()) return items
+        return items.map { item ->
+            if (item.id == itemId && item.type == PixelItemType.WIDGET) {
+                val targetActive = activeWidgetId?.let { cleaned.indexOf(it) }?.takeIf { it >= 0 }
+                    ?: item.activeStackIndex.coerceIn(0, cleaned.lastIndex)
+                item.copy(
+                    widgetId = cleaned[targetActive],
+                    stackedWidgetIds = if (cleaned.size > 1) cleaned else emptyList(),
+                    activeStackIndex = if (cleaned.size > 1) targetActive else 0,
+                )
+            } else {
+                item
+            }
+        }
+    }
+
+    /**
+     * Removes [widgetIdToRemove] from any matching standalone widget or widget stack.
+     * If a stack drops to a single widget, unwraps it cleanly back into a standalone widget.
+     */
+    fun removeWidgetById(
+        items: List<PixelGridItem>,
+        widgetIdToRemove: Int,
+    ): List<PixelGridItem> {
+        if (widgetIdToRemove <= 0) return items
+        return items.mapNotNull { item ->
+            if (item.type != PixelItemType.WIDGET) return@mapNotNull item
+            val ids = item.allWidgetIds
+            if (widgetIdToRemove !in ids) return@mapNotNull item
+            val remaining = ids.filterNot { it == widgetIdToRemove }
+            when {
+                remaining.isEmpty() -> null
+                remaining.size == 1 -> item.copy(
+                    widgetId = remaining.first(),
+                    stackedWidgetIds = emptyList(),
+                    activeStackIndex = 0,
+                )
+                else -> {
+                    val newIdx = item.activeStackIndex.coerceIn(0, remaining.lastIndex)
+                    item.copy(
+                        widgetId = remaining[newIdx],
+                        stackedWidgetIds = remaining,
+                        activeStackIndex = newIdx,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Extracts [widgetIdToExtract] out of [stackItemId] and places it onto the nearest free
+     * workspace cell while keeping the remaining widget(s) in the original slot.
+     */
+    fun unstackWidget(
+        items: List<PixelGridItem>,
+        stackItemId: String,
+        widgetIdToExtract: Int,
+        cols: Int,
+        rows: Int,
+        atAGlanceEnabled: Boolean,
+    ): List<PixelGridItem> {
+        val stack = items.firstOrNull { it.id == stackItemId && it.type == PixelItemType.WIDGET } ?: return items
+        val ids = stack.allWidgetIds
+        if (ids.size <= 1 || widgetIdToExtract !in ids) return items
+        val afterRemoval = removeWidgetById(items, widgetIdToExtract)
+        val placement = findFirstEmptyCell(
+            items = afterRemoval,
+            startPage = maxOf(0, stack.page),
+            spanX = stack.spanX,
+            spanY = stack.spanY,
+            cols = cols,
+            rows = rows,
+            atAGlanceEnabled = atAGlanceEnabled,
+        )
+        val maxSpanY = (rows - reservedTopRows(placement.page, atAGlanceEnabled)).coerceAtLeast(1)
+        return afterRemoval + PixelGridItem(
+            type = PixelItemType.WIDGET,
+            page = placement.page,
+            row = placement.row,
+            col = placement.col,
+            spanX = stack.spanX.coerceIn(1, cols),
+            spanY = stack.spanY.coerceIn(1, maxSpanY),
+            widgetId = widgetIdToExtract,
+        )
     }
 
     fun reconcileLayout(
@@ -514,11 +751,29 @@ object PixelLayoutEngine {
         validFolderIds: Set<String>,
         validWidgetIds: Set<Int>,
     ): List<PixelGridItem> {
-        return items.filter { item ->
+        return items.mapNotNull { item ->
             when (item.type) {
-                PixelItemType.APP -> item.appKey != null && item.appKey in validAppKeys
-                PixelItemType.FOLDER -> item.folderId != null && item.folderId in validFolderIds
-                PixelItemType.WIDGET -> item.widgetId > 0 && item.widgetId in validWidgetIds
+                PixelItemType.APP -> item.takeIf { it.appKey != null && it.appKey in validAppKeys }
+                PixelItemType.FOLDER -> item.takeIf { it.folderId != null && it.folderId in validFolderIds }
+                PixelItemType.WIDGET -> {
+                    val kept = item.allWidgetIds.filter { it > 0 && it in validWidgetIds }
+                    when {
+                        kept.isEmpty() -> null
+                        kept.size == 1 -> item.copy(
+                            widgetId = kept.first(),
+                            stackedWidgetIds = emptyList(),
+                            activeStackIndex = 0,
+                        )
+                        else -> {
+                            val idx = item.activeStackIndex.coerceIn(0, kept.lastIndex)
+                            item.copy(
+                                widgetId = kept[idx],
+                                stackedWidgetIds = kept,
+                                activeStackIndex = idx,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -671,7 +926,13 @@ object PixelLayoutEngine {
                     put("spanY", item.spanY)
                     if (item.appKey != null) put("appKey", item.appKey)
                     if (item.folderId != null) put("folderId", item.folderId)
-                    if (item.widgetId > 0) put("widgetId", item.widgetId)
+                    val activeWid = item.activeWidgetId
+                    if (activeWid > 0) put("widgetId", activeWid)
+                    val stackIds = item.allWidgetIds
+                    if (item.type == PixelItemType.WIDGET && stackIds.size > 1) {
+                        put("stackedWidgetIds", JSONArray(stackIds))
+                        put("activeStackIndex", item.activeStackIndex.coerceIn(0, stackIds.lastIndex))
+                    }
                 }
             )
         }
@@ -690,6 +951,22 @@ object PixelLayoutEngine {
                 val appKey = if (obj.isNull("appKey")) null else obj.optString("appKey", "").takeIf { it.isNotBlank() }
                 val folderId = if (obj.isNull("folderId")) null else obj.optString("folderId", "").takeIf { it.isNotBlank() }
                 val widgetId = obj.optInt("widgetId", -1)
+                val stackJson = obj.optJSONArray("stackedWidgetIds")
+                val stackedIds = buildList {
+                    if (stackJson != null) {
+                        for (j in 0 until stackJson.length()) {
+                            val wid = stackJson.optInt(j, -1)
+                            if (wid > 0 && wid !in this) add(wid)
+                        }
+                    }
+                }
+                val normalizedStack = if (type == PixelItemType.WIDGET && stackedIds.size > 1) stackedIds else emptyList()
+                val activeIdx = if (normalizedStack.isNotEmpty()) {
+                    obj.optInt("activeStackIndex", 0).coerceIn(0, normalizedStack.lastIndex)
+                } else {
+                    0
+                }
+                val resolvedWidgetId = if (normalizedStack.isNotEmpty()) normalizedStack[activeIdx] else widgetId
                 out += PixelGridItem(
                     id = id,
                     type = type,
@@ -700,7 +977,9 @@ object PixelLayoutEngine {
                     spanY = obj.optInt("spanY", 1).coerceAtLeast(1),
                     appKey = appKey,
                     folderId = folderId,
-                    widgetId = widgetId,
+                    widgetId = resolvedWidgetId,
+                    stackedWidgetIds = normalizedStack,
+                    activeStackIndex = activeIdx,
                 )
             }
             out

@@ -383,29 +383,37 @@ fun ViagaraNavHost(
         pendingIconTarget = null
     }
 
+    var pendingStackTargetItemId by remember { mutableStateOf<String?>(null) }
+
     val widgetPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val stackTargetId = pendingStackTargetItemId
+        pendingStackTargetItemId = null
         if (result.resultCode == RESULT_OK) {
             val id = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
             if (id != -1) {
                 scope.launch {
                     if (launcherMode == LauncherMode.PIXEL) {
-                        val info = runCatching { AppWidgetManager.getInstance(context).getAppWidgetInfo(id) }.getOrNull()
-                        val (spanX, spanY) = if (info != null) {
-                            val targetW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellWidth else 0
-                            val targetH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellHeight else 0
-                            PixelLayoutEngine.computeWidgetSpan(
-                                minWidthDp = info.minWidth,
-                                minHeightDp = info.minHeight,
-                                targetCellWidth = targetW,
-                                targetCellHeight = targetH,
-                                cols = pixelGridSize.cols,
-                                rows = pixelGridSize.rows,
-                                atAGlanceEnabled = pixelShowAtAGlance,
-                            )
+                        if (stackTargetId != null) {
+                            app.prefs.addPixelWidgetToStack(stackTargetId, id)
                         } else {
-                            pixelGridSize.cols.coerceAtMost(4) to 2
+                            val info = runCatching { AppWidgetManager.getInstance(context).getAppWidgetInfo(id) }.getOrNull()
+                            val (spanX, spanY) = if (info != null) {
+                                val targetW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellWidth else 0
+                                val targetH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellHeight else 0
+                                PixelLayoutEngine.computeWidgetSpan(
+                                    minWidthDp = info.minWidth,
+                                    minHeightDp = info.minHeight,
+                                    targetCellWidth = targetW,
+                                    targetCellHeight = targetH,
+                                    cols = pixelGridSize.cols,
+                                    rows = pixelGridSize.rows,
+                                    atAGlanceEnabled = pixelShowAtAGlance,
+                                )
+                            } else {
+                                pixelGridSize.cols.coerceAtMost(4) to 2
+                            }
+                            app.prefs.addPixelWidget(id, spanX, spanY)
                         }
-                        app.prefs.addPixelWidget(id, spanX, spanY)
                     } else {
                         app.prefs.addWidgetId(id)
                     }
@@ -416,7 +424,14 @@ fun ViagaraNavHost(
 
     val widgetActions = remember(widgetIds, widgetId) {
         WidgetSlotActions(
-            onAddWidget = { widgetPickerLauncher.launch(Intent(context, WidgetPickerActivity::class.java)) },
+            onAddWidget = {
+                pendingStackTargetItemId = null
+                widgetPickerLauncher.launch(Intent(context, WidgetPickerActivity::class.java))
+            },
+            onAddWidgetToStack = { targetItemId ->
+                pendingStackTargetItemId = targetItemId
+                widgetPickerLauncher.launch(Intent(context, WidgetPickerActivity::class.java))
+            },
             onRemoveWidget = { targetId ->
                 val idToRemove = if (targetId > 0) targetId else (widgetIds.firstOrNull() ?: widgetId)
                 scope.launch {

@@ -1101,10 +1101,22 @@ class Prefs(private val context: Context) {
         }
     }
 
+    suspend fun addPixelWidgetToStack(targetItemId: String, widgetId: Int) {
+        if (widgetId <= 0) return
+        context.dataStore.edit { pref ->
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            val updated = PixelLayoutEngine.addWidgetIdToStack(current, targetItemId, widgetId)
+            if (updated != null) {
+                pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
+                pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+            }
+        }
+    }
+
     suspend fun removePixelWidgetById(widgetId: Int) {
         context.dataStore.edit { pref ->
             val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
-            val updated = current.filterNot { it.type == PixelItemType.WIDGET && it.widgetId == widgetId }
+            val updated = PixelLayoutEngine.removeWidgetById(current, widgetId)
             pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
         }
     }

@@ -7,7 +7,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -15,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,9 +58,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,8 +72,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -270,15 +279,43 @@ fun PixelFolderDialog(
     onRemoveAppFromFolder: (Folder, AppInfo) -> Unit,
     onMoveAppOutToHome: (Folder, AppInfo) -> Unit,
     onDissolveFolder: (Folder) -> Unit,
+    sourceBoundsInWindow: androidx.compose.ui.geometry.Rect? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
 
     var editingTitle by remember(folder.id) { mutableStateOf(false) }
     var draftTitle by remember(folder.id, folder.name) { mutableStateOf(folder.name) }
     var menuForApp by remember { mutableStateOf<AppInfo?>(null) }
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var isDismissing by remember { mutableStateOf(false) }
+
+    // HyperOS / ColorOS spring-zoom opening animation anchored to the folder's tile bounds
+    val openProgress = remember(folder.id) { Animatable(0f) }
+    LaunchedEffect(folder.id) {
+        openProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.78f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
+
+    fun dismissAnimated() {
+        if (isDismissing) return
+        isDismissing = true
+        if (editingTitle && draftTitle.isNotBlank() && draftTitle != folder.name) {
+            onRenameFolder(folder, draftTitle.trim())
+        }
+        scope.launch {
+            openProgress.animateTo(0f, animationSpec = tween(durationMillis = 150))
+            onDismiss()
+        }
+    }
 
     val memberApps = remember(folder.apps, appsByKey) {
         folder.apps.mapNotNull { appsByKey[it] }
@@ -296,12 +333,7 @@ fun PixelFolderDialog(
     }
 
     Dialog(
-        onDismissRequest = {
-            if (editingTitle && draftTitle.isNotBlank() && draftTitle != folder.name) {
-                onRenameFolder(folder, draftTitle.trim())
-            }
-            onDismiss()
-        },
+        onDismissRequest = { dismissAnimated() },
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
@@ -383,7 +415,7 @@ fun PixelFolderDialog(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = { dismissAnimated() }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = stringResource(R.string.action_close),
@@ -496,26 +528,60 @@ fun PixelFolderDialog(
         }
 
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .fillMaxWidth(0.9f)
-                .padding(horizontal = 8.dp),
+                .fillMaxSize()
+                .onSizeChanged { containerSize = it }
+                .background(Color.Black.copy(alpha = (0.36f * openProgress.value).coerceIn(0f, 0.36f)))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { dismissAnimated() },
+                ),
         ) {
-            if (isGlassActive) {
-                GlassDialogContainer(
-                    cornerRadiusDp = 28.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    cardContent()
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = dynamicSurfaceColor(alpha = 0.94f),
-                    border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.16f)),
-                    tonalElevation = 8.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    cardContent()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.9f)
+                    .padding(horizontal = 8.dp)
+                    .graphicsLayer {
+                        val p = openProgress.value.coerceIn(0f, 1.15f)
+                        val scale = 0.42f + 0.58f * p
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (p * 1.4f).coerceIn(0f, 1f)
+                        if (sourceBoundsInWindow != null &&
+                            sourceBoundsInWindow != androidx.compose.ui.geometry.Rect.Zero &&
+                            containerSize.width > 0 &&
+                            containerSize.height > 0
+                        ) {
+                            val inv = (1f - p).coerceIn(-0.15f, 1f)
+                            translationX = (sourceBoundsInWindow.center.x - containerSize.width * 0.5f) * inv
+                            translationY = (sourceBoundsInWindow.center.y - containerSize.height * 0.5f) * inv
+                        }
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
+                if (isGlassActive) {
+                    GlassDialogContainer(
+                        cornerRadiusDp = 28.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        cardContent()
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = dynamicSurfaceColor(alpha = 0.94f),
+                        border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.16f)),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        cardContent()
+                    }
                 }
             }
         }

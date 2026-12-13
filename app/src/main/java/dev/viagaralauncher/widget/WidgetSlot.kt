@@ -102,6 +102,7 @@ import kotlin.math.roundToInt
 
 data class WidgetSlotActions(
     val onAddWidget: () -> Unit,
+    val onAddWidgetToStack: (String) -> Unit = {},
     val onRemoveWidget: (Int) -> Unit = {},
     val onWidgetSettings: (Int) -> Unit = {},
     val onAppInfo: (Int) -> Unit = {},
