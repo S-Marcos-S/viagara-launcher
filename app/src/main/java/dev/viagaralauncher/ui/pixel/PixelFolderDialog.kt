@@ -597,7 +597,6 @@ fun PixelFolderOverlay(
                         when (slot) {
                             is FolderOverlaySlot.Placeholder -> {
                                 Box(
-                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(74.dp)
