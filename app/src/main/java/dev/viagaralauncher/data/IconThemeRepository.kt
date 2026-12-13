@@ -61,11 +61,9 @@ object IconThemeRepository {
                 appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
             }.getOrNull()
         }
-        if (!jsonText.isNullOrBlank()) {
+        if (!jsonText.isNullOrBlank() && isValidCatalogJson(jsonText)) {
             val parsed = parseCatalogSync(appCtx, jsonText, allowNetworkForStyles = false)
-            if (parsed.isNotEmpty()) {
-                _themes.value = parsed
-            }
+            _themes.value = parsed
         }
     }
 
@@ -79,29 +77,56 @@ object IconThemeRepository {
             ensureLocalLoaded(appCtx)
 
             val now = System.currentTimeMillis()
-            if (!force && now - lastRemoteFetchMs < MIN_AUTO_REFRESH_INTERVAL_MS && _themes.value.isNotEmpty()) {
+            if (!force && lastRemoteFetchMs > 0L && now - lastRemoteFetchMs < MIN_AUTO_REFRESH_INTERVAL_MS) {
                 return@withContext _themes.value
             }
 
             val catalogFile = File(iconThemesDir(appCtx), "catalog.json")
             val remoteJson = fetchHttpsText("$REMOTE_CATALOG_URL?t=$now")
-            if (!remoteJson.isNullOrBlank()) {
-                runCatching { catalogFile.writeText(remoteJson) }
+            val validRemoteJson = remoteJson?.takeIf { isValidCatalogJson(it) }
+            if (validRemoteJson != null) {
+                runCatching { catalogFile.writeText(validRemoteJson) }
                 lastRemoteFetchMs = now
             }
 
             val effectiveJson = when {
-                !remoteJson.isNullOrBlank() -> remoteJson
+                validRemoteJson != null -> validRemoteJson
                 catalogFile.exists() -> runCatching { catalogFile.readText() }.getOrNull()
-                else -> runCatching {
-                    appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
-                }.getOrNull()
-            } ?: return@withContext _themes.value
+                    ?.takeIf { isValidCatalogJson(it) }
+                else -> null
+            } ?: runCatching {
+                appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
+            }.getOrNull() ?: return@withContext _themes.value
 
-            val parsed = parseCatalogSync(appCtx, effectiveJson, allowNetworkForStyles = true)
+            val parsed = parseCatalogSync(
+                context = appCtx,
+                jsonText = effectiveJson,
+                allowNetworkForStyles = validRemoteJson != null,
+            )
+            if (validRemoteJson != null) {
+                pruneOrphanedStyleFiles(appCtx, parsed)
+            }
             _themes.value = parsed
             parsed
         }
+
+    internal fun isValidCatalogJson(jsonText: String): Boolean {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return false
+        return root.optJSONArray("themes") != null || root.optJSONArray("icon_themes") != null
+    }
+
+    private fun pruneOrphanedStyleFiles(context: Context, activeThemes: List<RemoteIconThemeDefinition>) {
+        val activeFileNames = activeThemes.mapNotNull { theme ->
+            SecurityValidators.sanitizePathSegment(theme.id)?.let { "$it.json" }
+        }.toSet()
+        runCatching {
+            stylesDir(context).listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith(".json") && file.name !in activeFileNames) {
+                    file.delete()
+                }
+            }
+        }
+    }
 
     private fun parseCatalogSync(
         context: Context,
@@ -147,7 +172,13 @@ object IconThemeRepository {
         val localFile = File(stylesDir(context), "$safeId.json")
 
         if (allowNetwork) {
-            val remoteUrl = explicitStyleUrl ?: "$GITHUB_RAW_BASE/styles/$safeId.json?t=${System.currentTimeMillis()}"
+            val timestamp = System.currentTimeMillis()
+            val remoteUrl = if (explicitStyleUrl != null) {
+                val sep = if (explicitStyleUrl.contains('?')) '&' else '?'
+                "$explicitStyleUrl${sep}t=$timestamp"
+            } else {
+                "$GITHUB_RAW_BASE/styles/$safeId.json?t=$timestamp"
+            }
             val fetched = fetchHttpsText(remoteUrl)
             if (!fetched.isNullOrBlank()) {
                 val parsed = runCatching { JSONObject(fetched) }.getOrNull()

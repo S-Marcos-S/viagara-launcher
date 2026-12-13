@@ -2,7 +2,9 @@
 package dev.viagaralauncher.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IconThemeRepositoryTest {
@@ -81,5 +83,14 @@ class IconThemeRepositoryTest {
         assertEquals(30, crystal.glassTintOpacity)
         assertEquals(1.1f, crystal.glassRefraction, 0.01f)
         assertNull(crystal.namePt)
+    }
+
+    @Test
+    fun validatesCatalogJsonAndAcceptsEmptyThemesList() {
+        assertTrue(IconThemeRepository.isValidCatalogJson("""{"version":1,"themes":[]}"""))
+        assertTrue(IconThemeRepository.parseCatalogJsonForTest("""{"version":1,"themes":[]}""").isEmpty())
+        assertFalse(IconThemeRepository.isValidCatalogJson("<html><body>Captive Portal</body></html>"))
+        assertFalse(IconThemeRepository.isValidCatalogJson("""{"version":1}"""))
+        assertFalse(IconThemeRepository.isValidCatalogJson(""))
     }
 }

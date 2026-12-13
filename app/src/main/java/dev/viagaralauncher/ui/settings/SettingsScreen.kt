@@ -1224,6 +1224,9 @@ private fun ThemedIconStyleRow(
     val isPortuguese = remember {
         java.util.Locale.getDefault().language.equals("pt", ignoreCase = true)
     }
+    val activeRemoteId = remember(selectedRemoteId, remoteThemes) {
+        selectedRemoteId?.takeIf { id -> remoteThemes.any { it.id == id } }
+    }
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(stringResource(R.string.settings_themed_icons_style), style = MaterialTheme.typography.bodyMedium)
         FlowRow(
@@ -1234,13 +1237,13 @@ private fun ThemedIconStyleRow(
             ThemedIconStyle.entries.forEach { style ->
                 FilledChip(
                     label = stringResource(style.labelRes()),
-                    selected = selectedRemoteId == null && selected == style,
+                    selected = activeRemoteId == null && selected == style,
                 ) { onSelectBuiltIn(style) }
             }
             remoteThemes.forEach { remote ->
                 FilledChip(
                     label = remote.localizedName(isPortuguese),
-                    selected = selectedRemoteId == remote.id,
+                    selected = activeRemoteId == remote.id,
                 ) { onSelectRemote(remote) }
             }
         }

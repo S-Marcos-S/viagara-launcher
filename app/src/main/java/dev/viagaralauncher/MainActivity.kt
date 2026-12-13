@@ -202,6 +202,7 @@ class MainActivity : ComponentActivity() {
             if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this@MainActivity)) {
                 dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFileWithStatus(notifyBigCalendar = false)
             }
+            IconThemeRepository.refreshCatalog(this@MainActivity, force = false)
         }
     }
 

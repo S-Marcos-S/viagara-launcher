@@ -1,4 +1,3 @@
-### ✨ Novidades da Versão v0.61.26
+### ✨ Novidades da Versão v0.61.27
 
-- **Temas de Ícones Remotos via GitHub (`icon_themes/`):** Novos estilos de ícones temáticos publicados no repositório aparecem automaticamente nas Configurações (mesmo layout em chips), sem precisar atualizar o app — com suporte a gradientes, bordas, brilho neon, vidro e cores dinâmicas Monet.
-- **Widget de Agenda Pós-Atualização:** Corrigido o recarregamento automático do widget de agenda logo após atualizar a launcher, sem precisar ir aos apps recentes e voltar.
+- **Temas de Ícones Remotos (Sincronização e Fallback):** Validação estrita do catálogo remoto (protegendo o cache local offline/portal Wi-Fi), limpeza automática de estilos órfãos, sincronização periódica no `onResume` e fallback visual correto nos chips das Configurações quando um tema remoto é removido.
