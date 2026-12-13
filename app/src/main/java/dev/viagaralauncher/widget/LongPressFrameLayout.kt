@@ -239,6 +239,11 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     override fun onDetachedFromWindow() {
         cancelPendingLongPress()
         resetScrollTracking()
+        if (longPressFired) {
+            longPressFired = false
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            (onLongPressDragCancel ?: onLongPressDragEnd)?.invoke()
+        }
         super.onDetachedFromWindow()
     }
 }

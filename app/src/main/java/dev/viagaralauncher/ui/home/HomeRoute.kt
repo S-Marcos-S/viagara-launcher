@@ -487,7 +487,6 @@ fun HomeRoute(
                 onOpenAgenda = { showAgendaSheet = !showAgendaSheet },
                 onOpenSearch = { onNavigate("search") },
                 onOpenSettings = { onNavigate("settings") },
-                onOpenPixelSettings = { onNavigate("settings/pixel") },
                 onOpenHomeOptions = { removeAction ->
                     pixelRemovePageAction = removeAction
                     showHomeOptions = true
@@ -875,7 +874,6 @@ fun HomeRoute(
                 pixelRemovePageAction?.invoke()
                 pixelRemovePageAction = null
             },
-            onOpenPixelSettings = { showHomeOptions = false; onNavigate("settings/pixel") },
         )
 
         val insetsController = remember(view) {

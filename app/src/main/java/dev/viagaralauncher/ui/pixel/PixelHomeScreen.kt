@@ -30,6 +30,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -95,6 +96,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -145,11 +147,14 @@ import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
+import dev.viagaralauncher.ui.theme.glass.GlassStyle
+import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import dev.viagaralauncher.util.AppUninstallManager
 import dev.viagaralauncher.widget.LongPressFrameLayout
 import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
 import dev.viagaralauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -288,7 +293,6 @@ fun PixelHomeScreen(
     onOpenAgenda: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenPixelSettings: () -> Unit,
     onOpenHomeOptions: ((() -> Unit)?) -> Unit,
     onOpenNetworkMonitor: () -> Unit,
     onOpenWallpapers: () -> Unit,
@@ -371,11 +375,23 @@ fun PixelHomeScreen(
     val basePageCount = remember(layoutItems) {
         maxOf(1, PixelLayoutEngine.pageCount(layoutItems))
     }
-    val effectivePageCount = remember(basePageCount, dragState, movingWidgetId, showTrailingBlankPage) {
+    // Preserve newly populated trailing page while DataStore persists layoutItems asynchronously
+    // so effectivePageCount never drops momentarily and snaps the pager back to the previous screen.
+    var pendingMinPageCount by remember { mutableIntStateOf(1) }
+    LaunchedEffect(basePageCount, pendingMinPageCount) {
+        if (basePageCount >= pendingMinPageCount) {
+            pendingMinPageCount = 1
+        } else if (pendingMinPageCount > 1) {
+            delay(600L)
+            pendingMinPageCount = 1
+        }
+    }
+    val effectivePageCount = remember(basePageCount, pendingMinPageCount, dragState, movingWidgetId, showTrailingBlankPage) {
+        val committed = maxOf(basePageCount, pendingMinPageCount)
         if (dragState?.isDraggingActive == true || movingWidgetId != null || showTrailingBlankPage) {
-            basePageCount + 1
+            committed + 1
         } else {
-            basePageCount
+            committed
         }
     }
 
@@ -383,21 +399,30 @@ fun PixelHomeScreen(
         initialPage = 0,
         pageCount = { effectivePageCount },
     )
+    var autoFlipScrollJob by remember { mutableStateOf<Job?>(null) }
+    var autoFlipTargetPage by remember { mutableStateOf<Int?>(null) }
 
     // Scroll to newly added blank page when requested via Home Options
     LaunchedEffect(extraEmptyPageRequested) {
         if (extraEmptyPageRequested) {
             showTrailingBlankPage = true
+            val targetPage = maxOf(basePageCount, pendingMinPageCount)
             onConsumeExtraEmptyPage()
-            delay(60L)
-            pagerState.animateScrollToPage(basePageCount)
+            scope.launch {
+                delay(60L)
+                pagerState.animateScrollToPage(targetPage)
+            }
         }
     }
 
     // Clamp pager index if trailing page disappears
     LaunchedEffect(effectivePageCount) {
-        if (pagerState.currentPage >= effectivePageCount) {
-            pagerState.scrollToPage((effectivePageCount - 1).coerceAtLeast(0))
+        val maxPage = (effectivePageCount - 1).coerceAtLeast(0)
+        val activeTarget = autoFlipTargetPage ?: pagerState.currentPage
+        if (activeTarget > maxPage || pagerState.currentPage > maxPage) {
+            autoFlipScrollJob?.cancel()
+            autoFlipTargetPage = null
+            pagerState.animateScrollToPage(maxPage)
         }
     }
 
@@ -412,6 +437,9 @@ fun PixelHomeScreen(
             movingWidgetId = null
             dragState = null
             showTrailingBlankPage = false
+            pendingMinPageCount = 1
+            autoFlipScrollJob?.cancel()
+            autoFlipTargetPage = null
             if (pagerState.currentPage != 0) {
                 pagerState.animateScrollToPage(0)
             }
@@ -432,22 +460,86 @@ fun PixelHomeScreen(
         }
     }
 
-    // Auto-flip pager when dragging near left/right edge of screen (keyed on discrete edge zone so finger jitter never resets delay)
+    // Auto-flip pager when dragging near left/right edge of screen.
+    // Launching the scroll animation in the composition coroutine scope (rather than a LaunchedEffect
+    // keyed on pagerState.currentPage or edgeFlipDir) prevents mid-scroll cancellation when
+    // currentPage crosses the 50% threshold or when reaching the last page.
     val isDraggingActive = dragState?.isDraggingActive == true
     val edgeMarginPx = with(density) { 48.dp.toPx() }
-    val dragX = dragState?.pointerInRoot?.x ?: -1f
+    val localDragX = dragState?.let { it.pointerInRoot.x - rootOffsetInWindow.x } ?: -1f
+    val activeWorkspacePage = (autoFlipTargetPage ?: pagerState.currentPage)
+        .coerceIn(0, (effectivePageCount - 1).coerceAtLeast(0))
     val edgeFlipDir = when {
-        !isDraggingActive || viewportSize.width <= 0 || dragX < 0f -> 0
-        dragX <= edgeMarginPx && pagerState.currentPage > 0 -> -1
-        dragX >= viewportSize.width - edgeMarginPx && pagerState.currentPage < effectivePageCount - 1 -> 1
+        !isDraggingActive || viewportSize.width <= 0 || localDragX < 0f -> 0
+        localDragX <= edgeMarginPx && activeWorkspacePage > 0 -> -1
+        localDragX >= viewportSize.width - edgeMarginPx && activeWorkspacePage < effectivePageCount - 1 -> 1
         else -> 0
     }
-    LaunchedEffect(edgeFlipDir, pagerState.currentPage, effectivePageCount) {
-        if (edgeFlipDir == 0) return@LaunchedEffect
-        delay(380L)
-        val targetPage = (pagerState.currentPage + edgeFlipDir).coerceIn(0, effectivePageCount - 1)
-        if (targetPage != pagerState.currentPage) {
-            pagerState.animateScrollToPage(targetPage)
+    val latestEdgeFlipDir by rememberUpdatedState(edgeFlipDir)
+    val latestEffectivePageCount by rememberUpdatedState(effectivePageCount)
+    val latestEdgeHaptics by rememberUpdatedState(hapticsEnabled)
+
+    LaunchedEffect(isDraggingActive) {
+        if (!isDraggingActive) {
+            autoFlipScrollJob?.join()
+            val maxPage = (latestEffectivePageCount - 1).coerceAtLeast(0)
+            val settledTarget = pagerState.currentPage.coerceIn(0, maxPage)
+            if (!pagerState.isScrollInProgress && abs(pagerState.currentPageOffsetFraction) > 0.001f) {
+                pagerState.animateScrollToPage(
+                    page = settledTarget,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                )
+            }
+            return@LaunchedEffect
+        }
+        var heldDir = 0
+        var holdElapsedMs = 0L
+        val tickMs = 30L
+        while (true) {
+            delay(tickMs)
+            val dir = latestEdgeFlipDir
+            if (dir == 0 || autoFlipScrollJob?.isActive == true) {
+                heldDir = 0
+                holdElapsedMs = 0L
+                continue
+            }
+            if (dir != heldDir) {
+                heldDir = dir
+                holdElapsedMs = 0L
+                continue
+            }
+            holdElapsedMs += tickMs
+            if (holdElapsedMs >= 380L) {
+                holdElapsedMs = 0L
+                val maxPage = (latestEffectivePageCount - 1).coerceAtLeast(0)
+                val basePage = pagerState.currentPage.coerceIn(0, maxPage)
+                val targetPage = (basePage + dir).coerceIn(0, maxPage)
+                if (targetPage != basePage) {
+                    HapticUtil.tick(view, latestEdgeHaptics)
+                    autoFlipTargetPage = targetPage
+                    val job = scope.launch {
+                        try {
+                            pagerState.animateScrollToPage(
+                                page = targetPage,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            )
+                        } finally {
+                            if (autoFlipTargetPage == targetPage) {
+                                autoFlipTargetPage = null
+                            }
+                        }
+                    }
+                    autoFlipScrollJob = job
+                    job.join()
+                    delay(140L)
+                }
+            }
         }
     }
 
@@ -458,7 +550,7 @@ fun PixelHomeScreen(
         dockBoundsInRoot,
         removeZoneBounds,
         uninstallZoneBounds,
-        pagerState.currentPage,
+        activeWorkspacePage,
         layoutItems,
         gridSize,
         showAtAGlance,
@@ -506,7 +598,7 @@ fun PixelHomeScreen(
                 workspaceBoundsInRoot != androidx.compose.ui.geometry.Rect.Zero &&
                     (pt.y in workspaceBoundsInRoot.top..workspaceBoundsInRoot.bottom ||
                         (state.item.type == PixelItemType.WIDGET && pt.y >= workspaceBoundsInRoot.top)) -> {
-                    val page = pagerState.currentPage
+                    val page = activeWorkspacePage
                     val cellW = (workspaceBoundsInRoot.width / gridSize.cols).coerceAtLeast(1f)
                     val cellH = (workspaceBoundsInRoot.height / gridSize.rows).coerceAtLeast(1f)
                     val minRow = PixelLayoutEngine.reservedTopRows(page, showAtAGlance)
@@ -662,6 +754,9 @@ fun PixelHomeScreen(
                             atAGlanceEnabled = currentShowAtAGlance,
                         )
                         if (placed != null) {
+                            if (target.page >= 0) {
+                                pendingMinPageCount = maxOf(pendingMinPageCount, target.page + 1)
+                            }
                             HapticUtil.tick(view, currentHapticsEnabled)
                             onUpdateLayout(placed)
                         }
@@ -677,6 +772,9 @@ fun PixelHomeScreen(
                             atAGlanceEnabled = currentShowAtAGlance,
                         )
                         if (moved != null) {
+                            if (target.page >= 0) {
+                                pendingMinPageCount = maxOf(pendingMinPageCount, target.page + 1)
+                            }
                             onUpdateLayout(moved)
                             if (dragged.type == PixelItemType.WIDGET) {
                                 resizingWidgetId = dragged.id
@@ -698,12 +796,12 @@ fun PixelHomeScreen(
     fun finishActiveDrag() {
         val active = latestDragState
         val dropTarget = latestDropTarget
-        dragState = null
         if (active != null) {
             commitDrop(active.item, active.isFromDrawer, dropTarget)
         } else {
             showTrailingBlankPage = false
         }
+        dragState = null
     }
 
     fun dissolveFolderOnHome(folder: Folder) {
@@ -1241,7 +1339,10 @@ fun PixelHomeScreen(
                                                                     rows = gridSize.rows,
                                                                     atAGlanceEnabled = showAtAGlance,
                                                                 )
-                                                                if (moved != null) onUpdateLayout(moved)
+                                                                if (moved != null) {
+                                                                    pendingMinPageCount = maxOf(pendingMinPageCount, pageIndex + 1)
+                                                                    onUpdateLayout(moved)
+                                                                }
                                                                 movingWidgetId = null
                                                                 showTrailingBlankPage = false
                                                             }
@@ -1424,16 +1525,8 @@ fun PixelHomeScreen(
                 // Bottom Pixel Search Pill
                 if (showSearchBar) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = if (isGlassActive) dynamicSurfaceColor(alpha = 0.65f) else colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.18f)),
-                        tonalElevation = 3.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .height(50.dp),
-                    ) {
+                    val searchPillShape = RoundedCornerShape(28.dp)
+                    val searchPillContent: @Composable () -> Unit = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -1471,6 +1564,37 @@ fun PixelHomeScreen(
                                     tint = colorScheme.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+
+                    if (isGlassActive) {
+                        val isDark = isSystemInDarkTheme()
+                        val pillCornerPx = with(density) { 25.dp.toPx() }
+                        GlassSurface(
+                            cornerPx = pillCornerPx,
+                            style = GlassStyle.DEFAULT,
+                            tintOpacity = if (isDark) 26 else 34,
+                            surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .height(50.dp)
+                                .clip(searchPillShape),
+                        ) {
+                            searchPillContent()
+                        }
+                    } else {
+                        Surface(
+                            shape = searchPillShape,
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.18f)),
+                            tonalElevation = 3.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .height(50.dp),
+                        ) {
+                            searchPillContent()
                         }
                     }
                 }
@@ -1661,10 +1785,6 @@ fun PixelHomeScreen(
             onOpenSettings = {
                 settleDrawer(false)
                 onOpenSettings()
-            },
-            onOpenPixelSettings = {
-                settleDrawer(false)
-                onOpenPixelSettings()
             },
             onOpenSearch = {
                 settleDrawer(false)

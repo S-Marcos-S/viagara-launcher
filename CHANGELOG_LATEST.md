@@ -1,5 +1,5 @@
-### ✨ Novidades da Versão v0.61.18
+### ✨ Novidades da Versão v0.61.19
 
-- **Suporte Oficial ao F-Droid:** Adicionado flavor `fdroid` 100% FOSS (sem auto-atualizador, sem `REQUEST_INSTALL_PACKAGES`, sem SDKs de telemetria e com busca via F-Droid), pronto para builds reprodutíveis.
-- **Visualizador Compilado do Código-Fonte:** Removido o binário pré-compilado `visualizer_daemon.dex`; o daemon agora carrega diretamente do APK instalado.
-- **Metadados Fastlane Atualizados:** Descrições em `en-US` e `pt-BR` atualizadas e geração automática de changelogs nas promoções.
+- **Animação ao Mover Widgets Corrigida:** Corrigido o corte/travamento entre telas ao arrastar widgets para outra página no modo convencional.
+- **Vidro Completo na Gaveta de Apps:** Aplicado efeito completo de vidro (`GlassSurface`) no fundo da gaveta de aplicativos, barra de pesquisa e índice rápido quando o tema Vidro está ativo.
+- **Configurações Unificadas por Modo:** Tela única de configurações que alterna automaticamente as opções conforme o modo selecionado (Minimalista ou Convencional).

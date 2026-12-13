@@ -118,7 +118,6 @@ fun HomeOptionsBottomSheet(
     canRemovePage: Boolean = false,
     onAddPage: () -> Unit = {},
     onRemovePage: () -> Unit = {},
-    onOpenPixelSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -452,14 +451,6 @@ fun HomeOptionsBottomSheet(
                     }
 
                     Spacer(Modifier.height(10.dp))
-                }
-
-                if (isPixelMode) {
-                    OptionItem(
-                        icon = Icons.Filled.Tune,
-                        label = stringResource(R.string.pixel_settings_title),
-                        onClick = { onDismiss(); onOpenPixelSettings() },
-                    )
                 }
 
                 OptionItem(

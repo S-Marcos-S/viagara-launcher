@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +68,6 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.DropdownMenu
@@ -98,6 +98,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -143,6 +144,8 @@ import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
+import dev.viagaralauncher.ui.theme.glass.GlassStyle
+import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import dev.viagaralauncher.util.AppUninstallManager
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -181,7 +184,6 @@ fun PixelAppDrawer(
     onRenameApp: (AppInfo, String?) -> Unit,
     onChangeAppIcon: (AppInfo) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenPixelSettings: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenNetworkMonitor: () -> Unit,
     onOpenWallpapers: () -> Unit,
@@ -341,11 +343,9 @@ fun PixelAppDrawer(
     var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
     var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
 
-    val surfaceBg = if (isGlassActive) {
-        dynamicSurfaceColor(alpha = 0.88f)
-    } else {
-        colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
-    }
+    val isDark = isSystemInDarkTheme()
+    val surfaceBg = colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
+    val drawerGlassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0f) }
 
     Box(
         modifier = modifier
@@ -357,8 +357,21 @@ fun PixelAppDrawer(
                 alpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
                 translationY = cf * viewportHeightPx
             }
-            .background(surfaceBg),
+            .then(if (isGlassActive) Modifier else Modifier.background(surfaceBg)),
     ) {
+        if (isGlassActive) {
+            GlassSurface(
+                modifier = Modifier.matchParentSize(),
+                topCornerPx = 0f,
+                bottomCornerPx = 0f,
+                style = drawerGlassStyle,
+                tintOpacity = if (isDark) 50 else 60,
+                surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
+                positionInWindowOverride = {
+                    Offset(0f, currentClosedFractionProvider() * viewportHeightPx)
+                },
+            ) {}
+        }
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = processesAvailable && activeScrubLetter == null,
@@ -415,18 +428,9 @@ fun PixelAppDrawer(
                     }
 
                     // Top Pixel Search Bar Pill
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = colorScheme.surfaceVariant.copy(alpha = if (isGlassActive) 0.52f else 0.78f),
-                        border = BorderStroke(
-                            1.dp,
-                            dynamicBorderColor(alpha = 0.16f),
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                            .height(50.dp),
-                    ) {
+                    var searchPillPosInDrawer by remember { mutableStateOf(Offset.Zero) }
+                    val searchPillShape = RoundedCornerShape(28.dp)
+                    val searchPillContent: @Composable () -> Unit = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -533,14 +537,6 @@ fun PixelAppDrawer(
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.pixel_settings_title)) },
-                                        leadingIcon = { Icon(Icons.Filled.Tune, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuOpen = false
-                                            onOpenPixelSettings()
-                                        },
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.app_list_menu_settings)) },
                                         leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                                         onClick = {
@@ -550,6 +546,45 @@ fun PixelAppDrawer(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (isGlassActive) {
+                        val pillCornerPx = with(density) { 25.dp.toPx() }
+                        GlassSurface(
+                            cornerPx = pillCornerPx,
+                            style = GlassStyle.DEFAULT,
+                            tintOpacity = if (isDark) 24 else 32,
+                            surfaceColor = colorScheme.secondaryContainer.toArgb(),
+                            positionInWindowOverride = {
+                                Offset(
+                                    searchPillPosInDrawer.x,
+                                    searchPillPosInDrawer.y + currentClosedFractionProvider() * viewportHeightPx,
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .onPlaced { searchPillPosInDrawer = it.positionInParent() }
+                                .height(50.dp)
+                                .clip(searchPillShape),
+                        ) {
+                            searchPillContent()
+                        }
+                    } else {
+                        Surface(
+                            shape = searchPillShape,
+                            color = colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                            border = BorderStroke(
+                                1.dp,
+                                dynamicBorderColor(alpha = 0.16f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .height(50.dp),
+                        ) {
+                            searchPillContent()
                         }
                     }
 
@@ -836,19 +871,38 @@ fun PixelAppDrawer(
                                     .offset { IntOffset(0, animatedBubbleTopPx.roundToInt()) }
                                     .padding(end = 44.dp),
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colorScheme.primaryContainer,
-                                    tonalElevation = 6.dp,
-                                    modifier = Modifier.size(64.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = activeScrubLetter?.toString().orEmpty(),
-                                            style = MaterialTheme.typography.headlineMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colorScheme.onPrimaryContainer,
-                                        )
+                                if (isGlassActive) {
+                                    GlassSurface(
+                                        cornerFraction = 0.5f,
+                                        style = GlassStyle.DEFAULT,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(CircleShape),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = activeScrubLetter?.toString().orEmpty(),
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colorScheme.primaryContainer,
+                                        tonalElevation = 6.dp,
+                                        modifier = Modifier.size(64.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = activeScrubLetter?.toString().orEmpty(),
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colorScheme.onPrimaryContainer,
+                                            )
+                                        }
                                     }
                                 }
                             }

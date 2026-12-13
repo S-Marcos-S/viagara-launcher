@@ -54,6 +54,7 @@ fun GlassSurface(
     tintOpacity: Int = 20,
     style: GlassStyle = GlassStyle.DEFAULT,
     surfaceColor: Int = MaterialTheme.colorScheme.secondaryContainer.toArgb(),
+    positionInWindowOverride: (() -> Offset)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isDark = isSystemInDarkTheme()
@@ -75,15 +76,21 @@ fun GlassSurface(
     val effectiveCornerFraction = cornerFraction ?: iconConfig.iconShape.cornerFraction
 
     Box(
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                positionInWindow = coords.positionInWindow()
+        modifier = modifier.then(
+            if (positionInWindowOverride == null) {
+                Modifier.onGloballyPositioned { coords ->
+                    positionInWindow = coords.positionInWindow()
+                }
+            } else {
+                Modifier
             },
+        ),
         contentAlignment = Alignment.Center,
     ) {
         val tick = wallpaperTick
         Canvas(modifier = Modifier.matchParentSize()) {
             val dummy = tick
+            val resolvedPosition = positionInWindowOverride?.invoke() ?: positionInWindow
             drawIntoCanvas { composeCanvas ->
                 val defaultCorner = cornerPx ?: (size.width * effectiveCornerFraction)
                 val resolvedTopCorner = topCornerPx ?: defaultCorner
@@ -92,7 +99,7 @@ fun GlassSurface(
                 WallpaperGlassProvider.drawGlassElement(
                     canvas = composeCanvas.nativeCanvas,
                     bounds = elementBounds,
-                    positionInWindow = positionInWindow,
+                    positionInWindow = resolvedPosition,
                     screenWidth = screenWidthPx,
                     screenHeight = screenHeightPx,
                     topCorner = resolvedTopCorner,

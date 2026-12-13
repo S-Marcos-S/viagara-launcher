@@ -64,7 +64,6 @@ import dev.viagaralauncher.ui.common.IconPickerScreen
 import dev.viagaralauncher.ui.common.clearIconCache
 import dev.viagaralauncher.ui.common.encodePackOverride
 import dev.viagaralauncher.ui.common.warmIconCache
-import dev.viagaralauncher.ui.pixel.PixelSettingsScreen
 import dev.viagaralauncher.backup.BackupAlarmReceiver
 import dev.viagaralauncher.backup.BackupFrequency
 import dev.viagaralauncher.backup.BackupManager
@@ -603,7 +602,27 @@ fun ViagaraNavHost(
                 onOpenBackupSettings = { navController.navigate("settings/backup") },
                 launcherMode = launcherMode,
                 onSetLauncherMode = { mode -> scope.launch { app.prefs.setLauncherMode(mode) } },
-                onOpenPixelSettings = { navController.navigate("settings/pixel") },
+                previewApps = allApps.take(4),
+                pixelGridSize = pixelGridSize,
+                onSetPixelGridSize = { scope.launch { app.prefs.setPixelGridSize(it) } },
+                pixelShowAtAGlance = pixelShowAtAGlance,
+                onSetPixelShowAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(it) } },
+                pixelShowSearchBar = pixelShowSearchBar,
+                onSetPixelShowSearchBar = { scope.launch { app.prefs.setPixelShowSearchBar(it) } },
+                pixelShowHomeLabels = pixelShowHomeLabels,
+                onSetPixelShowHomeLabels = { scope.launch { app.prefs.setPixelShowHomeLabels(it) } },
+                pixelShowDockLabels = pixelShowDockLabels,
+                onSetPixelShowDockLabels = { scope.launch { app.prefs.setPixelShowDockLabels(it) } },
+                pixelShowSuggestedApps = pixelShowSuggestedApps,
+                onSetPixelShowSuggestedApps = { scope.launch { app.prefs.setPixelShowSuggestedApps(it) } },
+                pixelSwipeDownShade = pixelSwipeDownShade,
+                onSetPixelSwipeDownShade = { scope.launch { app.prefs.setPixelSwipeDownShade(it) } },
+                onResetPixelLayout = {
+                    scope.launch {
+                        app.prefs.resetPixelLayout()
+                        navController.popBackStack()
+                    }
+                },
                 isBetaTester = isBetaTester,
                 onSetIsBetaTester = { enabled ->
                     scope.launch {
@@ -768,45 +787,6 @@ fun ViagaraNavHost(
 
         composable("wallpapers/settings") {
             WallpaperSettingsScreen(
-                onBack = { navController.popBackStack() },
-            )
-        }
-
-        composable("settings/pixel") {
-            val iconPacks = remember { app.iconPackRepository.getInstalledIconPacks() }
-            PixelSettingsScreen(
-                gridSize = pixelGridSize,
-                previewApps = allApps.take(4),
-                iconPacks = iconPacks,
-                iconPackPackage = iconPackPackage,
-                iconSizeDp = iconSizeDp,
-                iconShape = iconShape,
-                themedIcons = themedIcons,
-                themedIconStyle = themedIconStyle,
-                showAtAGlance = pixelShowAtAGlance,
-                showSearchBar = pixelShowSearchBar,
-                showHomeLabels = pixelShowHomeLabels,
-                showDockLabels = pixelShowDockLabels,
-                showSuggestedApps = pixelShowSuggestedApps,
-                swipeDownShade = pixelSwipeDownShade,
-                onSetGridSize = { scope.launch { app.prefs.setPixelGridSize(it) } },
-                onSetIconPack = { scope.launch { app.prefs.setIconPackPackage(it) } },
-                onSetIconSize = { scope.launch { app.prefs.setIconSizeDp(it) } },
-                onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
-                onSetThemedIcons = { scope.launch { app.prefs.setThemedIcons(it) } },
-                onSetThemedIconStyle = { scope.launch { app.prefs.setThemedIconStyle(it) } },
-                onSetShowAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(it) } },
-                onSetShowSearchBar = { scope.launch { app.prefs.setPixelShowSearchBar(it) } },
-                onSetShowHomeLabels = { scope.launch { app.prefs.setPixelShowHomeLabels(it) } },
-                onSetShowDockLabels = { scope.launch { app.prefs.setPixelShowDockLabels(it) } },
-                onSetShowSuggestedApps = { scope.launch { app.prefs.setPixelShowSuggestedApps(it) } },
-                onSetSwipeDownShade = { scope.launch { app.prefs.setPixelSwipeDownShade(it) } },
-                onResetLayout = {
-                    scope.launch {
-                        app.prefs.resetPixelLayout()
-                        navController.popBackStack()
-                    }
-                },
                 onBack = { navController.popBackStack() },
             )
         }
