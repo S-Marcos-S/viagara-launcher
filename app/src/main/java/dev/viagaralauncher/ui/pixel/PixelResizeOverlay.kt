@@ -63,6 +63,7 @@ import dev.viagaralauncher.data.PixelGridSize
 import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -444,12 +445,13 @@ fun PixelFluxResizeOverlay(
                     doneButton()
                 }
             } else {
+                val isOledActive = LocalOledThemeActive.current
                 Surface(
                     shape = CircleShape,
-                    color = dynamicSurfaceColor(alpha = 0.94f),
+                    color = if (isOledActive) Color.Black else dynamicSurfaceColor(alpha = 0.94f),
                     border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.25f)),
-                    tonalElevation = 8.dp,
-                    shadowElevation = 6.dp,
+                    tonalElevation = if (isOledActive) 0.dp else 8.dp,
+                    shadowElevation = if (isOledActive) 0.dp else 6.dp,
                 ) {
                     doneButton()
                 }

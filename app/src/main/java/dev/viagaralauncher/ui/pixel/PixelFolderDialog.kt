@@ -106,6 +106,7 @@ import dev.viagaralauncher.ui.common.FolderIconImage
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
@@ -225,18 +226,20 @@ fun PixelFolderIcon(
                     folderGridContent()
                 }
             } else {
-                val containerColor = if (iconConfig.themedIcons) {
-                    when (iconConfig.themedIconStyle) {
+                val isOledActive = LocalOledThemeActive.current
+                val containerColor = when {
+                    isOledActive -> Color.Black
+                    iconConfig.themedIcons -> when (iconConfig.themedIconStyle) {
                         ThemedIconStyle.MATERIAL_YOU -> colorScheme.secondaryContainer.copy(alpha = 0.88f)
                         ThemedIconStyle.MINIMALIST -> colorScheme.secondaryContainer.copy(alpha = 0.24f)
                         ThemedIconStyle.OLED_DARK -> Color.Black
                         ThemedIconStyle.GLASS -> colorScheme.surfaceVariant.copy(alpha = 0.72f)
                     }
-                } else {
-                    colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                    else -> colorScheme.surfaceVariant.copy(alpha = 0.72f)
                 }
                 val containerBorderColor = when {
                     isDropTarget -> colorScheme.primary
+                    isOledActive -> Color(0xFF262626)
                     iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
                         Color(0xFF262626)
                     iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MINIMALIST ->
@@ -346,6 +349,7 @@ fun PixelFolderOverlay(
     val viewConfig = LocalViewConfiguration.current
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+    val isOledActive = LocalOledThemeActive.current
 
     // Keep the closing folder rendered until its reverse spring-collapse finishes
     var renderedFolder by remember { mutableStateOf(activeFolder) }
@@ -496,7 +500,7 @@ fun PixelFolderOverlay(
                 if (editingTitle) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                        color = if (isOledActive) Color(0xFF0E0E0E) else colorScheme.surfaceVariant.copy(alpha = 0.65f),
                         modifier = Modifier.weight(1f),
                     ) {
                         BasicTextField(
@@ -859,16 +863,18 @@ fun PixelFolderOverlay(
             } else {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
-                    color = dynamicSurfaceColor(alpha = 0.94f),
+                    color = if (isOledActive) Color.Black else dynamicSurfaceColor(alpha = 0.94f),
                     border = BorderStroke(
                         width = if (draggedAppKey != null && liveHoverIndex != null) 1.8.dp else 1.dp,
                         color = if (draggedAppKey != null && liveHoverIndex != null) {
                             colorScheme.primary.copy(alpha = 0.65f)
+                        } else if (isOledActive) {
+                            Color(0xFF262626)
                         } else {
                             dynamicBorderColor(alpha = 0.16f)
                         },
                     ),
-                    tonalElevation = 8.dp,
+                    tonalElevation = if (isOledActive) 0.dp else 8.dp,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     cardContent()

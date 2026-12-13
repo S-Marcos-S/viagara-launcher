@@ -156,6 +156,7 @@ import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -326,6 +327,7 @@ fun PixelHomeScreen(
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+    val isOledActive = LocalOledThemeActive.current
     val appWidgetManager = remember { AppWidgetManager.getInstance(context) }
 
     val shizukuStatus by ShizukuBridge.status.collectAsState()
@@ -2217,9 +2219,12 @@ fun PixelHomeScreen(
                     } else {
                         Surface(
                             shape = searchPillShape,
-                            color = colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.18f)),
-                            tonalElevation = 3.dp,
+                            color = if (isOledActive) Color.Black else colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.18f),
+                            ),
+                            tonalElevation = if (isOledActive) 0.dp else 3.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
@@ -2252,12 +2257,16 @@ fun PixelHomeScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
-                        color = if (removeHover) colorScheme.secondaryContainer else colorScheme.surface.copy(alpha = 0.9f),
+                        color = when {
+                            removeHover -> colorScheme.secondaryContainer
+                            isOledActive -> Color.Black
+                            else -> colorScheme.surface.copy(alpha = 0.9f)
+                        },
                         border = BorderStroke(
                             width = if (removeHover) 2.dp else 1.dp,
                             color = if (removeHover) colorScheme.primary else dynamicBorderColor(alpha = 0.25f),
                         ),
-                        tonalElevation = 6.dp,
+                        tonalElevation = if (isOledActive) 0.dp else 6.dp,
                         modifier = Modifier
                             .onGloballyPositioned { removeZoneBounds = it.boundsInWindow() }
                             .height(42.dp),
@@ -2284,12 +2293,16 @@ fun PixelHomeScreen(
                     if (canUninstall) {
                         Surface(
                             shape = RoundedCornerShape(24.dp),
-                            color = if (uninstallHover) colorScheme.errorContainer else colorScheme.surface.copy(alpha = 0.9f),
+                            color = when {
+                                uninstallHover -> colorScheme.errorContainer
+                                isOledActive -> Color.Black
+                                else -> colorScheme.surface.copy(alpha = 0.9f)
+                            },
                             border = BorderStroke(
                                 width = if (uninstallHover) 2.dp else 1.dp,
                                 color = if (uninstallHover) colorScheme.error else dynamicBorderColor(alpha = 0.25f),
                             ),
-                            tonalElevation = 6.dp,
+                            tonalElevation = if (isOledActive) 0.dp else 6.dp,
                             modifier = Modifier
                                 .onGloballyPositioned { uninstallZoneBounds = it.boundsInWindow() }
                                 .height(42.dp),

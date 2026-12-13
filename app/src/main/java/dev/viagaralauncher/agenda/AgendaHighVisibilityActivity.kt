@@ -144,7 +144,7 @@ class AgendaHighVisibilityActivity : ComponentActivity() {
                 }
 
                 val backdropColor = when {
-                    activeThemeId == "oled_black" -> Color.Black.copy(alpha = 0.94f)
+                    activeThemeId == "oled_black" -> Color.Black
                     isGlassActive -> {
                         if (systemDark) {
                             lerp(Color.Black, colorScheme.primary, 0.08f).copy(alpha = 0.72f)

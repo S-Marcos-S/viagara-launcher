@@ -82,6 +82,7 @@ import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -140,6 +141,7 @@ fun PixelFlexibleFolderTile(
     val viewConfig = LocalViewConfiguration.current
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+    val isOledActive = LocalOledThemeActive.current
     val isDark = isSystemInDarkTheme()
     val iconConfig = LocalIconConfig.current
 
@@ -614,14 +616,16 @@ fun PixelFlexibleFolderTile(
                     }
                 } else {
                     val bgColor = when {
+                        isOledActive -> Color.Black
                         iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
-                            Color(0xE80A0A0A)
+                            Color.Black
                         iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MATERIAL_YOU ->
                             colorScheme.secondaryContainer.copy(alpha = 0.76f)
                         else -> dynamicSurfaceColor(alpha = 0.68f)
                     }
                     val borderCol = when {
                         isDropTarget -> colorScheme.primary
+                        isOledActive -> Color(0xFF262626)
                         iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
                             Color(0xFF2A2A2A)
                         else -> dynamicBorderColor(alpha = 0.24f)
@@ -630,6 +634,7 @@ fun PixelFlexibleFolderTile(
                         shape = folderShape,
                         color = bgColor,
                         border = BorderStroke(1.dp, borderCol),
+                        tonalElevation = 0.dp,
                         modifier = cardModifier,
                     ) {
                         cardContainerContent()

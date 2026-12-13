@@ -110,6 +110,7 @@ import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.ui.common.AppIcon
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.common.AppMenuDialog
 import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.common.FolderPickerDialog
@@ -238,14 +239,15 @@ fun SearchScreen(
     }
 
     val isDark = isSystemInDarkTheme()
+    val isOledActive = LocalOledThemeActive.current
     val contentColor = MaterialTheme.colorScheme.onSurface
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    // Translucent background scrim for frosted glass over blurred wallpaper
-    val scrimColor = if (isDark) {
-        Color.Black.copy(alpha = 0.52f)
-    } else {
-        Color.White.copy(alpha = 0.58f)
+    // Translucent background scrim for frosted glass over blurred wallpaper, or pure OLED black
+    val scrimColor = when {
+        isOledActive -> Color.Black
+        isDark -> Color.Black.copy(alpha = 0.52f)
+        else -> Color.White.copy(alpha = 0.58f)
     }
 
     Box(

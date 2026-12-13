@@ -103,6 +103,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -1034,9 +1035,12 @@ private fun Section(
                 Column(content = content)
             }
         } else {
+            val isOledActive = LocalOledThemeActive.current
             Surface(
                 shape = shape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                color = if (isOledActive) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                border = if (isOledActive) BorderStroke(1.dp, Color(0xFF242424)) else null,
+                tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(content = content)

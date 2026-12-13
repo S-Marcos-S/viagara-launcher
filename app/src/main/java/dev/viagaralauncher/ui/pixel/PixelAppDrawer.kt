@@ -144,6 +144,7 @@ import dev.viagaralauncher.ui.common.AppMenuDialog
 import dev.viagaralauncher.ui.common.AppMenuItem
 import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -199,6 +200,7 @@ fun PixelAppDrawer(
     val focusManager = LocalFocusManager.current
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+    val isOledActive = LocalOledThemeActive.current
 
     val shizukuStatus by ShizukuBridge.status.collectAsState()
     val processesAvailable = remember(shizukuStatus, visible, appInspectorEnabled) {
@@ -362,7 +364,11 @@ fun PixelAppDrawer(
     var isScrubbingAlphabet by remember { mutableStateOf(false) }
 
     val isDark = isSystemInDarkTheme()
-    val surfaceBg = colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
+    val surfaceBg = if (isOledActive) {
+        Color.Black
+    } else {
+        colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
+    }
     val drawerGlassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0f) }
     val baseBodySmall = MaterialTheme.typography.bodySmall
     val tileLabelStyle = remember(baseBodySmall) {
@@ -591,11 +597,12 @@ fun PixelAppDrawer(
                     } else {
                         Surface(
                             shape = searchPillShape,
-                            color = colorScheme.surfaceVariant.copy(alpha = 0.78f),
+                            color = if (isOledActive) Color.Black else colorScheme.surfaceVariant.copy(alpha = 0.78f),
                             border = BorderStroke(
                                 1.dp,
-                                dynamicBorderColor(alpha = 0.16f),
+                                if (isOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.16f),
                             ),
+                            tonalElevation = 0.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 6.dp)

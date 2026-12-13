@@ -1,5 +1,3 @@
-### ✨ Novidades da Versão v0.61.24
+### ✨ Novidades da Versão v0.61.25
 
-- **Correção do Efeito Vidro:** Revertida a alteração no motor de vidro que causava piscadas gerais ao rolar/mover elementos, restaurando a renderização estável de vidro em todo o app.
-- **Agenda Abaixo da Barra de Status:** A tela de agendamentos no modo convencional agora respeita a barra de status e o recorte da câmera frontal.
-- **Melhorias Mantidas da Gaveta:** Correção do fling após abrir a gaveta, barra alfabética A–Z isolada e alinhada ao dedo, e prévia da pasta ocultando o ícone durante o arrasto.
+- **Tema OLED Preto Puro:** Barra de pesquisa da tela inicial, pastas abertas, pastas flexíveis, opções da launcher, agenda, gaveta de apps, tela de busca e configurações agora usam preto OLED puro (`#000000`) sem transparência nem elevação acinzentada.

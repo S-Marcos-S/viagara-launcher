@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 
@@ -144,6 +145,7 @@ fun GlassDialogContainer(
         bottomStart = bottomCornerDp,
     )
 
+    val isOled = LocalOledThemeActive.current
     if (isGlassActive) {
         GlassSurface(
             modifier = modifier.clip(shape),
@@ -158,9 +160,9 @@ fun GlassDialogContainer(
         Surface(
             modifier = modifier.clip(shape),
             shape = shape,
-            color = dynamicSurfaceColor(),
+            color = if (isOled) Color.Black else dynamicSurfaceColor(),
             border = BorderStroke(1.dp, dynamicBorderColor()),
-            tonalElevation = 6.dp,
+            tonalElevation = if (isOled) 0.dp else 6.dp,
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -211,6 +213,7 @@ fun GlassCard(
         modifier.clip(shape)
     }
 
+    val isOled = LocalOledThemeActive.current
     if (isGlassActive) {
         GlassSurface(
             modifier = baseModifier,
@@ -225,9 +228,9 @@ fun GlassCard(
         Surface(
             modifier = baseModifier,
             shape = shape,
-            color = fallbackColor,
+            color = if (isOled) Color.Black else fallbackColor,
             border = border,
-            tonalElevation = 2.dp,
+            tonalElevation = if (isOled) 0.dp else 2.dp,
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),

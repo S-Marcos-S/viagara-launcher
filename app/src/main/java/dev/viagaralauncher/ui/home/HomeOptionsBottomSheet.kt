@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -159,6 +160,7 @@ fun HomeOptionsBottomSheet(
 
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+    val isOledActive = LocalOledThemeActive.current
     val density = LocalDensity.current
     val topCornerPx = with(density) { 24.dp.toPx() }
 
@@ -534,9 +536,15 @@ fun HomeOptionsBottomSheet(
             } else {
                 Column(
                     modifier = sheetModifier
-                        .background(lerp(colorScheme.surfaceContainerLow, colorScheme.primary, 0.10f))
+                        .background(
+                            if (isOledActive) Color.Black
+                            else lerp(colorScheme.surfaceContainerLow, colorScheme.primary, 0.10f),
+                        )
                         .border(
-                            BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.25f)),
+                            BorderStroke(
+                                1.dp,
+                                if (isOledActive) Color(0xFF262626) else colorScheme.primary.copy(alpha = 0.25f),
+                            ),
                             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                         )
                         .navigationBarsPadding()
