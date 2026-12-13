@@ -245,7 +245,7 @@ fun ViagaraNavHost(
     val customClockStyle by app.prefs.customClockStyle.collectAsState(initial = CustomClockStyle())
     val remoteClockId by app.prefs.remoteClockId.collectAsState(initial = null)
     val folders by app.prefs.folders.collectAsState(initial = emptyList())
-    val contentColor = rememberContentColor(textColorMode)
+    val contentColor = rememberContentColor(textColorMode, dimOverlayAlpha = dimHomeAlpha)
 
     val themedIcons by app.prefs.themedIcons.collectAsState(initial = false)
     val themedIconStyle by app.prefs.themedIconStyle.collectAsState(initial = ThemedIconStyle.MATERIAL_YOU)
@@ -322,7 +322,7 @@ fun ViagaraNavHost(
 
     // Rasterise icons in the background so opening the A-Z list doesn't have to. Favorites and
     // folder members go first: they are what the home screen needs before anything else.
-    val listIconPx = with(LocalDensity.current) { iconSizeDp.dp.roundToPx() }
+    val listIconPx = with(LocalDensity.current) { iconSizeDp.coerceIn(36, 96).dp.roundToPx() }
     val priorityKeys = remember(favoriteKeys, folders, pixelHomeLayout) {
         favoriteKeys.toSet() +
             folders.flatMap { it.apps } +

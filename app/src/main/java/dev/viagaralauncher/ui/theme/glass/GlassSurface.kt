@@ -27,7 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -65,8 +66,12 @@ fun GlassSurface(
     val (screenWidthPx, screenHeightPx) = remember(context, view, configuration) {
         WallpaperGlassProvider.getRealWindowSize(context, view)
     }
-    var positionInWindow by remember { mutableStateOf(Offset.Zero) }
-    val elementBounds = remember { RectF() }
+    val coordsHolder = remember {
+        object {
+            var coords: LayoutCoordinates? = null
+        }
+    }
+    val drawCache = remember { WallpaperGlassProvider.GlassDrawCache() }
 
     LaunchedEffect(Unit) {
         WallpaperGlassProvider.init(context)
@@ -78,8 +83,8 @@ fun GlassSurface(
     Box(
         modifier = modifier.then(
             if (positionInWindowOverride == null) {
-                Modifier.onGloballyPositioned { coords ->
-                    positionInWindow = coords.positionInWindow()
+                Modifier.onPlaced { coords ->
+                    coordsHolder.coords = coords
                 }
             } else {
                 Modifier
@@ -90,15 +95,17 @@ fun GlassSurface(
         val tick = wallpaperTick
         Canvas(modifier = Modifier.matchParentSize()) {
             val dummy = tick
-            val resolvedPosition = positionInWindowOverride?.invoke() ?: positionInWindow
+            val resolvedPosition = positionInWindowOverride?.invoke()
+                ?: coordsHolder.coords?.takeIf { it.isAttached }?.positionInWindow()
+                ?: Offset.Zero
             drawIntoCanvas { composeCanvas ->
                 val defaultCorner = cornerPx ?: (size.width * effectiveCornerFraction)
                 val resolvedTopCorner = topCornerPx ?: defaultCorner
                 val resolvedBottomCorner = bottomCornerPx ?: defaultCorner
-                elementBounds.set(0f, 0f, size.width, size.height)
+                drawCache.elementBounds.set(0f, 0f, size.width, size.height)
                 WallpaperGlassProvider.drawGlassElement(
                     canvas = composeCanvas.nativeCanvas,
-                    bounds = elementBounds,
+                    bounds = drawCache.elementBounds,
                     positionInWindow = resolvedPosition,
                     screenWidth = screenWidthPx,
                     screenHeight = screenHeightPx,
@@ -109,6 +116,7 @@ fun GlassSurface(
                     tintOpacity = tintOpacity,
                     density = density,
                     night = isDark,
+                    drawCache = drawCache,
                 )
             }
         }

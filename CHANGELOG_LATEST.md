@@ -1,5 +1,6 @@
-### ✨ Novidades da Versão v0.61.22
+### ✨ Novidades da Versão v0.61.23
 
-- **Pastas Flexíveis Mais Limpas:** Proporção `2×1` com altura rente aos ícones e ícones maiores; pastas sem nome por padrão; nome manual exibido discretamente no topo interno sem descentrar os ícones.
-- **Alça de Canto Permanente:** Arco curvo fino sempre visível no canto da pasta — basta segurar e arrastar direto para redimensionar.
-- **Redimensionamento & Arrasto Polidos:** Removidos badges de proporções e retângulos da grade; arrastar pasta mantém sua proporção real; soltar no destino fixa instantaneamente sem voo desnecessário.
+- **Gaveta de Apps Sem Lags nem Glitches:** Cache de shaders por elemento no tema Vidro (eliminando corrupção visual e jitter na rolagem), fast-path de GPU para o fundo fosco em tela cheia, scrubber A–Z isolado sem recompor a grade e correção do gesto que travava o primeiro fling após abrir a gaveta.
+- **Alfabeto A–Z Alinhado ao Dedo:** Cada letra agora ocupa espaço uniforme fixo, mantendo o destaque e o balão exatamente na altura do dedo.
+- **Arrastar Para Fora da Pasta:** O ícone desaparece imediatamente da prévia da pasta de origem enquanto é arrastado.
+- **Contraste em Papel de Parede Preto:** Corrigido texto escuro no At a Glance e Now Playing ao usar papéis de parede pretos.

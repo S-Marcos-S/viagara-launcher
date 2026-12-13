@@ -1629,6 +1629,17 @@ fun PixelHomeScreen(
                                             PixelItemType.FOLDER -> {
                                                 val folder = item.folderId?.let { foldersById[it] }
                                                 if (folder != null) {
+                                                    val hiddenDraggedKey = dragState
+                                                        ?.takeIf { it.isDraggingActive && it.sourceFolderId == folder.id }
+                                                        ?.item
+                                                        ?.appKey
+                                                    val displayFolder = remember(folder, hiddenDraggedKey) {
+                                                        if (hiddenDraggedKey == null) {
+                                                            folder
+                                                        } else {
+                                                            folder.copy(apps = folder.apps.filterNot { it == hiddenDraggedKey })
+                                                        }
+                                                    }
                                                     val folderSpringProgress = if (hoveredFolderIdForSpringLoad == folder.id) {
                                                         springLoadProgress.value
                                                     } else {
@@ -1636,7 +1647,7 @@ fun PixelHomeScreen(
                                                     }
                                                     PixelFlexibleFolderTile(
                                                         item = item,
-                                                        folder = folder,
+                                                        folder = displayFolder,
                                                         appsByKey = appsByKey,
                                                         notificationsByPackage = notificationsByPackage,
                                                         showAppNotifications = showAppNotifications,
@@ -2080,7 +2091,18 @@ fun PixelHomeScreen(
                                                 PixelItemType.FOLDER -> {
                                                     val folder = item.folderId?.let { foldersById[it] }
                                                     if (folder != null) {
-                                                        val hasNotif = showAppNotifications && folder.apps.any { key ->
+                                                        val hiddenDraggedKey = dragState
+                                                            ?.takeIf { it.isDraggingActive && it.sourceFolderId == folder.id }
+                                                            ?.item
+                                                            ?.appKey
+                                                        val displayFolder = remember(folder, hiddenDraggedKey) {
+                                                            if (hiddenDraggedKey == null) {
+                                                                folder
+                                                            } else {
+                                                                folder.copy(apps = folder.apps.filterNot { it == hiddenDraggedKey })
+                                                            }
+                                                        }
+                                                        val hasNotif = showAppNotifications && displayFolder.apps.any { key ->
                                                             val pkg = appsByKey[key]?.packageName ?: return@any false
                                                             !notificationsByPackage[pkg].isNullOrEmpty()
                                                         }
@@ -2091,7 +2113,7 @@ fun PixelHomeScreen(
                                                         }
                                                         PixelGridFolderTile(
                                                             item = item,
-                                                            folder = folder,
+                                                            folder = displayFolder,
                                                             appsByKey = appsByKey,
                                                             iconSizeDp = iconSizeDp,
                                                             showLabel = showDockLabels,
@@ -2339,9 +2361,10 @@ fun PixelHomeScreen(
         }
 
         // Fullscreen Pixel Swipe-Up App Drawer
+        val drawerAppsList = remember(appsByKey) { appsByKey.values.toList() }
         PixelAppDrawer(
             visible = drawerVisible,
-            allApps = appsByKey.values.toList(),
+            allApps = drawerAppsList,
             hiddenApps = hiddenApps,
             favoriteKeys = favoriteKeys,
             nameOverrides = nameOverrides,

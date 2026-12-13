@@ -75,13 +75,63 @@ object WallpaperGlassProvider {
         BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     }
 
-    // Preallocated drawing objects to prevent GC churning at 60/120 FPS
+    // Preallocated fallback drawing objects when caller does not supply a per-surface GlassDrawCache
     private val reusablePath = Path()
     private val reusableRadii = FloatArray(8)
     private val reusableMatrix = Matrix()
     private val reusablePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val reusableTintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val reusableBasePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * Per-surface reusable drawing objects so concurrent RenderNodes (e.g. scrolling glass icons,
+     * search pill, and full-screen drawer backdrop) never overwrite each other's BitmapShader
+     * matrix or RuntimeShader uniforms on Android's asynchronous RenderThread.
+     */
+    class GlassDrawCache {
+        val elementBounds = RectF()
+        val path = Path()
+        val radii = FloatArray(8)
+        val matrix = Matrix()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val tintPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        var bitmapShader: BitmapShader? = null
+        var lastBitmap: Bitmap? = null
+        var liquidShader: Any? = null
+        var cachedBackdropFilter: android.graphics.ColorFilter? = null
+        var lastDimColor: Int = Int.MIN_VALUE
+        var lastSaturation: Float = Float.NaN
+
+        fun getOrCreateBitmapShader(bitmap: Bitmap): BitmapShader {
+            var bs = bitmapShader
+            if (bs == null || lastBitmap !== bitmap) {
+                bs = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                bitmapShader = bs
+                lastBitmap = bitmap
+            }
+            return bs
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        fun getOrCreateLiquidShader(): RuntimeShader {
+            var shader = liquidShader as? RuntimeShader
+            if (shader == null) {
+                shader = RuntimeShader(GlassShader.LIQUID)
+                liquidShader = shader
+            }
+            return shader
+        }
+
+        fun getOrCreateBackdropFilter(dimColor: Int, saturation: Float): android.graphics.ColorFilter? {
+            if (lastDimColor != dimColor || lastSaturation != saturation) {
+                cachedBackdropFilter = GlassShader.backdropFilter(dimColor, saturation)
+                lastDimColor = dimColor
+                lastSaturation = saturation
+            }
+            return cachedBackdropFilter
+        }
+    }
 
     @Volatile
     private var cachedActiveBitmapShader: BitmapShader? = null
@@ -280,23 +330,25 @@ object WallpaperGlassProvider {
         tintOpacity: Int = 18,
         density: Float,
         night: Boolean,
+        drawCache: GlassDrawCache? = null,
     ) {
         if (bounds.isEmpty) return
 
-        val path = reusablePath.apply {
+        val radiiArr = drawCache?.radii ?: reusableRadii
+        val path = (drawCache?.path ?: reusablePath).apply {
             reset()
             if (topCorner == bottomCorner) {
                 addRoundRect(bounds, topCorner, topCorner, Path.Direction.CW)
             } else {
-                reusableRadii[0] = topCorner
-                reusableRadii[1] = topCorner
-                reusableRadii[2] = topCorner
-                reusableRadii[3] = topCorner
-                reusableRadii[4] = bottomCorner
-                reusableRadii[5] = bottomCorner
-                reusableRadii[6] = bottomCorner
-                reusableRadii[7] = bottomCorner
-                addRoundRect(bounds, reusableRadii, Path.Direction.CW)
+                radiiArr[0] = topCorner
+                radiiArr[1] = topCorner
+                radiiArr[2] = topCorner
+                radiiArr[3] = topCorner
+                radiiArr[4] = bottomCorner
+                radiiArr[5] = bottomCorner
+                radiiArr[6] = bottomCorner
+                radiiArr[7] = bottomCorner
+                addRoundRect(bounds, radiiArr, Path.Direction.CW)
             }
         }
 
@@ -316,6 +368,7 @@ object WallpaperGlassProvider {
 
         if (base != null && targetWidth > 0f && targetHeight > 0f) {
             val isTiramisu = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            val useLiquidShader = isTiramisu && (style.refraction > 0f || style.rim > 0f)
             val activeBitmap = cachedBlurred ?: base
             val scale = targetWidth / activeBitmap.width.toFloat().coerceAtLeast(1f)
             val scaledWidth = targetWidth
@@ -323,14 +376,15 @@ object WallpaperGlassProvider {
             val dx = 0f
             val dy = (targetHeight - scaledHeight) / 2f
 
-            val shaderMatrix = reusableMatrix.apply {
+            val shaderMatrix = (drawCache?.matrix ?: reusableMatrix).apply {
                 reset()
                 setScale(scale, scale)
                 postTranslate(dx, dy)
                 postTranslate(-positionInWindow.x, -positionInWindow.y)
             }
 
-            val imageShader = getOrCreateBitmapShader(activeBitmap).apply {
+            val imageShader = (drawCache?.getOrCreateBitmapShader(activeBitmap)
+                ?: getOrCreateBitmapShader(activeBitmap)).apply {
                 setLocalMatrix(shaderMatrix)
             }
 
@@ -346,8 +400,8 @@ object WallpaperGlassProvider {
                 Color.TRANSPARENT
             }
 
-            if (isTiramisu) {
-                val shader = getOrCreateLiquidShader()
+            if (useLiquidShader) {
+                val shader = drawCache?.getOrCreateLiquidShader() ?: getOrCreateLiquidShader()
                 shader.setInputShader("image", imageShader)
                 shader.setFloatUniform("origin", bounds.left, bounds.top)
                 shader.setFloatUniform("size", bounds.width(), bounds.height())
@@ -360,23 +414,25 @@ object WallpaperGlassProvider {
                 shader.setFloatUniform("maskScale", 1f)
                 shader.setFloatUniform("maskRange", 1f)
 
-                val paint = reusablePaint.apply {
+                val paint = (drawCache?.paint ?: reusablePaint).apply {
                     reset()
                     isAntiAlias = true
                     this.shader = shader
                 }
                 canvas.drawPath(path, paint)
             } else {
-                val paint = reusablePaint.apply {
+                val filter = drawCache?.getOrCreateBackdropFilter(dimColor, style.saturation)
+                    ?: GlassShader.backdropFilter(dimColor, style.saturation)
+                val paint = (drawCache?.paint ?: reusablePaint).apply {
                     reset()
                     isAntiAlias = true
                     this.shader = imageShader
-                    colorFilter = GlassShader.backdropFilter(dimColor, style.saturation)
+                    colorFilter = filter
                 }
                 canvas.drawPath(path, paint)
             }
         } else {
-            val basePaint = reusableBasePaint.apply {
+            val basePaint = (drawCache?.basePaint ?: reusableBasePaint).apply {
                 reset()
                 isAntiAlias = true
                 color = if (night) 0x33FFFFFF else 0x55FFFFFF
@@ -387,7 +443,7 @@ object WallpaperGlassProvider {
         // Draw surface tint overlay
         if (tintOpacity > 0) {
             val tintAlpha = (tintOpacity.coerceIn(0, 100) * 255 / 100)
-            val tintPaint = reusableTintPaint.apply {
+            val tintPaint = (drawCache?.tintPaint ?: reusableTintPaint).apply {
                 reset()
                 isAntiAlias = true
                 color = ColorUtils.setAlphaComponent(surfaceColor, tintAlpha)

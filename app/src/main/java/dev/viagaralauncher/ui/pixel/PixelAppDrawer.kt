@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -118,6 +119,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -147,6 +149,7 @@ import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import dev.viagaralauncher.util.AppUninstallManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -241,6 +244,19 @@ fun PixelAppDrawer(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && pullingDrawerDown) {
+                    if (available.y < 0f) {
+                        val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                        val maxUpPx = currentClosedFractionProvider() * vh
+                        if (maxUpPx <= 0.5f) {
+                            pullingDrawerDown = false
+                            return Offset.Zero
+                        }
+                        if (-available.y >= maxUpPx) {
+                            onDragFractionDeltaPx(-maxUpPx)
+                            pullingDrawerDown = false
+                            return Offset(0f, -maxUpPx)
+                        }
+                    }
                     onDragFractionDeltaPx(available.y)
                     return Offset(0f, available.y)
                 }
@@ -273,7 +289,9 @@ fun PixelAppDrawer(
             override suspend fun onPreFling(available: Velocity): Velocity {
                 gestureStartedAtTop = false
                 val cf = currentClosedFractionProvider()
-                if (pullingDrawerDown || cf > 0.001f) {
+                // Only hijack fling when actively pulling the drawer closed; never swallow a
+                // normal grid scroll fling right after opening while the open spring settles.
+                if (pullingDrawerDown || (cf > 0.04f && available.y > 0f)) {
                     pullingDrawerDown = false
                     val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
                     val velFrac = available.y / vh
@@ -285,6 +303,7 @@ fun PixelAppDrawer(
                     onSettleDrawer(!shouldClose, velFrac)
                     return available
                 }
+                pullingDrawerDown = false
                 return Velocity.Zero
             }
         }
@@ -340,12 +359,18 @@ fun PixelAppDrawer(
         map
     }
     val scrubberLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
-    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
-    var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
+    var isScrubbingAlphabet by remember { mutableStateOf(false) }
 
     val isDark = isSystemInDarkTheme()
     val surfaceBg = colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
-    val drawerGlassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0f) }
+    // Full-screen frosted glass backdrop uses the single-fetch hardware fast-path (no per-pixel liquid SDF overhead)
+    val drawerGlassStyle = remember {
+        GlassStyle.DIALOG.copy(shadow = 0f, refraction = 0f, rim = 0f, outlineWidth = 0f)
+    }
+    val baseBodySmall = MaterialTheme.typography.bodySmall
+    val tileLabelStyle = remember(baseBodySmall) {
+        baseBodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp)
+    }
 
     Box(
         modifier = modifier
@@ -372,17 +397,12 @@ fun PixelAppDrawer(
                 },
             ) {}
         }
-        HorizontalPager(
-            state = pagerState,
-            userScrollEnabled = processesAvailable && activeScrubLetter == null,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            if (page == 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding(),
-                ) {
+        val appsPageContent: @Composable () -> Unit = {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
                     // Subtle Pixel drag handle (also supports dragging down to dismiss with velocity)
                     Box(
                         modifier = Modifier
@@ -670,12 +690,12 @@ fun PixelAppDrawer(
                             val handleTileDragToHome = remember {
                                 { targetApp: AppInfo, rootPt: Offset -> currentOnDragStartToHome(targetApp, rootPt) }
                             }
-                            val isScrollingOrBusy = remember(gridState, pagerState) {
+                            val isScrollingOrBusy = remember(gridState, pagerState, processesAvailable) {
                                 {
                                     gridState.isScrollInProgress ||
-                                        pagerState.isScrollInProgress ||
+                                        (processesAvailable && pagerState.isScrollInProgress) ||
                                         pullingDrawerDown ||
-                                        activeScrubLetter != null ||
+                                        isScrubbingAlphabet ||
                                         currentClosedFractionProvider() > 0.12f
                                 }
                             }
@@ -724,6 +744,7 @@ fun PixelAppDrawer(
                                         PixelDrawerAppTile(
                                             app = app,
                                             displayName = nameOverrides[app.key] ?: app.label,
+                                            labelStyle = tileLabelStyle,
                                             iconSizeDp = iconSizeDp,
                                             hasNotification = showAppNotifications &&
                                                 !notificationsByPackage[app.packageName].isNullOrEmpty(),
@@ -762,6 +783,7 @@ fun PixelAppDrawer(
                                     PixelDrawerAppTile(
                                         app = app,
                                         displayName = nameOverrides[app.key] ?: app.label,
+                                        labelStyle = tileLabelStyle,
                                         iconSizeDp = iconSizeDp,
                                         hasNotification = showAppNotifications &&
                                             !notificationsByPackage[app.packageName].isNullOrEmpty(),
@@ -774,159 +796,52 @@ fun PixelAppDrawer(
                                 }
                             }
 
-                            // Fast A-Z Right-Edge Scrubber
+                            // Isolated A-Z Fast Scrubber + Floating Bubble (updates never recompose LazyVerticalGrid)
                             if (scrubberLetters.size > 1 && searchQuery.isBlank()) {
-                                var railHeightPx by remember { mutableIntStateOf(1) }
-                                var railTopInBoxPx by remember { mutableFloatStateOf(0f) }
-                                val railInnerPadPx = with(density) { 8.dp.toPx() }
-
-                                fun updateScrubAtY(localY: Float) {
-                                    val usableH = (railHeightPx - railInnerPadPx * 2f).coerceAtLeast(1f)
-                                    val clamped = (localY - railInnerPadPx).coerceIn(0f, usableH)
-                                    val idx = ((clamped / usableH) * scrubberLetters.size)
-                                        .toInt()
-                                        .coerceIn(0, scrubberLetters.lastIndex)
-                                    val ch = scrubberLetters[idx]
-                                    val letterCenterLocal = railInnerPadPx + ((idx + 0.5f) / scrubberLetters.size) * usableH
-                                    activeScrubCenterYPx = railTopInBoxPx + letterCenterLocal
-                                    if (activeScrubLetter != ch) {
-                                        activeScrubLetter = ch
-                                        HapticUtil.tick(view, hapticsEnabled)
-                                        letterIndexMap[ch]?.let { targetIdx ->
-                                            scope.launch { gridState.scrollToItem(targetIdx) }
-                                        }
-                                    }
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .fillMaxHeight(0.72f)
-                                        .width(26.dp)
-                                        .onGloballyPositioned { coords ->
-                                            railTopInBoxPx = coords.positionInParent().y
-                                            railHeightPx = coords.size.height.coerceAtLeast(1)
-                                        }
-                                        .pointerInput(scrubberLetters, letterIndexMap) {
-                                            awaitEachGesture {
-                                                val down = awaitFirstDown()
-                                                down.consume()
-                                                updateScrubAtY(down.position.y)
-                                                while (true) {
-                                                    val event = awaitPointerEvent()
-                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                    if (!change.pressed) break
-                                                    change.consume()
-                                                    updateScrubAtY(change.position.y)
-                                                }
-                                                activeScrubLetter = null
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.SpaceEvenly,
-                                        modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp),
-                                    ) {
-                                        scrubberLetters.forEach { ch ->
-                                            val isSelected = activeScrubLetter == ch
-                                            Text(
-                                                text = ch.toString(),
-                                                fontSize = if (isSelected) 12.sp else 10.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) {
-                                                    colorScheme.primary
-                                                } else {
-                                                    colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Floating Letter Scrubber Bubble positioned beside the active letter
-                            val bubbleSizePx = with(density) { 64.dp.toPx() }
-                            val bubbleMarginPx = with(density) { 8.dp.toPx() }
-                            val targetBubbleTopPx = (activeScrubCenterYPx - bubbleSizePx * 0.5f)
-                                .coerceIn(
-                                    bubbleMarginPx,
-                                    (gridBoxHeightPx - bubbleSizePx - bubbleMarginPx).coerceAtLeast(bubbleMarginPx),
+                                PixelAlphabetScrubberOverlay(
+                                    scrubberLetters = scrubberLetters,
+                                    letterIndexMap = letterIndexMap,
+                                    gridState = gridState,
+                                    gridBoxHeightPx = gridBoxHeightPx,
+                                    hapticsEnabled = hapticsEnabled,
+                                    isGlassActive = isGlassActive,
+                                    onScrubbingChanged = { isScrubbingAlphabet = it },
                                 )
-                            val animatedBubbleTopPx by animateFloatAsState(
-                                targetValue = targetBubbleTopPx,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessHigh,
-                                ),
-                                label = "scrubberBubbleY",
-                            )
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = activeScrubLetter != null,
-                                enter = fadeIn(tween(80)) + scaleIn(initialScale = 0.82f),
-                                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.82f),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset { IntOffset(0, animatedBubbleTopPx.roundToInt()) }
-                                    .padding(end = 44.dp),
-                            ) {
-                                if (isGlassActive) {
-                                    GlassSurface(
-                                        cornerFraction = 0.5f,
-                                        style = GlassStyle.DEFAULT,
-                                        modifier = Modifier
-                                            .size(64.dp)
-                                            .clip(CircleShape),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = activeScrubLetter?.toString().orEmpty(),
-                                                style = MaterialTheme.typography.headlineMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = colorScheme.onSurface,
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = colorScheme.primaryContainer,
-                                        tonalElevation = 6.dp,
-                                        modifier = Modifier.size(64.dp),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = activeScrubLetter?.toString().orEmpty(),
-                                                style = MaterialTheme.typography.headlineMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = colorScheme.onPrimaryContainer,
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
                 }
-            } else {
-                ProcessesPageContent(
-                    allApps = visibleApps,
-                    dimAlpha = dimWallpaperAlpha,
-                    isActivePage = visible && pagerState.currentPage == 1,
-                    onNavigateBackToApps = {
-                        scope.launch { pagerState.animateScrollToPage(0) }
-                    },
-                    onInspectApp = { appInfo, label, bounds ->
-                        inspectorTarget = AppInspectionTarget(
-                            app = appInfo,
-                            displayName = label,
-                            anchorBounds = bounds,
-                        )
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+        }
+
+        if (processesAvailable) {
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !isScrubbingAlphabet,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                if (page == 0) {
+                    appsPageContent()
+                } else {
+                    ProcessesPageContent(
+                        allApps = visibleApps,
+                        dimAlpha = dimWallpaperAlpha,
+                        isActivePage = visible && pagerState.currentPage == 1,
+                        onNavigateBackToApps = {
+                            scope.launch { pagerState.animateScrollToPage(0) }
+                        },
+                        onInspectApp = { appInfo, label, bounds ->
+                            inspectorTarget = AppInspectionTarget(
+                                app = appInfo,
+                                displayName = label,
+                                anchorBounds = bounds,
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
+        } else {
+            appsPageContent()
         }
 
         // Long-press App Context Menu (including Add to Home)
@@ -1049,10 +964,189 @@ fun PixelAppDrawer(
     }
 }
 
+/**
+ * Isolated A-Z fast scrubber rail + floating preview bubble.
+ * Keeping scrubber position and animation state inside its own composable guarantees that
+ * scrubbing at 120Hz never triggers recomposition of the LazyVerticalGrid or its app tiles.
+ */
+@Composable
+private fun BoxScope.PixelAlphabetScrubberOverlay(
+    scrubberLetters: List<Char>,
+    letterIndexMap: Map<Char, Int>,
+    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    gridBoxHeightPx: Int,
+    hapticsEnabled: Boolean,
+    isGlassActive: Boolean,
+    onScrubbingChanged: (Boolean) -> Unit,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+    val currentHaptics by rememberUpdatedState(hapticsEnabled)
+    val currentOnScrubbingChanged by rememberUpdatedState(onScrubbingChanged)
+
+    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
+    var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
+    var railHeightPx by remember { mutableIntStateOf(1) }
+    var railTopInBoxPx by remember { mutableFloatStateOf(0f) }
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    val railInnerPadPx = with(density) { 8.dp.toPx() }
+
+    fun updateScrubAtY(localY: Float) {
+        val usableH = (railHeightPx - railInnerPadPx * 2f).coerceAtLeast(1f)
+        val clamped = (localY - railInnerPadPx).coerceIn(0f, usableH)
+        val idx = ((clamped / usableH) * scrubberLetters.size)
+            .toInt()
+            .coerceIn(0, scrubberLetters.lastIndex)
+        val ch = scrubberLetters[idx]
+        val letterCenterLocal = railInnerPadPx + ((idx + 0.5f) / scrubberLetters.size) * usableH
+        activeScrubCenterYPx = railTopInBoxPx + letterCenterLocal
+        if (activeScrubLetter != ch) {
+            activeScrubLetter = ch
+            HapticUtil.tick(view, currentHaptics)
+            letterIndexMap[ch]?.let { targetIdx ->
+                scrollJob?.cancel()
+                scrollJob = scope.launch { gridState.scrollToItem(targetIdx) }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight(0.82f)
+            .width(26.dp)
+            .onGloballyPositioned { coords ->
+                railTopInBoxPx = coords.positionInParent().y
+                railHeightPx = coords.size.height.coerceAtLeast(1)
+            }
+            .pointerInput(scrubberLetters, letterIndexMap) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    currentOnScrubbingChanged(true)
+                    try {
+                        updateScrubAtY(down.position.y)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            change.consume()
+                            updateScrubAtY(change.position.y)
+                        }
+                    } finally {
+                        activeScrubLetter = null
+                        currentOnScrubbingChanged(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Each letter occupies an equal weight(1f) vertical slot so layout never overflows usableH
+        // and the highlighted letter always aligns precisely with the user's finger.
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 8.dp),
+        ) {
+            scrubberLetters.forEach { ch ->
+                val isSelected = activeScrubLetter == ch
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    Text(
+                        text = ch.toString(),
+                        fontSize = 10.sp,
+                        lineHeight = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) {
+                            colorScheme.primary
+                        } else {
+                            colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            val s = if (isSelected) 1.25f else 1f
+                            scaleX = s
+                            scaleY = s
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    // Floating Letter Scrubber Bubble positioned beside the active letter
+    val bubbleSizePx = with(density) { 64.dp.toPx() }
+    val bubbleMarginPx = with(density) { 8.dp.toPx() }
+    val targetBubbleTopPx = (activeScrubCenterYPx - bubbleSizePx * 0.5f)
+        .coerceIn(
+            bubbleMarginPx,
+            (gridBoxHeightPx - bubbleSizePx - bubbleMarginPx).coerceAtLeast(bubbleMarginPx),
+        )
+    val animatedBubbleTopPx by animateFloatAsState(
+        targetValue = targetBubbleTopPx,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        label = "scrubberBubbleY",
+    )
+    AnimatedVisibility(
+        visible = activeScrubLetter != null,
+        enter = fadeIn(tween(80)) + scaleIn(initialScale = 0.82f),
+        exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.82f),
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .offset { IntOffset(0, animatedBubbleTopPx.roundToInt()) }
+            .padding(end = 44.dp),
+    ) {
+        if (isGlassActive) {
+            GlassSurface(
+                cornerFraction = 0.5f,
+                style = GlassStyle.DEFAULT,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = activeScrubLetter?.toString().orEmpty(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onSurface,
+                    )
+                }
+            }
+        } else {
+            Surface(
+                shape = CircleShape,
+                color = colorScheme.primaryContainer,
+                tonalElevation = 6.dp,
+                modifier = Modifier.size(64.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = activeScrubLetter?.toString().orEmpty(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PixelDrawerAppTile(
     app: AppInfo,
     displayName: String,
+    labelStyle: TextStyle,
     iconSizeDp: Int,
     hasNotification: Boolean,
     hapticsEnabled: Boolean,
@@ -1175,10 +1269,7 @@ private fun PixelDrawerAppTile(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = displayName,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
-            ),
+            style = labelStyle,
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
