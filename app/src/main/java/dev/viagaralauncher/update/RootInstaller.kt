@@ -7,6 +7,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import dev.viagaralauncher.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -52,6 +53,9 @@ object RootInstaller {
         context: Context,
         apkUri: Uri,
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!BuildConfig.ENABLE_SELF_UPDATER) {
+            return@withContext Result.failure(UnsupportedOperationException("Self-update is disabled in this build."))
+        }
         val cacheFile = File(context.cacheDir, "viagara_update_temp.apk")
         try {
             // 1. Copy the APK from content/file URI to private internal cache

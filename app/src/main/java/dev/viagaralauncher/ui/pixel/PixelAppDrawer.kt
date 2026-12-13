@@ -126,6 +126,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toRect
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.notification.AppNotificationItem
@@ -595,7 +596,12 @@ fun PixelAppDrawer(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            val url = "https://play.google.com/store/search?q=${Uri.encode(searchQuery.trim())}&c=apps"
+                                            val encoded = Uri.encode(searchQuery.trim())
+                                            val url = if (BuildConfig.IS_FDROID_BUILD) {
+                                                "https://search.f-droid.org/?q=$encoded"
+                                            } else {
+                                                "https://play.google.com/store/search?q=$encoded&c=apps"
+                                            }
                                             runCatching {
                                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                             }

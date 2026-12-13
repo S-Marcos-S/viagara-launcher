@@ -98,7 +98,22 @@ jobs:
           # Update changelog header to official stable version title
           sed -i -E "1s/^### .*/### 🚀 Novidades da Versão ${TAG_NAME}/" CHANGELOG_LATEST.md
 
-          git add app/build.gradle.kts CHANGELOG_LATEST.md
+          # Generate F-Droid Fastlane changelog files (max 500 chars)
+          mkdir -p fastlane/metadata/android/en-US/changelogs fastlane/metadata/android/pt-BR/changelogs
+          NEW_CODE="${NEW_CODE}" python3 - <<'PYEOF'
+          import os, pathlib, re
+          raw = pathlib.Path("CHANGELOG_LATEST.md").read_text(encoding="utf-8")
+          section = raw.split("\n---")[0]
+          lines = [re.sub(r"[*_`#]+", "", l).strip() for l in section.splitlines()[1:] if l.strip()]
+          text = "\n".join(lines)[:495].strip() + "\n"
+          code = os.environ["NEW_CODE"]
+          for loc in ("en-US", "pt-BR"):
+              out = pathlib.Path(f"fastlane/metadata/android/{loc}/changelogs/{code}.txt")
+              if not out.exists():
+                  out.write_text(text, encoding="utf-8")
+          PYEOF
+
+          git add app/build.gradle.kts CHANGELOG_LATEST.md fastlane/metadata/android/
           if [ -f app/src/main/assets/CHANGELOG_LATEST.md ]; then
             cp CHANGELOG_LATEST.md app/src/main/assets/CHANGELOG_LATEST.md
             git add app/src/main/assets/CHANGELOG_LATEST.md

@@ -1,0 +1,16 @@
+O Viagara Launcher é uma tela inicial Android rápida, de código aberto e focada em privacidade, construída com Jetpack Compose e Material You.
+
+Escolha entre um layout minimalista em lista para uso com uma mão (com barra lateral A-Z ergonômica) ou um modo grade estilo Pixel personalizável.
+
+Principais recursos:
+• Dois modos de tela inicial: lista vertical ergonômica com barra A-Z ou grade estilo Pixel personalizável.
+• Personalização avançada: relógios artísticos e minimalistas, fontes personalizadas, pacotes de ícones, ícones temáticos, cores dinâmicas Material You, modo OLED e efeito vidro fosco.
+• Widgets integrados e Tocando Agora: suporte completo a widgets Android sem bordas desperdiçadas, cartão de mídia ativo e widget de agenda.
+• Pesquisa Universal: busque rapidamente aplicativos instalados, contatos, ajustes do sistema e na web.
+• Agenda e Tarefas: tarefas, eventos, lembretes, recorrência e backup/restauração local em JSON.
+• Catálogo de Wallpapers e Live Wallpapers: galeria FOSS integrada, suporte a vídeos animados e rotação diária automática.
+• Ferramentas do Sistema: monitor de velocidade de rede em tempo real, estatísticas e ciclos de bateria e gerenciador/inspetor de processos (com suporte opcional a Shizuku ou root).
+
+Privacidade em primeiro lugar:
+• 100% código aberto (GPL-3.0-or-later).
+• Sem anúncios, sem contas e zero telemetria ou rastreamento na edição F-Droid.

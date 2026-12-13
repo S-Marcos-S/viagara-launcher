@@ -97,6 +97,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import dev.viagaralauncher.update.UpdateManager
 import kotlinx.coroutines.launch
@@ -147,7 +148,9 @@ fun HomeOptionsBottomSheet(
         if (visible) {
             dragOffsetY.snapTo(0f)
             showChangelogDialog = false
-            UpdateManager.checkForUpdates(coroutineScope, force = true)
+            if (BuildConfig.ENABLE_SELF_UPDATER) {
+                UpdateManager.checkForUpdates(coroutineScope, force = true)
+            }
             WallpaperRepository.initFavorites(context)
             WallpaperRepository.initDisliked(context)
             DailyWallpaperManager.syncCurrentWallpaper(context)
@@ -298,7 +301,7 @@ fun HomeOptionsBottomSheet(
 
                 Spacer(Modifier.height(8.dp))
 
-                updateInfo?.takeIf { it.hasUpdate }?.let { update ->
+                if (BuildConfig.ENABLE_SELF_UPDATER) updateInfo?.takeIf { it.hasUpdate }?.let { update ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -553,7 +556,7 @@ fun HomeOptionsBottomSheet(
         }
     }
 
-    if (showChangelogDialog && updateInfo != null) {
+    if (BuildConfig.ENABLE_SELF_UPDATER && showChangelogDialog && updateInfo != null) {
         UpdateChangelogDialog(
             update = updateInfo!!,
             onDismissRequest = { showChangelogDialog = false },

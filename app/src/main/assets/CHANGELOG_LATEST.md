@@ -1,3 +1,5 @@
-### ✨ Novidades da Versão v0.61.17
+### ✨ Novidades da Versão v0.61.18
 
-- **Frase Diária Automática:** Corrigida a frase diária abaixo dos favoritos para atualizar automaticamente na virada do dia, ao ligar a tela ou ao retornar à tela inicial, sem precisar abrir as configurações.
+- **Suporte Oficial ao F-Droid:** Adicionado flavor `fdroid` 100% FOSS (sem auto-atualizador, sem `REQUEST_INSTALL_PACKAGES`, sem SDKs de telemetria e com busca via F-Droid), pronto para builds reprodutíveis.
+- **Visualizador Compilado do Código-Fonte:** Removido o binário pré-compilado `visualizer_daemon.dex`; o daemon agora carrega diretamente do APK instalado.
+- **Metadados Fastlane Atualizados:** Descrições em `en-US` e `pt-BR` atualizadas e geração automática de changelogs nas promoções.

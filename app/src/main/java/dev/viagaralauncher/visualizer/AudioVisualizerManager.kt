@@ -304,8 +304,8 @@ object AudioVisualizerManager {
                 }
             }
 
-            // 2. Prepare standalone DEX asset in filesDir
-            val dexPath = extractOrPrepareDex(context) ?: run {
+            // 2. Resolve installed APK classpath so app_process64 loads the compiled AudioVisualizerDaemon directly
+            val apkClasspath = resolveAppApkClasspath(context) ?: run {
                 lifecycleMutex.withLock {
                     if (generation == currentGeneration) {
                         cleanupDaemonLocked(generation)
@@ -317,7 +317,7 @@ object AudioVisualizerManager {
 
             // 3. Start daemon via su and extract PID
             val launchScript = """
-                export CLASSPATH="$dexPath"
+                export CLASSPATH='$apkClasspath'
                 /system/bin/app_process64 /data/local/tmp dev.viagaralauncher.visualizer.AudioVisualizerDaemon &
                 echo "PID:${'$'}!"
                 wait
@@ -602,16 +602,14 @@ object AudioVisualizerManager {
         } catch (_: Throwable) {}
     }
 
-    private fun extractOrPrepareDex(context: Context): String? {
-        val targetFile = File(context.filesDir, "visualizer_daemon.dex")
+    private fun resolveAppApkClasspath(context: Context): String? {
         return try {
-            context.assets.open("visualizer_daemon.dex").use { input ->
-                targetFile.outputStream().use { output ->
-                    input.copyTo(output)
-                }
+            val apkPath = context.applicationInfo?.sourceDir?.trim() ?: return null
+            if (!apkPath.startsWith("/") || apkPath.any { it == '\'' || it == '\n' || it == '\r' || it == '\u0000' }) {
+                return null
             }
-            targetFile.setReadable(true, false)
-            targetFile.absolutePath
+            val apkFile = File(apkPath)
+            if (apkFile.isFile) apkFile.absolutePath else null
         } catch (_: Throwable) {
             null
         }

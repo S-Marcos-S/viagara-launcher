@@ -93,6 +93,7 @@ import dev.viagaralauncher.data.Prefs
 import androidx.compose.runtime.collectAsState
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.theme.toFontFamily
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
@@ -654,20 +655,24 @@ fun SettingsScreen(
                             modifier = Modifier.clickable { showCurrentChangelog = true }.padding(vertical = 4.dp)
                         )
                     }
-                    RowDivider()
-                    SwitchRowWithDetail(
-                        label = stringResource(R.string.settings_beta_tester_title),
-                        detail = stringResource(R.string.settings_beta_tester_detail),
-                        checked = isBetaTester,
-                        onCheckedChange = onSetIsBetaTester,
-                    )
-                    RowDivider()
-                    SwitchRowWithDetail(
-                        label = stringResource(R.string.settings_telemetry_title),
-                        detail = stringResource(R.string.settings_telemetry_detail),
-                        checked = telemetryEnabled,
-                        onCheckedChange = onSetTelemetryEnabled,
-                    )
+                    if (BuildConfig.ENABLE_SELF_UPDATER) {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_beta_tester_title),
+                            detail = stringResource(R.string.settings_beta_tester_detail),
+                            checked = isBetaTester,
+                            onCheckedChange = onSetIsBetaTester,
+                        )
+                    }
+                    if (BuildConfig.ENABLE_TELEMETRY) {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_telemetry_title),
+                            detail = stringResource(R.string.settings_telemetry_detail),
+                            checked = telemetryEnabled,
+                            onCheckedChange = onSetTelemetryEnabled,
+                        )
+                    }
 
                     if (showCurrentChangelog) {
                         var changelogText by remember { mutableStateOf("") }

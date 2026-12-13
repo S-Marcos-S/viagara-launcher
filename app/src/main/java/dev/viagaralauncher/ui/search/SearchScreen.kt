@@ -105,6 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
@@ -1063,6 +1064,12 @@ private fun launchWebSearch(context: Context, query: String, engine: SearchEngin
 
 private fun launchPlayStoreSearch(context: Context, query: String) {
     val encoded = Uri.encode(query.trim())
+    if (BuildConfig.IS_FDROID_BUILD) {
+        val fdroidUri = Uri.parse("https://search.f-droid.org/?q=$encoded")
+        val fdroidIntent = Intent(Intent.ACTION_VIEW, fdroidUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(fdroidIntent) }
+        return
+    }
     val marketUri = Uri.parse("market://search?q=$encoded&c=apps")
     val intent = Intent(Intent.ACTION_VIEW, marketUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching {

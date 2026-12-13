@@ -107,7 +107,7 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -o pipefail
-          ./gradlew testDebugUnitTest --continue --stacktrace 2>&1 | tee test-output.log || {
+          ./gradlew testGithubDebugUnitTest testFdroidDebugUnitTest --continue --stacktrace 2>&1 | tee test-output.log || {
             echo "==================== TEST FAILURE / WARNING SUMMARY ===================="
             tail -n 120 test-output.log || true
             for f in $(find app/build/test-results/ -name "*.xml"); do
@@ -125,15 +125,24 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
-      - name: Build Release APK
+      - name: Build GitHub Release APK
         env:
           APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
           APTABASE_HOST: ${{ secrets.APTABASE_HOST }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
           set -o pipefail
-          ./gradlew assembleRelease --stacktrace 2>&1 | tee assemble-output.log || {
-            echo "==================== ASSEMBLE RELEASE ERROR SUMMARY ===================="
+          ./gradlew assembleGithubRelease --stacktrace 2>&1 | tee assemble-output.log || {
+            echo "==================== ASSEMBLE GITHUB RELEASE ERROR SUMMARY ===================="
+            tail -n 120 assemble-output.log || true
+            exit 1
+          }
+
+      - name: Build F-Droid Release APK
+        run: |
+          set -o pipefail
+          ./gradlew assembleFdroidRelease --stacktrace 2>&1 | tee -a assemble-output.log || {
+            echo "==================== ASSEMBLE FDROID RELEASE ERROR SUMMARY ===================="
             tail -n 120 assemble-output.log || true
             exit 1
           }
@@ -150,20 +159,27 @@ jobs:
         if: always()
         run: rm -f release.keystore keystore.properties
 
-      - name: Prepare APK for upload
+      - name: Prepare APKs for upload
         run: |
           mkdir -p artifacts
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk artifacts/viagara-launcher-release.apk
-          elif [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
-            cp app/build/outputs/apk/release/app-release-unsigned.apk artifacts/viagara-launcher-release.apk
+          if [ -f app/build/outputs/apk/github/release/app-github-release.apk ]; then
+            cp app/build/outputs/apk/github/release/app-github-release.apk artifacts/viagara-launcher-release.apk
+          elif [ -f app/build/outputs/apk/github/release/app-github-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/github/release/app-github-release-unsigned.apk artifacts/viagara-launcher-release.apk
+          fi
+          if [ -f app/build/outputs/apk/fdroid/release/app-fdroid-release.apk ]; then
+            cp app/build/outputs/apk/fdroid/release/app-fdroid-release.apk artifacts/viagara-launcher-fdroid.apk
+          elif [ -f app/build/outputs/apk/fdroid/release/app-fdroid-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/fdroid/release/app-fdroid-release-unsigned.apk artifacts/viagara-launcher-fdroid.apk
           fi
 
-      - name: Upload Release APK Artifact
+      - name: Upload Release APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: viagara-launcher-release
-          path: artifacts/viagara-launcher-release.apk
+          path: |
+            artifacts/viagara-launcher-release.apk
+            artifacts/viagara-launcher-fdroid.apk
           retention-days: 30
 
       - name: Detect Version and Check for New Release
@@ -176,7 +192,7 @@ jobs:
           echo "TAG_NAME=${TAG_NAME}" >> $GITHUB_OUTPUT
           echo "BETA_TAG_NAME=${BETA_TAG_NAME}" >> $GITHUB_OUTPUT
 
-          # Verifica se a tag já existe no repositório remoto
+          # Check if the version tag already exists on remote
           if git ls-remote --tags origin "refs/tags/${TAG_NAME}" | grep -q "${TAG_NAME}"; then
             echo "Tag ${TAG_NAME} already exists in repository. Skipping version release creation."
             echo "IS_NEW_VERSION=false" >> $GITHUB_OUTPUT
@@ -187,12 +203,12 @@ jobs:
 
       - name: Prepare Release Notes
         run: |
-          # Extrai apenas a seção da versão mais recente de CHANGELOG_LATEST.md (até o primeiro separador '---')
+          # Extract only the latest version section from CHANGELOG_LATEST.md (up to the first '---' separator)
           awk 'BEGIN{p=1} /^---/{p=0} p{print}' CHANGELOG_LATEST.md > RELEASE_NOTES.md
 
           if [ ! -s RELEASE_NOTES.md ]; then
             echo "### Viagara Launcher ${{ steps.version_check.outputs.TAG_NAME }}" > RELEASE_NOTES.md
-            echo "Atualizações e melhorias de estabilidade." >> RELEASE_NOTES.md
+            echo "Updates and stability improvements." >> RELEASE_NOTES.md
           fi
 
           DOWNLOAD_TAG="latest"
@@ -203,7 +219,8 @@ jobs:
           cat >> RELEASE_NOTES.md <<EOF
 
           ### Direct APK Download
-          - [Download Release APK](https://github.com/${{ github.repository }}/releases/download/${DOWNLOAD_TAG}/viagara-launcher-release.apk)
+          - [Download Release APK (GitHub)](https://github.com/${{ github.repository }}/releases/download/${DOWNLOAD_TAG}/viagara-launcher-release.apk)
+          - [Download FOSS APK (F-Droid flavor)](https://github.com/${{ github.repository }}/releases/download/${DOWNLOAD_TAG}/viagara-launcher-fdroid.apk)
 
           Built automatically from commit \`${{ github.sha }}\`.
           EOF
@@ -220,6 +237,7 @@ jobs:
           make_latest: false
           files: |
             artifacts/viagara-launcher-release.apk
+            artifacts/viagara-launcher-fdroid.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -234,6 +252,7 @@ jobs:
           prerelease: false
           files: |
             artifacts/viagara-launcher-release.apk
+            artifacts/viagara-launcher-fdroid.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -248,5 +267,6 @@ jobs:
           prerelease: false
           files: |
             artifacts/viagara-launcher-release.apk
+            artifacts/viagara-launcher-fdroid.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

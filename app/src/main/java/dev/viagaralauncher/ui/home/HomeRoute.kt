@@ -92,6 +92,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.Immutable
 import android.net.Uri
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 
 /** Width of the invisible strip at each screen edge that opens the app list. */
@@ -206,14 +207,16 @@ fun HomeRoute(
     }
 
     LaunchedEffect(hasPromptedDefaultLauncher, showDefaultLauncherDialog, telemetryPromptShown, telemetryEnabled) {
-        if (hasPromptedDefaultLauncher && !showDefaultLauncherDialog && !telemetryPromptShown && !telemetryEnabled) {
+        if (BuildConfig.ENABLE_TELEMETRY && hasPromptedDefaultLauncher && !showDefaultLauncherDialog && !telemetryPromptShown && !telemetryEnabled) {
             delay(400)
             showTelemetryDialog = true
         }
     }
 
     LaunchedEffect(Unit) {
-        dev.viagaralauncher.update.UpdateManager.checkForUpdates(this, context = context)
+        if (BuildConfig.ENABLE_SELF_UPDATER) {
+            dev.viagaralauncher.update.UpdateManager.checkForUpdates(this, context = context)
+        }
         dev.viagaralauncher.wallpaper.WallpaperRepository.checkForNewWallpapers(context, this)
         dev.viagaralauncher.clock.ClockRepository.checkForNewClocks(context, this)
         dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(context, this)
@@ -919,10 +922,9 @@ fun HomeRoute(
             )
         }
 
-        // Exibe o balão flutuante translúcido ("O que há de novo") apenas quando o usuário
-        // solicita explicitamente (ao tocar na notificação do sistema), nunca automaticamente na tela inicial.
+        // Show the translucent update dialog only when explicitly requested by the user.
         val currentUpdate = updateInfo
-        if (showChangelogRequested && currentUpdate != null && currentUpdate.hasUpdate) {
+        if (BuildConfig.ENABLE_SELF_UPDATER && showChangelogRequested && currentUpdate != null && currentUpdate.hasUpdate) {
             UpdateChangelogDialog(
                 update = currentUpdate,
                 onDismissRequest = {
@@ -953,7 +955,7 @@ fun HomeRoute(
             )
         }
 
-        if (showTelemetryDialog) {
+        if (BuildConfig.ENABLE_TELEMETRY && showTelemetryDialog) {
             TelemetryOptInDialog(
                 onDecline = {
                     showTelemetryDialog = false
