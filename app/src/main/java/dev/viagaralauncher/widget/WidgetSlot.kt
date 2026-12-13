@@ -102,6 +102,7 @@ import kotlin.math.roundToInt
 
 data class WidgetSlotActions(
     val onAddWidget: () -> Unit,
+    val onAddWidgetToStack: (String) -> Unit = {},
     val onRemoveWidget: (Int) -> Unit = {},
     val onWidgetSettings: (Int) -> Unit = {},
     val onAppInfo: (Int) -> Unit = {},
@@ -534,6 +535,9 @@ private fun SingleWidgetView(
                         app.widgetHost.createView(ctx, widgetId, providerInfo).apply {
                             setAppWidget(widgetId, providerInfo)
                             setPadding(0, 0, 0, 0)
+                            if (providerInfo.provider.className == AgendaListWidgetProvider::class.java.name) {
+                                post { AgendaListWidgetProvider.refreshWidget(ctx.applicationContext, widgetId) }
+                            }
                         }
                     }.getOrNull()
                     LongPressFrameLayout(ctx).apply {

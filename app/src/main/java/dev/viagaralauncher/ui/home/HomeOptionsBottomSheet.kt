@@ -41,8 +41,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -85,6 +87,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -95,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import dev.viagaralauncher.update.UpdateManager
 import kotlinx.coroutines.launch
@@ -111,6 +115,10 @@ fun HomeOptionsBottomSheet(
     onOpenThemes: () -> Unit = {},
     onOpenWallpaperPicker: () -> Unit = {},
     onEditLayout: () -> Unit = {},
+    isPixelMode: Boolean = false,
+    canRemovePage: Boolean = false,
+    onAddPage: () -> Unit = {},
+    onRemovePage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -140,7 +148,9 @@ fun HomeOptionsBottomSheet(
         if (visible) {
             dragOffsetY.snapTo(0f)
             showChangelogDialog = false
-            UpdateManager.checkForUpdates(coroutineScope, force = true)
+            if (BuildConfig.ENABLE_SELF_UPDATER) {
+                UpdateManager.checkForUpdates(coroutineScope, force = true)
+            }
             WallpaperRepository.initFavorites(context)
             WallpaperRepository.initDisliked(context)
             DailyWallpaperManager.syncCurrentWallpaper(context)
@@ -150,6 +160,7 @@ fun HomeOptionsBottomSheet(
 
     val colorScheme = MaterialTheme.colorScheme
     val isGlassActive = LocalGlassThemeActive.current
+    val isOledActive = LocalOledThemeActive.current
     val density = LocalDensity.current
     val topCornerPx = with(density) { 24.dp.toPx() }
 
@@ -291,7 +302,7 @@ fun HomeOptionsBottomSheet(
 
                 Spacer(Modifier.height(8.dp))
 
-                updateInfo?.takeIf { it.hasUpdate }?.let { update ->
+                if (BuildConfig.ENABLE_SELF_UPDATER) updateInfo?.takeIf { it.hasUpdate }?.let { update ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -463,28 +474,43 @@ fun HomeOptionsBottomSheet(
                 )
 
                 OptionItem(
-                    icon = Icons.Filled.Checklist,
-                    label = stringResource(R.string.home_choose_favorites),
-                    onClick = { onDismiss(); onManageFavorites() },
-                )
-
-                OptionItem(
                     icon = Icons.Filled.Widgets,
                     label = stringResource(R.string.widget_add),
                     onClick = { onDismiss(); onAddWidget() },
                 )
 
-                OptionItem(
-                    icon = Icons.Filled.Tune,
-                    label = stringResource(R.string.action_edit_layout),
-                    onClick = { onDismiss(); onEditLayout() },
-                )
+                if (isPixelMode) {
+                    OptionItem(
+                        icon = Icons.Filled.AddBox,
+                        label = stringResource(R.string.pixel_add_page),
+                        onClick = { onDismiss(); onAddPage() },
+                    )
+                    if (canRemovePage) {
+                        OptionItem(
+                            icon = Icons.Filled.DeleteSweep,
+                            label = stringResource(R.string.pixel_remove_page),
+                            onClick = { onDismiss(); onRemovePage() },
+                        )
+                    }
+                } else {
+                    OptionItem(
+                        icon = Icons.Filled.Checklist,
+                        label = stringResource(R.string.home_choose_favorites),
+                        onClick = { onDismiss(); onManageFavorites() },
+                    )
 
-                OptionItem(
-                    icon = Icons.Filled.Schedule,
-                    label = stringResource(R.string.settings_clock_style),
-                    onClick = { onDismiss(); onOpenClockStyle() },
-                )
+                    OptionItem(
+                        icon = Icons.Filled.Tune,
+                        label = stringResource(R.string.action_edit_layout),
+                        onClick = { onDismiss(); onEditLayout() },
+                    )
+
+                    OptionItem(
+                        icon = Icons.Filled.Schedule,
+                        label = stringResource(R.string.settings_clock_style),
+                        onClick = { onDismiss(); onOpenClockStyle() },
+                    )
+                }
 
                 Spacer(Modifier.height(8.dp))
             }
@@ -510,9 +536,15 @@ fun HomeOptionsBottomSheet(
             } else {
                 Column(
                     modifier = sheetModifier
-                        .background(lerp(colorScheme.surfaceContainerLow, colorScheme.primary, 0.10f))
+                        .background(
+                            if (isOledActive) Color.Black
+                            else lerp(colorScheme.surfaceContainerLow, colorScheme.primary, 0.10f),
+                        )
                         .border(
-                            BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.25f)),
+                            BorderStroke(
+                                1.dp,
+                                if (isOledActive) Color(0xFF262626) else colorScheme.primary.copy(alpha = 0.25f),
+                            ),
                             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                         )
                         .navigationBarsPadding()
@@ -523,7 +555,7 @@ fun HomeOptionsBottomSheet(
         }
     }
 
-    if (showChangelogDialog && updateInfo != null) {
+    if (BuildConfig.ENABLE_SELF_UPDATER && showChangelogDialog && updateInfo != null) {
         UpdateChangelogDialog(
             update = updateInfo!!,
             onDismissRequest = { showChangelogDialog = false },

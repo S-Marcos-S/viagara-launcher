@@ -45,8 +45,10 @@ import dev.viagaralauncher.service.HapticUtil
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,17 +89,23 @@ import dev.viagaralauncher.data.ClockStyle
 import dev.viagaralauncher.data.EdgeSide
 import dev.viagaralauncher.data.IconPackRepository
 import dev.viagaralauncher.data.IconShape
+import dev.viagaralauncher.data.IconThemeRepository
+import dev.viagaralauncher.data.LauncherMode
+import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.RemoteIconThemeDefinition
 import dev.viagaralauncher.data.TextColorMode
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.data.Prefs
 import androidx.compose.runtime.collectAsState
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.theme.toFontFamily
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -157,8 +165,10 @@ fun SettingsScreen(
     onOpenClockStyle: () -> Unit = {},
     themedIcons: Boolean = false,
     themedIconStyle: ThemedIconStyle = ThemedIconStyle.MATERIAL_YOU,
+    remoteIconThemeId: String? = null,
     onSetThemedIcons: (Boolean) -> Unit = {},
     onSetThemedIconStyle: (ThemedIconStyle) -> Unit = {},
+    onSetRemoteIconThemeId: (String?) -> Unit = {},
     iconShape: IconShape = IconShape.MATERIAL_YOU,
     onSetIconShape: (IconShape) -> Unit = {},
     activeThemeId: String = "system_dynamic",
@@ -172,6 +182,24 @@ fun SettingsScreen(
     isDefaultLauncher: Boolean = false,
     onOpenDefaultLauncherSettings: () -> Unit = {},
     onOpenBackupSettings: () -> Unit = {},
+    launcherMode: LauncherMode = LauncherMode.MINIMAL,
+    onSetLauncherMode: (LauncherMode) -> Unit = {},
+    previewApps: List<AppInfo> = emptyList(),
+    pixelGridSize: PixelGridSize = PixelGridSize.GRID_5X5,
+    onSetPixelGridSize: (PixelGridSize) -> Unit = {},
+    pixelShowAtAGlance: Boolean = true,
+    onSetPixelShowAtAGlance: (Boolean) -> Unit = {},
+    pixelShowSearchBar: Boolean = true,
+    onSetPixelShowSearchBar: (Boolean) -> Unit = {},
+    pixelShowHomeLabels: Boolean = true,
+    onSetPixelShowHomeLabels: (Boolean) -> Unit = {},
+    pixelShowDockLabels: Boolean = false,
+    onSetPixelShowDockLabels: (Boolean) -> Unit = {},
+    pixelShowSuggestedApps: Boolean = true,
+    onSetPixelShowSuggestedApps: (Boolean) -> Unit = {},
+    pixelSwipeDownShade: Boolean = true,
+    onSetPixelSwipeDownShade: (Boolean) -> Unit = {},
+    onResetPixelLayout: () -> Unit = {},
     isBetaTester: Boolean = false,
     onSetIsBetaTester: (Boolean) -> Unit = {},
     telemetryEnabled: Boolean = false,
@@ -191,12 +219,17 @@ fun SettingsScreen(
     val settingsContext = LocalContext.current
     val prefs = remember(settingsContext) { Prefs(settingsContext) }
     val shizukuStatus by ShizukuBridge.status.collectAsState()
+    val remoteIconThemes by IconThemeRepository.themes.collectAsState()
     LaunchedEffect(Unit) {
         ShizukuBridge.refreshStatus(settingsContext)
+        IconThemeRepository.refreshCatalog(settingsContext, force = true)
     }
     val hasPrivilegeOrShizuku = remember(isRootAvailable, shizukuStatus) {
         isRootAvailable || AppRootInspector.isPrivilegePossible(settingsContext)
     }
+
+    val isPixelMode = launcherMode == LauncherMode.PIXEL
+    var confirmResetPixelLayout by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -227,6 +260,78 @@ fun SettingsScreen(
                 .fillMaxWidth(),
         ) {
             item {
+                Section(stringResource(R.string.settings_section_launcher_mode), isGlassActive = isGlassActive) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_launcher_mode_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_launcher_mode_detail),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilledChip(
+                                label = stringResource(R.string.settings_launcher_mode_minimal),
+                                selected = launcherMode == LauncherMode.MINIMAL,
+                                onClick = { onSetLauncherMode(LauncherMode.MINIMAL) },
+                            )
+                            FilledChip(
+                                label = stringResource(R.string.settings_launcher_mode_pixel),
+                                selected = launcherMode == LauncherMode.PIXEL,
+                                onClick = { onSetLauncherMode(LauncherMode.PIXEL) },
+                            )
+                        }
+                    }
+                }
+            }
+            if (isPixelMode) {
+                item {
+                    Section(stringResource(R.string.pixel_settings_section_grid), isGlassActive = isGlassActive) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                text = stringResource(R.string.pixel_settings_grid_size),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PixelGridSize.entries.forEach { size ->
+                                    FilledChip(
+                                        label = size.label,
+                                        selected = pixelGridSize == size,
+                                        onClick = { onSetPixelGridSize(size) },
+                                    )
+                                }
+                            }
+                        }
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_at_a_glance),
+                            detail = stringResource(R.string.pixel_settings_at_a_glance_detail),
+                            checked = pixelShowAtAGlance,
+                            onCheckedChange = onSetPixelShowAtAGlance,
+                        )
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_search_bar),
+                            detail = stringResource(R.string.pixel_settings_search_bar_detail),
+                            checked = pixelShowSearchBar,
+                            onCheckedChange = onSetPixelShowSearchBar,
+                        )
+                    }
+                }
+            }
+            item {
                 Section(stringResource(R.string.settings_section_appearance), isGlassActive = isGlassActive) {
                     ThemeColorPaletteRow(
                         activeThemeId = activeThemeId,
@@ -234,8 +339,12 @@ fun SettingsScreen(
                         onSelectTheme = onSetActiveThemeId,
                     )
                     RowDivider()
-                    // Live preview of exactly how a home row will render.
-                    RowPreview(previewApp, iconSizeDp, labelSizeSp, font)
+                    if (isPixelMode) {
+                        PixelIconsPreview(previewApps = previewApps, iconSizeDp = iconSizeDp)
+                    } else {
+                        // Live preview of exactly how a home row will render.
+                        RowPreview(previewApp, iconSizeDp, labelSizeSp, font)
+                    }
                     RowDivider()
                     IconPackRow(iconPacks, iconPackPackage, onSetIconPack)
                     RowDivider()
@@ -249,51 +358,77 @@ fun SettingsScreen(
                     )
                     if (themedIcons) {
                         RowDivider()
-                        ThemedIconStyleRow(themedIconStyle, onSetThemedIconStyle)
+                        ThemedIconStyleRow(
+                            selected = themedIconStyle,
+                            selectedRemoteId = remoteIconThemeId,
+                            remoteThemes = remoteIconThemes,
+                            onSelectBuiltIn = onSetThemedIconStyle,
+                            onSelectRemote = { remote -> onSetRemoteIconThemeId(remote.id) },
+                        )
                     }
                     RowDivider()
+                    val iconMin = if (isPixelMode) 36f else 32f
                     SliderRow(
                         label = stringResource(R.string.settings_icon_size),
-                        value = iconSizeDp.toFloat(),
-                        range = 32f..96f,
-                        valueLabel = "${iconSizeDp}dp",
+                        value = iconSizeDp.toFloat().coerceIn(iconMin, 96f),
+                        range = iconMin..96f,
+                        valueLabel = "${iconSizeDp.coerceIn(iconMin.toInt(), 96)}dp",
                         onValueChange = { onSetIconSize(it.toInt()) },
                     )
-                    RowDivider()
-                    SliderRow(
-                        label = stringResource(R.string.settings_text_size),
-                        value = labelSizeSp.toFloat(),
-                        range = 10f..28f,
-                        valueLabel = "${labelSizeSp}sp",
-                        onValueChange = { onSetLabelSize(it.toInt()) },
-                    )
-                    RowDivider()
-                    SliderRow(
-                        label = stringResource(R.string.settings_favorite_spacing),
-                        value = itemSpacingDp.toFloat(),
-                        range = 0f..40f,
-                        valueLabel = "${itemSpacingDp}dp",
-                        onValueChange = { onSetItemSpacing(it.toInt()) },
-                    )
+                    if (!isPixelMode) {
+                        RowDivider()
+                        SliderRow(
+                            label = stringResource(R.string.settings_text_size),
+                            value = labelSizeSp.toFloat(),
+                            range = 10f..28f,
+                            valueLabel = "${labelSizeSp}sp",
+                            onValueChange = { onSetLabelSize(it.toInt()) },
+                        )
+                        RowDivider()
+                        SliderRow(
+                            label = stringResource(R.string.settings_favorite_spacing),
+                            value = itemSpacingDp.toFloat(),
+                            range = 0f..40f,
+                            valueLabel = "${itemSpacingDp}dp",
+                            onValueChange = { onSetItemSpacing(it.toInt()) },
+                        )
+                    }
                     RowDivider()
                     FontRow(font, onSetFont)
                     RowDivider()
                     TextColorRow(textColorMode, onSetTextColorMode)
-                    RowDivider()
-                    NavigationRow(
-                        label = stringResource(R.string.settings_clock_style),
-                        detail = stringResource(clockStyle.labelRes()),
-                        onClick = onOpenClockStyle,
-                    )
-                    RowDivider()
-                    SwitchRowWithDetail(
-                        label = stringResource(R.string.settings_right_handed),
-                        detail = stringResource(R.string.settings_right_handed_detail),
-                        checked = alignRight,
-                        onCheckedChange = onSetAlignRight,
-                    )
-                    RowDivider()
-                    SwitchRow(stringResource(R.string.settings_show_names), showFavoriteLabels, onSetShowFavoriteLabels)
+                    if (!isPixelMode) {
+                        RowDivider()
+                        NavigationRow(
+                            label = stringResource(R.string.settings_clock_style),
+                            detail = stringResource(clockStyle.labelRes()),
+                            onClick = onOpenClockStyle,
+                        )
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_right_handed),
+                            detail = stringResource(R.string.settings_right_handed_detail),
+                            checked = alignRight,
+                            onCheckedChange = onSetAlignRight,
+                        )
+                        RowDivider()
+                        SwitchRow(stringResource(R.string.settings_show_names), showFavoriteLabels, onSetShowFavoriteLabels)
+                    } else {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_home_labels),
+                            detail = stringResource(R.string.pixel_settings_home_labels_detail),
+                            checked = pixelShowHomeLabels,
+                            onCheckedChange = onSetPixelShowHomeLabels,
+                        )
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_dock_labels),
+                            detail = stringResource(R.string.pixel_settings_dock_labels_detail),
+                            checked = pixelShowDockLabels,
+                            onCheckedChange = onSetPixelShowDockLabels,
+                        )
+                    }
                     RowDivider()
                     SwitchRow(stringResource(R.string.settings_hide_status_bar), hideStatusBar, onSetHideStatusBar)
                     RowDivider()
@@ -334,8 +469,10 @@ fun SettingsScreen(
                         checked = hapticsEnabled,
                         onCheckedChange = onSetHaptics,
                     )
-                    RowDivider()
-                    EdgeSideRow(edgeSide, onSetEdgeSide)
+                    if (!isPixelMode) {
+                        RowDivider()
+                        EdgeSideRow(edgeSide, onSetEdgeSide)
+                    }
                     RowDivider()
                     // App Inspector toggle (Root or Shizuku)
                     if (hasPrivilegeOrShizuku) {
@@ -381,8 +518,18 @@ fun SettingsScreen(
                             )
                         }
                     }
-                    RowDivider()
-                    SwitchRow(stringResource(R.string.settings_always_show_az), alwaysShowAz, onSetAlwaysShowAz)
+                    if (!isPixelMode) {
+                        RowDivider()
+                        SwitchRow(stringResource(R.string.settings_always_show_az), alwaysShowAz, onSetAlwaysShowAz)
+                    } else {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_swipe_down_shade),
+                            detail = stringResource(R.string.pixel_settings_swipe_down_shade_detail),
+                            checked = pixelSwipeDownShade,
+                            onCheckedChange = onSetPixelSwipeDownShade,
+                        )
+                    }
                     RowDivider()
                     Row(
                         modifier = Modifier
@@ -405,28 +552,30 @@ fun SettingsScreen(
                             FilledChip(stringResource(R.string.settings_enable), selected = false, onClick = onOpenAccessibilitySettings)
                         }
                     }
-                    RowDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenDynamicButtonSettings)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_dynamic_button), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.settings_dynamic_button_detail),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    if (!isPixelMode) {
+                        RowDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenDynamicButtonSettings)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.settings_dynamic_button), style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(R.string.settings_dynamic_button_detail),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = null,
+                                modifier = Modifier.padding(4.dp),
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                             )
                         }
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-                        )
                     }
                     RowDivider()
                     Row(
@@ -520,29 +669,39 @@ fun SettingsScreen(
 
             item {
                 Section(stringResource(R.string.settings_section_apps), isGlassActive = isGlassActive) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenFavorites)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_favorites), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                stringResource(R.string.settings_favorites_detail),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    if (!isPixelMode) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenFavorites)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.settings_favorites), style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    stringResource(R.string.settings_favorites_detail),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = null,
+                                modifier = Modifier.padding(4.dp),
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                             )
                         }
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowForwardIos,
-                            contentDescription = null,
-                            modifier = Modifier.padding(4.dp),
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+                        RowDivider()
+                    } else {
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_suggested_apps),
+                            detail = stringResource(R.string.pixel_settings_suggested_apps_detail),
+                            checked = pixelShowSuggestedApps,
+                            onCheckedChange = onSetPixelShowSuggestedApps,
                         )
+                        RowDivider()
                     }
-                    RowDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -566,13 +725,44 @@ fun SettingsScreen(
                             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                         )
                     }
-                    RowDivider()
-                    SwitchRowWithDetail(
-                        label = stringResource(R.string.settings_folder_window_popup),
-                        detail = stringResource(R.string.settings_folder_window_popup_detail),
-                        checked = folderWindowPopup,
-                        onCheckedChange = onSetFolderWindowPopup,
-                    )
+                    if (!isPixelMode) {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_folder_window_popup),
+                            detail = stringResource(R.string.settings_folder_window_popup_detail),
+                            checked = folderWindowPopup,
+                            onCheckedChange = onSetFolderWindowPopup,
+                        )
+                    } else {
+                        RowDivider()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { confirmResetPixelLayout = true }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.RestartAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.pixel_settings_reset_layout),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                Text(
+                                    text = stringResource(R.string.pixel_settings_reset_layout_detail),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -610,20 +800,24 @@ fun SettingsScreen(
                             modifier = Modifier.clickable { showCurrentChangelog = true }.padding(vertical = 4.dp)
                         )
                     }
-                    RowDivider()
-                    SwitchRowWithDetail(
-                        label = stringResource(R.string.settings_beta_tester_title),
-                        detail = stringResource(R.string.settings_beta_tester_detail),
-                        checked = isBetaTester,
-                        onCheckedChange = onSetIsBetaTester,
-                    )
-                    RowDivider()
-                    SwitchRowWithDetail(
-                        label = stringResource(R.string.settings_telemetry_title),
-                        detail = stringResource(R.string.settings_telemetry_detail),
-                        checked = telemetryEnabled,
-                        onCheckedChange = onSetTelemetryEnabled,
-                    )
+                    if (BuildConfig.ENABLE_SELF_UPDATER) {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_beta_tester_title),
+                            detail = stringResource(R.string.settings_beta_tester_detail),
+                            checked = isBetaTester,
+                            onCheckedChange = onSetIsBetaTester,
+                        )
+                    }
+                    if (BuildConfig.ENABLE_TELEMETRY) {
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.settings_telemetry_title),
+                            detail = stringResource(R.string.settings_telemetry_detail),
+                            checked = telemetryEnabled,
+                            onCheckedChange = onSetTelemetryEnabled,
+                        )
+                    }
 
                     if (showCurrentChangelog) {
                         var changelogText by remember { mutableStateOf("") }
@@ -776,6 +970,56 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (confirmResetPixelLayout) {
+        AlertDialog(
+            onDismissRequest = { confirmResetPixelLayout = false },
+            title = { Text(stringResource(R.string.pixel_settings_reset_layout)) },
+            text = { Text(stringResource(R.string.pixel_settings_reset_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmResetPixelLayout = false
+                        onResetPixelLayout()
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.pixel_settings_reset_action),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetPixelLayout = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PixelIconsPreview(previewApps: List<AppInfo>, iconSizeDp: Int) {
+    if (previewApps.isEmpty()) return
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(
+            text = stringResource(R.string.settings_preview),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            previewApps.take(4).forEach { sampleApp ->
+                AppIcon(
+                    app = sampleApp,
+                    sizeDp = iconSizeDp.coerceIn(36, 64),
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -803,9 +1047,12 @@ private fun Section(
                 Column(content = content)
             }
         } else {
+            val isOledActive = LocalOledThemeActive.current
             Surface(
                 shape = shape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                color = if (isOledActive) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                border = if (isOledActive) BorderStroke(1.dp, Color(0xFF242424)) else null,
+                tonalElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(content = content)
@@ -967,7 +1214,19 @@ private fun IconShapeRow(selected: IconShape, onSelect: (IconShape) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemedIconStyleRow(selected: ThemedIconStyle, onSelect: (ThemedIconStyle) -> Unit) {
+private fun ThemedIconStyleRow(
+    selected: ThemedIconStyle,
+    selectedRemoteId: String?,
+    remoteThemes: List<RemoteIconThemeDefinition>,
+    onSelectBuiltIn: (ThemedIconStyle) -> Unit,
+    onSelectRemote: (RemoteIconThemeDefinition) -> Unit,
+) {
+    val isPortuguese = remember {
+        java.util.Locale.getDefault().language.equals("pt", ignoreCase = true)
+    }
+    val activeRemoteId = remember(selectedRemoteId, remoteThemes) {
+        selectedRemoteId?.takeIf { id -> remoteThemes.any { it.id == id } }
+    }
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text(stringResource(R.string.settings_themed_icons_style), style = MaterialTheme.typography.bodyMedium)
         FlowRow(
@@ -976,7 +1235,16 @@ private fun ThemedIconStyleRow(selected: ThemedIconStyle, onSelect: (ThemedIconS
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ThemedIconStyle.entries.forEach { style ->
-                FilledChip(stringResource(style.labelRes()), selected == style) { onSelect(style) }
+                FilledChip(
+                    label = stringResource(style.labelRes()),
+                    selected = activeRemoteId == null && selected == style,
+                ) { onSelectBuiltIn(style) }
+            }
+            remoteThemes.forEach { remote ->
+                FilledChip(
+                    label = remote.localizedName(isPortuguese),
+                    selected = activeRemoteId == remote.id,
+                ) { onSelectRemote(remote) }
             }
         }
     }

@@ -157,27 +157,6 @@ class AgendaSyncTest {
     }
 
     @Test
-    fun saintsJsonParsesEntriesByMonthDay() {
-        val sampleJson = """
-            [
-              {
-                "name": "São Sebastião",
-                "date": "01-20",
-                "summary": "Soldado romano e mártir.",
-                "wikipediaLink": "https://pt.wikipedia.org/wiki/S%C3%A3o_Sebasti%C3%A3o"
-              }
-            ]
-        """.trimIndent()
-
-        val parsed = AgendaCalendarInfoRepository.parseSaintsJson(sampleJson)
-        val saints = parsed["01-20"].orEmpty()
-        assertEquals(1, saints.size)
-        assertEquals("São Sebastião", saints[0].name)
-        assertEquals(AgendaHolidayType.SAINT, saints[0].type)
-        assertEquals("Soldado romano e mártir.", saints[0].summary)
-    }
-
-    @Test
     fun nationalHolidaysCalculateEasterMovableDates() {
         val holidays2026 = AgendaCalendarInfoRepository.getNationalHolidays(2026)
         // Easter 2026 is April 5 -> Good Friday is 2026-04-03, Corpus Christi is 2026-06-04

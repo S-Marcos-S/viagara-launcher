@@ -33,6 +33,16 @@ class AgendaListWidgetProvider : AppWidgetProvider() {
         const val ITEM_ACTION_COMPLETE = "complete"
         const val PREFS_NAME = "agenda_widget_prefs"
 
+        fun refreshWidget(context: Context, appWidgetId: Int) {
+            runCatching {
+                val appCtx = context.applicationContext
+                val appWidgetManager = AppWidgetManager.getInstance(appCtx)
+                updateAppWidget(appCtx, appWidgetManager, appWidgetId)
+            }.onFailure { e ->
+                Log.e(TAG, "Error refreshing agenda widget $appWidgetId", e)
+            }
+        }
+
         fun notifyDataChanged(context: Context) {
             runCatching {
                 val appWidgetManager = AppWidgetManager.getInstance(context)

@@ -27,9 +27,11 @@ val gitBranchName: String = providers.environmentVariable("GITHUB_REF_NAME").orN
     }.standardOutput.asText.get().trim()
 }.getOrDefault("")
 
-val isBetaBuild: Boolean = gitBranchName == "test" || gitBranchName.startsWith("test/") || gitBranchName.contains("beta")
-
-val buildTimeMillis: Long = System.currentTimeMillis()
+val isBetaBuild: Boolean = gitBranchName == "test" ||
+    gitBranchName.startsWith("test/") ||
+    gitBranchName == "pixel-launcher" ||
+    gitBranchName.startsWith("pixel") ||
+    gitBranchName.contains("beta")
 
 fun escapeBuildConfigString(value: String): String =
     value.replace("\\", "\\\\").replace("\"", "\\\"")
@@ -51,15 +53,36 @@ android {
     defaultConfig {
         applicationId = "dev.viagaralauncher"
         minSdk = 26
-        versionCode = 305
-        versionName = "0.61.0"
+        targetSdk = 35
+        versionCode = 332
+        versionName = "0.61.27"
 
         buildConfigField("String", "GIT_SHA", "\"$gitCommitSha\"")
-        buildConfigField("Long", "BUILD_TIME_MILLIS", "${buildTimeMillis}L")
-        buildConfigField("Boolean", "IS_BETA_BUILD", "$isBetaBuild")
-        buildConfigField("String", "APTABASE_APP_KEY", "\"${escapeBuildConfigString(aptabaseAppKey)}\"")
-        buildConfigField("String", "APTABASE_HOST", "\"${escapeBuildConfigString(aptabaseHost)}\"")
-        buildConfigField("String", "SENTRY_DSN", "\"${escapeBuildConfigString(sentryDsn)}\"")
+    }
+
+    flavorDimensions += "distribution"
+
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            buildConfigField("Boolean", "IS_FDROID_BUILD", "false")
+            buildConfigField("Boolean", "ENABLE_SELF_UPDATER", "true")
+            buildConfigField("Boolean", "ENABLE_TELEMETRY", "true")
+            buildConfigField("Boolean", "IS_BETA_BUILD", "$isBetaBuild")
+            buildConfigField("String", "APTABASE_APP_KEY", "\"${escapeBuildConfigString(aptabaseAppKey)}\"")
+            buildConfigField("String", "APTABASE_HOST", "\"${escapeBuildConfigString(aptabaseHost)}\"")
+            buildConfigField("String", "SENTRY_DSN", "\"${escapeBuildConfigString(sentryDsn)}\"")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("Boolean", "IS_FDROID_BUILD", "true")
+            buildConfigField("Boolean", "ENABLE_SELF_UPDATER", "false")
+            buildConfigField("Boolean", "ENABLE_TELEMETRY", "false")
+            buildConfigField("Boolean", "IS_BETA_BUILD", "false")
+            buildConfigField("String", "APTABASE_APP_KEY", "\"\"")
+            buildConfigField("String", "APTABASE_HOST", "\"\"")
+            buildConfigField("String", "SENTRY_DSN", "\"\"")
+        }
     }
 
     signingConfigs {
@@ -145,10 +168,11 @@ dependencies {
 
     implementation("androidx.navigation:navigation-compose:2.8.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
-    // Open-source opt-in telemetry and error monitoring (Aptabase + GlitchTip/Sentry SDK)
-    implementation("com.github.aptabase:aptabase-kotlin:0.0.8")
-    implementation("io.sentry:sentry-android:8.67.0")
+    // Open-source opt-in telemetry and error monitoring (GitHub flavor only; excluded from F-Droid)
+    "githubImplementation"("com.github.aptabase:aptabase-kotlin:0.0.8")
+    "githubImplementation"("io.sentry:sentry-android:8.67.0")
 
     // Shizuku API for privileged ADB/shell access without requiring root
     implementation("dev.rikka.shizuku:api:13.1.5")

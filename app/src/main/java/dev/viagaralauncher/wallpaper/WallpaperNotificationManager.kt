@@ -8,11 +8,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import dev.viagaralauncher.MainActivity
 import dev.viagaralauncher.R
+import org.json.JSONObject
 
 object WallpaperNotificationManager {
 
@@ -25,6 +29,45 @@ object WallpaperNotificationManager {
     private const val KEY_KNOWN_IDS = "known_wallpaper_ids"
     private const val KEY_INITIALIZED = "known_wallpapers_initialized"
     private const val KEY_LAST_NOTIFIED_ID = "last_notified_notification_id"
+
+    fun getLastNotifiedId(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LAST_NOTIFIED_ID, "") ?: ""
+    }
+
+    fun isInitialized(context: Context): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_INITIALIZED, false)
+    }
+
+    fun parseNotificationJson(jsonText: String): WallpaperNotificationInfo? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val notif = root.optJSONObject("latest_notification") ?: root
+            val rawId = notif.optString("id", "").trim()
+            if (rawId.isBlank()) return@runCatching null
+
+            val idsArray = notif.optJSONArray("wallpaper_ids")
+            val notifIds = mutableListOf<String>()
+            if (idsArray != null) {
+                for (i in 0 until idsArray.length()) {
+                    notifIds.add(idsArray.getString(i))
+                }
+            }
+            val rawTitle = notif.optString("title", "").trim()
+            val rawMessage = notif.optString("message", "").trim()
+
+            WallpaperNotificationInfo(
+                id = rawId,
+                title = rawTitle.takeIf { it.isNotBlank() },
+                message = rawMessage.takeIf { it.isNotBlank() },
+                count = notif.optInt("count", notifIds.size),
+                wallpaperIds = notifIds,
+                timestamp = notif.optLong("timestamp", 0L),
+                generatedBy = notif.optString("generated_by", "fallback"),
+            )
+        }.getOrNull()
+    }
 
     fun checkAndNotifyNewWallpapers(context: Context, catalog: WallpaperCatalog) {
         val appCtx = context.applicationContext
@@ -40,6 +83,7 @@ object WallpaperNotificationManager {
             prefs.edit()
                 .putStringSet(KEY_KNOWN_IDS, currentIds)
                 .putBoolean(KEY_INITIALIZED, true)
+                .putString(KEY_LAST_NOTIFIED_ID, catalog.latestNotification?.id ?: "")
                 .apply()
             return
         }
@@ -73,6 +117,9 @@ object WallpaperNotificationManager {
                     appCtx.getString(R.string.wallpaper_new_notification_multiple, newWallpapers.size)
                 }
                 postWallpaperNotification(context = appCtx, title = title, text = text)
+                if (latestNotif != null && latestNotif.id.isNotBlank()) {
+                    prefs.edit().putString(KEY_LAST_NOTIFIED_ID, latestNotif.id).apply()
+                }
             }
 
             val updated = HashSet(knownIds).apply { addAll(currentIds) }
@@ -120,7 +167,22 @@ object WallpaperNotificationManager {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
-            val notification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+            val appIconBitmap: Bitmap? = runCatching {
+                val drawable = ContextCompat.getDrawable(appCtx, R.mipmap.ic_launcher) ?: return@runCatching null
+                if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                    drawable.bitmap
+                } else {
+                    val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 192
+                    val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 192
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(bitmap)
+                    drawable.setBounds(0, 0, canvas.width, canvas.height)
+                    drawable.draw(canvas)
+                    bitmap
+                }
+            }.getOrNull()
+
+            val builder = NotificationCompat.Builder(appCtx, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher_foreground)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -131,7 +193,12 @@ object WallpaperNotificationManager {
                 .setGroupSummary(false)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
-                .build()
+
+            if (appIconBitmap != null) {
+                builder.setLargeIcon(appIconBitmap)
+            }
+
+            val notification = builder.build()
 
             notificationManager.notify(NOTIFICATION_ID, notification)
         }

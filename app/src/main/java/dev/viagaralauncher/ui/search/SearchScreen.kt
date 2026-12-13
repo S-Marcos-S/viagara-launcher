@@ -105,10 +105,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.ui.common.AppIcon
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.common.AppMenuDialog
 import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.common.FolderPickerDialog
@@ -237,14 +239,15 @@ fun SearchScreen(
     }
 
     val isDark = isSystemInDarkTheme()
+    val isOledActive = LocalOledThemeActive.current
     val contentColor = MaterialTheme.colorScheme.onSurface
     val primaryColor = MaterialTheme.colorScheme.primary
 
-    // Translucent background scrim for frosted glass over blurred wallpaper
-    val scrimColor = if (isDark) {
-        Color.Black.copy(alpha = 0.52f)
-    } else {
-        Color.White.copy(alpha = 0.58f)
+    // Translucent background scrim for frosted glass over blurred wallpaper, or pure OLED black
+    val scrimColor = when {
+        isOledActive -> Color.Black
+        isDark -> Color.Black.copy(alpha = 0.52f)
+        else -> Color.White.copy(alpha = 0.58f)
     }
 
     Box(
@@ -1063,6 +1066,12 @@ private fun launchWebSearch(context: Context, query: String, engine: SearchEngin
 
 private fun launchPlayStoreSearch(context: Context, query: String) {
     val encoded = Uri.encode(query.trim())
+    if (BuildConfig.IS_FDROID_BUILD) {
+        val fdroidUri = Uri.parse("https://search.f-droid.org/?q=$encoded")
+        val fdroidIntent = Intent(Intent.ACTION_VIEW, fdroidUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(fdroidIntent) }
+        return
+    }
     val marketUri = Uri.parse("market://search?q=$encoded&c=apps")
     val intent = Intent(Intent.ACTION_VIEW, marketUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching {

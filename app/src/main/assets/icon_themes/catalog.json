@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "themes": [
+    {
+      "id": "neon_cyber",
+      "name": "Neon Cyber",
+      "namePt": "Neon Cyber",
+      "author": "Viagara Team",
+      "description": "Deep obsidian gradient backdrop with glowing cyan-to-magenta neon icons.",
+      "renderMode": "container",
+      "background": {
+        "type": "gradient",
+        "color": "#090B14",
+        "gradientEndColor": "#1A103C",
+        "gradientAngle": 135,
+        "alpha": 1.0
+      },
+      "border": {
+        "widthDp": 1.1,
+        "color": "#00F5D4",
+        "alpha": 0.75
+      },
+      "glyph": {
+        "color": "#00F5D4",
+        "gradientEndColor": "#FF2E93",
+        "alpha": 1.0,
+        "scaleCircle": 0.65,
+        "scaleDefault": 0.70,
+        "glowRadiusDp": 6.0,
+        "glowColor": "#00F5D4",
+        "glowAlpha": 0.45
+      },
+      "folder": {
+        "backgroundColor": "#090B14",
+        "backgroundAlpha": 0.94,
+        "borderColor": "#00F5D4",
+        "borderAlpha": 0.55
+      }
+    }
+  ]
+}

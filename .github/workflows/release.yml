@@ -21,7 +21,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew test
+        run: ./gradlew testGithubDebugUnitTest testFdroidDebugUnitTest
 
       - name: Write signing config
         env:
@@ -38,32 +38,43 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
-      - name: Build release APK
-        run: ./gradlew assembleRelease
+      - name: Build GitHub release APK
+        env:
+          APTABASE_APP_KEY: ${{ secrets.APTABASE_APP_KEY }}
+          APTABASE_HOST: ${{ secrets.APTABASE_HOST }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: ./gradlew assembleGithubRelease
+
+      - name: Build F-Droid release APK
+        run: ./gradlew assembleFdroidRelease
 
       - name: Remove signing material
         if: always()
         run: rm -f release.keystore keystore.properties
 
-      # Without a keystore the build falls back to app-release-unsigned.apk, so
-      # the signed name existing is what proves the secrets were picked up.
-      - name: Verify the APK is signed
-        run: test -f app/build/outputs/apk/release/app-release.apk
+      # Without a keystore the build falls back to *-unsigned.apk, so the signed
+      # names existing is what proves the secrets were picked up.
+      - name: Verify the APKs are signed
+        run: |
+          test -f app/build/outputs/apk/github/release/app-github-release.apk
+          test -f app/build/outputs/apk/fdroid/release/app-fdroid-release.apk
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          asset="viagara-launcher-${GITHUB_REF_NAME}.apk"
-          cp app/build/outputs/apk/release/app-release.apk "$asset"
+          github_asset="viagara-launcher-release.apk"
+          fdroid_asset="viagara-launcher-fdroid.apk"
+          cp app/build/outputs/apk/github/release/app-github-release.apk "$github_asset"
+          cp app/build/outputs/apk/fdroid/release/app-fdroid-release.apk "$fdroid_asset"
 
           version_code=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts)
           notes="fastlane/metadata/android/en-US/changelogs/${version_code}.txt"
 
           if [ -f "$notes" ]; then
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-              --notes-file "$notes" "$asset"
+              --notes-file "$notes" "$github_asset" "$fdroid_asset"
           else
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-              --generate-notes "$asset"
+              --generate-notes "$github_asset" "$fdroid_asset"
           fi

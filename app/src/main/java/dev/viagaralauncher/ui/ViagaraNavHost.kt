@@ -51,6 +51,9 @@ import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.CustomClockStyle
 import dev.viagaralauncher.data.HomePaddings
+import dev.viagaralauncher.data.LauncherMode
+import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.data.TextColorMode
 import dev.viagaralauncher.data.folderIdFromToken
@@ -76,6 +79,7 @@ import dev.viagaralauncher.ui.settings.ManageFavoritesScreen
 import dev.viagaralauncher.ui.settings.SettingsScreen
 import dev.viagaralauncher.ui.settings.ThemesScreen
 import dev.viagaralauncher.ui.wallpaper.WallpaperPickerScreen
+import dev.viagaralauncher.ui.wallpaper.WallpaperSettingsScreen
 import dev.viagaralauncher.ui.theme.rememberContentColor
 import dev.viagaralauncher.update.UpdateManager
 import dev.viagaralauncher.widget.WidgetPickerActivity
@@ -211,11 +215,23 @@ fun ViagaraNavHost(
     val nowPlayingEnabled by app.prefs.nowPlayingEnabled.collectAsState(initial = true)
     val audioVisualizerEnabled by app.prefs.audioVisualizerEnabled.collectAsState(initial = false)
     val audioVisualizerSpeed by app.prefs.audioVisualizerSpeed.collectAsState(initial = 0.50f)
+    val launcherMode by app.prefs.launcherMode.collectAsState(initial = LauncherMode.MINIMAL)
+    val pixelHomeLayout by app.prefs.pixelHomeLayout.collectAsState(initial = emptyList())
 
-    LaunchedEffect(audioVisualizerEnabled, nowPlaying?.isPlaying, nowPlaying != null) {
+    val hasNowPlayingWidgetInPixel = remember(launcherMode, pixelHomeLayout) {
+        launcherMode == LauncherMode.PIXEL && pixelHomeLayout.any { item ->
+            item.type == dev.viagaralauncher.data.PixelItemType.WIDGET && item.widgetId > 0 && runCatching {
+                AppWidgetManager.getInstance(context).getAppWidgetInfo(item.widgetId)?.provider?.className ==
+                    dev.viagaralauncher.widget.NowPlayingAppWidgetProvider::class.java.name
+            }.getOrDefault(false)
+        }
+    }
+    val effectiveVisualizerEnabled = audioVisualizerEnabled || hasNowPlayingWidgetInPixel
+
+    LaunchedEffect(effectiveVisualizerEnabled, nowPlaying?.isPlaying, nowPlaying != null) {
         dev.viagaralauncher.visualizer.AudioVisualizerManager.updatePlaybackState(
             context = context,
-            enabled = audioVisualizerEnabled,
+            enabled = effectiveVisualizerEnabled,
             isPlaying = nowPlaying?.isPlaying == true,
             hasSession = nowPlaying != null,
         )
@@ -229,10 +245,11 @@ fun ViagaraNavHost(
     val customClockStyle by app.prefs.customClockStyle.collectAsState(initial = CustomClockStyle())
     val remoteClockId by app.prefs.remoteClockId.collectAsState(initial = null)
     val folders by app.prefs.folders.collectAsState(initial = emptyList())
-    val contentColor = rememberContentColor(textColorMode)
+    val contentColor = rememberContentColor(textColorMode, dimOverlayAlpha = dimHomeAlpha)
 
     val themedIcons by app.prefs.themedIcons.collectAsState(initial = false)
     val themedIconStyle by app.prefs.themedIconStyle.collectAsState(initial = ThemedIconStyle.MATERIAL_YOU)
+    val remoteIconThemeId by app.prefs.remoteIconThemeId.collectAsState(initial = null)
     val iconShape by app.prefs.iconShape.collectAsState(initial = IconShape.MATERIAL_YOU)
     val activeThemeId by app.prefs.activeThemeId.collectAsState(initial = "system_dynamic")
 
@@ -258,6 +275,14 @@ fun ViagaraNavHost(
     val backupFolderName by app.prefs.backupFolderName.collectAsState(initial = null)
     val isBetaTester by app.prefs.isBetaTester.collectAsState(initial = false)
     val telemetryEnabled by app.prefs.telemetryEnabled.collectAsState(initial = false)
+    val pixelGridSize by app.prefs.pixelGridSize.collectAsState(initial = PixelGridSize.GRID_4X5)
+    val pixelLayoutInitialized by app.prefs.pixelLayoutInitialized.collectAsState(initial = false)
+    val pixelShowAtAGlance by app.prefs.pixelShowAtAGlance.collectAsState(initial = true)
+    val pixelShowSearchBar by app.prefs.pixelShowSearchBar.collectAsState(initial = true)
+    val pixelShowHomeLabels by app.prefs.pixelShowHomeLabels.collectAsState(initial = true)
+    val pixelShowDockLabels by app.prefs.pixelShowDockLabels.collectAsState(initial = false)
+    val pixelShowSuggestedApps by app.prefs.pixelShowSuggestedApps.collectAsState(initial = true)
+    val pixelSwipeDownShade by app.prefs.pixelSwipeDownShade.collectAsState(initial = true)
 
     val searchConfig = remember(
         searchButtonEnabled,
@@ -298,9 +323,11 @@ fun ViagaraNavHost(
 
     // Rasterise icons in the background so opening the A-Z list doesn't have to. Favorites and
     // folder members go first: they are what the home screen needs before anything else.
-    val listIconPx = with(LocalDensity.current) { iconSizeDp.dp.roundToPx() }
-    val priorityKeys = remember(favoriteKeys, folders) {
-        favoriteKeys.toSet() + folders.flatMap { it.apps }
+    val listIconPx = with(LocalDensity.current) { iconSizeDp.coerceIn(36, 96).dp.roundToPx() }
+    val priorityKeys = remember(favoriteKeys, folders, pixelHomeLayout) {
+        favoriteKeys.toSet() +
+            folders.flatMap { it.apps } +
+            pixelHomeLayout.mapNotNull { it.appKey }
     }
     LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons) {
         warmIconCache(context, allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons)
@@ -357,23 +384,61 @@ fun ViagaraNavHost(
         pendingIconTarget = null
     }
 
+    var pendingStackTargetItemId by remember { mutableStateOf<String?>(null) }
+
     val widgetPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val stackTargetId = pendingStackTargetItemId
+        pendingStackTargetItemId = null
         if (result.resultCode == RESULT_OK) {
             val id = result.data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1) ?: -1
             if (id != -1) {
-                scope.launch { app.prefs.addWidgetId(id) }
+                scope.launch {
+                    if (launcherMode == LauncherMode.PIXEL) {
+                        if (stackTargetId != null) {
+                            app.prefs.addPixelWidgetToStack(stackTargetId, id)
+                        } else {
+                            val info = runCatching { AppWidgetManager.getInstance(context).getAppWidgetInfo(id) }.getOrNull()
+                            val (spanX, spanY) = if (info != null) {
+                                val targetW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellWidth else 0
+                                val targetH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.targetCellHeight else 0
+                                PixelLayoutEngine.computeWidgetSpan(
+                                    minWidthDp = info.minWidth,
+                                    minHeightDp = info.minHeight,
+                                    targetCellWidth = targetW,
+                                    targetCellHeight = targetH,
+                                    cols = pixelGridSize.cols,
+                                    rows = pixelGridSize.rows,
+                                    atAGlanceEnabled = pixelShowAtAGlance,
+                                )
+                            } else {
+                                pixelGridSize.cols.coerceAtMost(4) to 2
+                            }
+                            app.prefs.addPixelWidget(id, spanX, spanY)
+                        }
+                    } else {
+                        app.prefs.addWidgetId(id)
+                    }
+                }
             }
         }
     }
 
     val widgetActions = remember(widgetIds, widgetId) {
         WidgetSlotActions(
-            onAddWidget = { widgetPickerLauncher.launch(Intent(context, WidgetPickerActivity::class.java)) },
+            onAddWidget = {
+                pendingStackTargetItemId = null
+                widgetPickerLauncher.launch(Intent(context, WidgetPickerActivity::class.java))
+            },
+            onAddWidgetToStack = { targetItemId ->
+                pendingStackTargetItemId = targetItemId
+                widgetPickerLauncher.launch(Intent(context, WidgetPickerActivity::class.java))
+            },
             onRemoveWidget = { targetId ->
                 val idToRemove = if (targetId > 0) targetId else (widgetIds.firstOrNull() ?: widgetId)
                 scope.launch {
                     if (idToRemove > 0) runCatching { app.widgetHost.deleteAppWidgetId(idToRemove) }
                     app.prefs.removeWidgetId(idToRemove)
+                    app.prefs.removePixelWidgetById(idToRemove)
                 }
             },
             onWidgetSettings = { targetId ->
@@ -454,6 +519,16 @@ fun ViagaraNavHost(
                 hideStatusBar = hideStatusBar,
                 onPeekStatusBar = onPeekStatusBar,
                 onNavigate = { route -> navController.navigate(route) },
+                launcherMode = launcherMode,
+                pixelGridSize = pixelGridSize,
+                pixelHomeLayout = pixelHomeLayout,
+                pixelLayoutInitialized = pixelLayoutInitialized,
+                pixelShowAtAGlance = pixelShowAtAGlance,
+                pixelShowSearchBar = pixelShowSearchBar,
+                pixelShowHomeLabels = pixelShowHomeLabels,
+                pixelShowDockLabels = pixelShowDockLabels,
+                pixelShowSuggestedApps = pixelShowSuggestedApps,
+                pixelSwipeDownShade = pixelSwipeDownShade,
             )
         }
 
@@ -515,8 +590,10 @@ fun ViagaraNavHost(
                 onOpenClockStyle = { navController.navigate("settings/clock") },
                 themedIcons = themedIcons,
                 themedIconStyle = themedIconStyle,
+                remoteIconThemeId = remoteIconThemeId,
                 onSetThemedIcons = { scope.launch { app.prefs.setThemedIcons(it) } },
                 onSetThemedIconStyle = { scope.launch { app.prefs.setThemedIconStyle(it) } },
+                onSetRemoteIconThemeId = { scope.launch { app.prefs.setRemoteIconThemeId(it) } },
                 iconShape = iconShape,
                 onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
                 activeThemeId = activeThemeId,
@@ -541,6 +618,29 @@ fun ViagaraNavHost(
                     dev.viagaralauncher.service.DefaultLauncherUtil.requestSetDefaultLauncher(context)
                 },
                 onOpenBackupSettings = { navController.navigate("settings/backup") },
+                launcherMode = launcherMode,
+                onSetLauncherMode = { mode -> scope.launch { app.prefs.setLauncherMode(mode) } },
+                previewApps = allApps.take(4),
+                pixelGridSize = pixelGridSize,
+                onSetPixelGridSize = { scope.launch { app.prefs.setPixelGridSize(it) } },
+                pixelShowAtAGlance = pixelShowAtAGlance,
+                onSetPixelShowAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(it) } },
+                pixelShowSearchBar = pixelShowSearchBar,
+                onSetPixelShowSearchBar = { scope.launch { app.prefs.setPixelShowSearchBar(it) } },
+                pixelShowHomeLabels = pixelShowHomeLabels,
+                onSetPixelShowHomeLabels = { scope.launch { app.prefs.setPixelShowHomeLabels(it) } },
+                pixelShowDockLabels = pixelShowDockLabels,
+                onSetPixelShowDockLabels = { scope.launch { app.prefs.setPixelShowDockLabels(it) } },
+                pixelShowSuggestedApps = pixelShowSuggestedApps,
+                onSetPixelShowSuggestedApps = { scope.launch { app.prefs.setPixelShowSuggestedApps(it) } },
+                pixelSwipeDownShade = pixelSwipeDownShade,
+                onSetPixelSwipeDownShade = { scope.launch { app.prefs.setPixelSwipeDownShade(it) } },
+                onResetPixelLayout = {
+                    scope.launch {
+                        app.prefs.resetPixelLayout()
+                        navController.popBackStack()
+                    }
+                },
                 isBetaTester = isBetaTester,
                 onSetIsBetaTester = { enabled ->
                     scope.launch {
@@ -698,6 +798,13 @@ fun ViagaraNavHost(
 
         composable("wallpapers") {
             WallpaperPickerScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSettings = { navController.navigate("wallpapers/settings") },
+            )
+        }
+
+        composable("wallpapers/settings") {
+            WallpaperSettingsScreen(
                 onBack = { navController.popBackStack() },
             )
         }

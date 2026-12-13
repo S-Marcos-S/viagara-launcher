@@ -71,6 +71,7 @@ import dev.viagaralauncher.ViagaraApp
 import dev.viagaralauncher.data.AppFont
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.IconShape
+import dev.viagaralauncher.data.IconThemeRepository
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.network.SpeedMonitorService
 import dev.viagaralauncher.ui.applist.AppRootInspectorPanelContent
@@ -445,11 +446,17 @@ class AppRootInspectorOverlayService :
             ?: remember { mutableStateOf(false) })
         val themedIconStyle by (viagaraApp?.prefs?.themedIconStyle?.collectAsState(initial = ThemedIconStyle.MATERIAL_YOU)
             ?: remember { mutableStateOf(ThemedIconStyle.MATERIAL_YOU) })
+        val remoteIconThemeId by (viagaraApp?.prefs?.remoteIconThemeId?.collectAsState(initial = null)
+            ?: remember { mutableStateOf(null) })
+        val remoteIconThemes by IconThemeRepository.themes.collectAsState()
+        val activeRemoteIconTheme = remember(remoteIconThemeId, remoteIconThemes) {
+            remoteIconThemeId?.let { id -> remoteIconThemes.firstOrNull { it.id == id } }
+        }
         val iconShape by (viagaraApp?.prefs?.iconShape?.collectAsState(initial = IconShape.MATERIAL_YOU)
             ?: remember { mutableStateOf(IconShape.MATERIAL_YOU) })
 
-        val iconConfig = remember(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape) {
-            IconConfig(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape)
+        val iconConfig = remember(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape, activeRemoteIconTheme) {
+            IconConfig(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape, activeRemoteIconTheme)
         }
 
         ViagaraTheme(font = font, activeThemeId = activeThemeId) {

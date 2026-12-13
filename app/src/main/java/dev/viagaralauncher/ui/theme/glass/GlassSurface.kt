@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 
@@ -54,6 +55,7 @@ fun GlassSurface(
     tintOpacity: Int = 20,
     style: GlassStyle = GlassStyle.DEFAULT,
     surfaceColor: Int = MaterialTheme.colorScheme.secondaryContainer.toArgb(),
+    positionInWindowOverride: (() -> Offset)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val isDark = isSystemInDarkTheme()
@@ -75,15 +77,21 @@ fun GlassSurface(
     val effectiveCornerFraction = cornerFraction ?: iconConfig.iconShape.cornerFraction
 
     Box(
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                positionInWindow = coords.positionInWindow()
+        modifier = modifier.then(
+            if (positionInWindowOverride == null) {
+                Modifier.onGloballyPositioned { coords ->
+                    positionInWindow = coords.positionInWindow()
+                }
+            } else {
+                Modifier
             },
+        ),
         contentAlignment = Alignment.Center,
     ) {
         val tick = wallpaperTick
         Canvas(modifier = Modifier.matchParentSize()) {
             val dummy = tick
+            val resolvedPosition = positionInWindowOverride?.invoke() ?: positionInWindow
             drawIntoCanvas { composeCanvas ->
                 val defaultCorner = cornerPx ?: (size.width * effectiveCornerFraction)
                 val resolvedTopCorner = topCornerPx ?: defaultCorner
@@ -92,7 +100,7 @@ fun GlassSurface(
                 WallpaperGlassProvider.drawGlassElement(
                     canvas = composeCanvas.nativeCanvas,
                     bounds = elementBounds,
-                    positionInWindow = positionInWindow,
+                    positionInWindow = resolvedPosition,
                     screenWidth = screenWidthPx,
                     screenHeight = screenHeightPx,
                     topCorner = resolvedTopCorner,
@@ -137,6 +145,7 @@ fun GlassDialogContainer(
         bottomStart = bottomCornerDp,
     )
 
+    val isOled = LocalOledThemeActive.current
     if (isGlassActive) {
         GlassSurface(
             modifier = modifier.clip(shape),
@@ -151,9 +160,9 @@ fun GlassDialogContainer(
         Surface(
             modifier = modifier.clip(shape),
             shape = shape,
-            color = dynamicSurfaceColor(),
+            color = if (isOled) Color.Black else dynamicSurfaceColor(),
             border = BorderStroke(1.dp, dynamicBorderColor()),
-            tonalElevation = 6.dp,
+            tonalElevation = if (isOled) 0.dp else 6.dp,
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -204,6 +213,7 @@ fun GlassCard(
         modifier.clip(shape)
     }
 
+    val isOled = LocalOledThemeActive.current
     if (isGlassActive) {
         GlassSurface(
             modifier = baseModifier,
@@ -218,9 +228,9 @@ fun GlassCard(
         Surface(
             modifier = baseModifier,
             shape = shape,
-            color = fallbackColor,
+            color = if (isOled) Color.Black else fallbackColor,
             border = border,
-            tonalElevation = 2.dp,
+            tonalElevation = if (isOled) 0.dp else 2.dp,
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(),

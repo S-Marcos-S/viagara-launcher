@@ -145,6 +145,7 @@ fun NowPlayingWidget(
     alignRight: Boolean = false,
     editMode: Boolean = false,
     audioVisualizerEnabled: Boolean = false,
+    enableSwipeToDismiss: Boolean = true,
     onDismissPermissionPrompt: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -517,8 +518,8 @@ fun NowPlayingWidget(
                 }
                 Spacer(Modifier.height(4.dp))
                 MaterialExpressiveWavyProgressIndicator(
-                    progress = 0.45f,
-                    isPlaying = true,
+                    progress = 0f,
+                    isPlaying = false,
                     isIndeterminate = false,
                     color = contentColor.copy(alpha = 0.85f),
                     trackColor = contentColor.copy(alpha = 0.20f),
@@ -532,6 +533,7 @@ fun NowPlayingWidget(
     }
 
     val scope = rememberCoroutineScope()
+    val npContext = LocalContext.current
     val dismissX = remember(current.controller.sessionToken) { Animatable(0f) }
     val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
 
@@ -600,22 +602,30 @@ fun NowPlayingWidget(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = heightDp.dp)
-            .offset { IntOffset(dismissX.value.roundToInt(), 0) }
-            .graphicsLayer { alpha = (1f - (dismissX.value / (dismissThresholdPx * 2.5f))).coerceIn(0f, 1f) }
-            .draggable(
-                orientation = Orientation.Horizontal,
-                state = rememberDraggableState { delta ->
-                    scope.launch { dismissX.snapTo((dismissX.value + delta).coerceAtLeast(0f)) }
-                },
-                onDragStopped = { velocity ->
-                    if (dismissX.value > dismissThresholdPx || velocity > 1200f) {
-                        dismissX.animateTo(dismissThresholdPx * 6f, tween(180))
-                        runCatching { current.controller.transportControls.stop() }
-                        NowPlayingBus.update(null)
-                    } else {
-                        dismissX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
-                    }
-                },
+            .then(
+                if (enableSwipeToDismiss) {
+                    Modifier
+                        .offset { IntOffset(dismissX.value.roundToInt(), 0) }
+                        .graphicsLayer { alpha = (1f - (dismissX.value / (dismissThresholdPx * 2.5f))).coerceIn(0f, 1f) }
+                        .draggable(
+                            orientation = Orientation.Horizontal,
+                            state = rememberDraggableState { delta ->
+                                scope.launch { dismissX.snapTo((dismissX.value + delta).coerceAtLeast(0f)) }
+                            },
+                            onDragStopped = { velocity ->
+                                if (dismissX.value > dismissThresholdPx || velocity > 1200f) {
+                                    dismissX.animateTo(dismissThresholdPx * 6f, tween(180))
+                                    runCatching { current.controller.transportControls.stop() }
+                                    NowPlayingBus.update(null)
+                                    dev.viagaralauncher.widget.NowPlayingAppWidgetProvider.syncFromBus(npContext)
+                                } else {
+                                    dismissX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+                                }
+                            },
+                        )
+                } else {
+                    Modifier
+                }
             ),
         color = Color.Transparent,
         shape = RoundedCornerShape(16.dp),

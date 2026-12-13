@@ -2,58 +2,248 @@
 package dev.viagaralauncher.widget
 
 import android.content.Context
-import android.view.GestureDetector
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.AbsListView
 import android.widget.FrameLayout
+import kotlin.math.abs
 
 /**
- * Wraps an embedded AppWidgetHostView so a genuine long-press (finger held still) opens our
- * edit menu, while an ordinary tap or drag still reaches the widget underneath untouched.
- *
- * A plain Compose pointerInput long-press detector can't do this: once it starts tracking a
- * gesture it owns the whole touch stream, so the widget's own buttons (play/pause, a weather
- * tap-to-open) would stop working. This mirrors how scrollable containers arbitrate gestures
- * with their children: don't intercept on ACTION_DOWN, keep watching via onInterceptTouchEvent,
- * and only steal the stream once our own long-press timer actually fires.
+ * Wraps an embedded AppWidgetHostView so a genuine long-press (finger held still) starts
+ * drag/edit mode even over scrollable or clickable child views (such as ListView or buttons
+ * inside large widgets), while ordinary taps and internal widget scrolls pass through untouched.
  */
 class LongPressFrameLayout(context: Context) : FrameLayout(context) {
 
     /** x/y are the press position in this view's local pixel coordinates. */
     var onLongPress: ((x: Float, y: Float) -> Unit)? = null
 
+    /** Called with local view pixel coordinates once long-press drag starts and moves. */
+    var onLongPressDragStart: ((x: Float, y: Float) -> Unit)? = null
+    var onLongPressDragMove: ((x: Float, y: Float) -> Unit)? = null
+    var onLongPressDragEnd: (() -> Unit)? = null
+    var onLongPressDragCancel: (() -> Unit)? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val touchSlop: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val touchSlopSq: Float = touchSlop * touchSlop
+    private val longPressTimeoutMs: Long = ViewConfiguration.getLongPressTimeout().toLong()
+
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+    private var downTimeMs = 0L
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var longPressPending = false
     private var longPressFired = false
+    private var dispatchingSyntheticCancel = false
+    private var touchInScrollableVertical = false
+    private var touchInScrollableHorizontal = false
+    private var disallowInterceptActive = false
+    private var scrollAxisLocked = false
 
-    private val gestureDetector = GestureDetector(
-        context,
-        object : GestureDetector.SimpleOnGestureListener() {
-            override fun onLongPress(e: MotionEvent) {
-                longPressFired = true
-                onLongPress?.invoke(e.x, e.y)
+    private val longPressRunnable = Runnable {
+        if (!longPressPending) return@Runnable
+        longPressPending = false
+        longPressFired = true
+        disallowInterceptActive = true
+        parent?.requestDisallowInterceptTouchEvent(true)
+        dispatchCancelToChildren()
+        onLongPress?.invoke(lastX, lastY)
+        onLongPressDragStart?.invoke(lastX, lastY)
+    }
+
+    private fun cancelPendingLongPress() {
+        longPressPending = false
+        mainHandler.removeCallbacks(longPressRunnable)
+    }
+
+    private fun resetScrollTracking() {
+        touchInScrollableVertical = false
+        touchInScrollableHorizontal = false
+        disallowInterceptActive = false
+        scrollAxisLocked = false
+    }
+
+    private fun hasScrollableTarget(
+        view: View,
+        x: Float,
+        y: Float,
+        vertical: Boolean,
+    ): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        if (view is ViewGroup) {
+            val localX = x + view.scrollX
+            val localY = y + view.scrollY
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                if (child.visibility != View.VISIBLE) continue
+                if (localX >= child.left && localX < child.right &&
+                    localY >= child.top && localY < child.bottom
+                ) {
+                    if (hasScrollableTarget(child, localX - child.left, localY - child.top, vertical)) {
+                        return true
+                    }
+                }
             }
-        },
-    )
+        }
+        if (vertical) {
+            if (view.canScrollVertically(1) || view.canScrollVertically(-1)) return true
+            if (view is AbsListView) {
+                val count = view.adapter?.count ?: 0
+                if (count > 0 && count > view.childCount) return true
+            }
+        } else if (view.canScrollHorizontally(1) || view.canScrollHorizontally(-1)) {
+            return true
+        }
+        return false
+    }
 
+    private fun dispatchCancelToChildren() {
+        val now = SystemClock.uptimeMillis()
+        val cancelEv = MotionEvent.obtain(downTimeMs, now, MotionEvent.ACTION_CANCEL, lastX, lastY, 0)
+        dispatchingSyntheticCancel = true
+        try {
+            super.dispatchTouchEvent(cancelEv)
+        } finally {
+            dispatchingSyntheticCancel = false
+            cancelEv.recycle()
+        }
+    }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            parent?.requestDisallowInterceptTouchEvent(true)
+        if (dispatchingSyntheticCancel) {
+            return super.dispatchTouchEvent(ev)
         }
-        return super.dispatchTouchEvent(ev)
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelPendingLongPress()
+                resetScrollTracking()
+                longPressFired = false
+                activePointerId = ev.getPointerId(0)
+                downTimeMs = ev.downTime
+                downX = ev.x
+                downY = ev.y
+                lastX = ev.x
+                lastY = ev.y
+                // Claim parent interception up front when touching a scrollable child (e.g. ListView)
+                // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
+                touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
+                touchInScrollableHorizontal = hasScrollableTarget(this, ev.x, ev.y, vertical = false)
+                disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
+                if (disallowInterceptActive) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                longPressPending = true
+                mainHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
+                return super.dispatchTouchEvent(ev)
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (!longPressFired) {
+                    cancelPendingLongPress()
+                }
+                return if (longPressFired) true else super.dispatchTouchEvent(ev)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val idx = ev.findPointerIndex(activePointerId).let { if (it >= 0) it else 0 }
+                lastX = ev.getX(idx)
+                lastY = ev.getY(idx)
+
+                if (longPressFired) {
+                    onLongPressDragMove?.invoke(lastX, lastY)
+                    return true
+                }
+
+                val dx = lastX - downX
+                val dy = lastY - downY
+                if (longPressPending && dx * dx + dy * dy > touchSlopSq) {
+                    cancelPendingLongPress()
+                }
+
+                if (!scrollAxisLocked) {
+                    val absDx = abs(dx)
+                    val absDy = abs(dy)
+                    if (absDx > touchSlop && absDx > absDy * 1.15f) {
+                        scrollAxisLocked = true
+                        // Release parent interception for horizontal swipes over vertically-only scrollable
+                        // widgets so workspace/widget pagers can still flip pages.
+                        if (!touchInScrollableHorizontal && disallowInterceptActive) {
+                            disallowInterceptActive = false
+                            parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                    } else if (absDy > touchSlop && absDy > absDx * 1.15f) {
+                        scrollAxisLocked = true
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (longPressFired) {
+                    val upIdx = ev.actionIndex
+                    if (ev.getPointerId(upIdx) == activePointerId) {
+                        longPressFired = false
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        resetScrollTracking()
+                        onLongPressDragEnd?.invoke()
+                    }
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
+            MotionEvent.ACTION_UP -> {
+                cancelPendingLongPress()
+                resetScrollTracking()
+                val idx = ev.findPointerIndex(activePointerId).let { if (it >= 0) it else 0 }
+                lastX = ev.getX(idx)
+                lastY = ev.getY(idx)
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                if (longPressFired) {
+                    longPressFired = false
+                    onLongPressDragEnd?.invoke()
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                cancelPendingLongPress()
+                resetScrollTracking()
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                if (longPressFired) {
+                    longPressFired = false
+                    (onLongPressDragCancel ?: onLongPressDragEnd)?.invoke()
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }
+
+        return if (longPressFired) true else super.dispatchTouchEvent(ev)
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            longPressFired = false
-        }
-        gestureDetector.onTouchEvent(ev)
-        return longPressFired
-    }
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = longPressFired
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        gestureDetector.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+    override fun onTouchEvent(event: MotionEvent): Boolean = true
+
+    override fun onDetachedFromWindow() {
+        cancelPendingLongPress()
+        resetScrollTracking()
+        if (longPressFired) {
             longPressFired = false
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+            (onLongPressDragCancel ?: onLongPressDragEnd)?.invoke()
         }
-        return true
+        super.onDetachedFromWindow()
     }
 }

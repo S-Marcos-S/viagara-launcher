@@ -136,6 +136,7 @@ class Prefs(private val context: Context) {
         val ICON_PACK_PACKAGE = stringPreferencesKey("icon_pack_package")
         val THEMED_ICONS = booleanPreferencesKey("themed_icons")
         val THEMED_ICON_STYLE = stringPreferencesKey("themed_icon_style")
+        val REMOTE_ICON_THEME_ID = stringPreferencesKey("remote_icon_theme_id")
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
         val NOW_PLAYING_ENABLED = booleanPreferencesKey("now_playing_enabled")
         val AUDIO_VISUALIZER_ENABLED = booleanPreferencesKey("audio_visualizer_enabled")
@@ -179,10 +180,25 @@ class Prefs(private val context: Context) {
         val DAILY_WALLPAPER_LAST_TIMESTAMP = longPreferencesKey("daily_wallpaper_last_timestamp")
         val DAILY_WALLPAPER_CURRENT_ID = stringPreferencesKey("daily_wallpaper_current_id")
         val DAILY_WALLPAPER_INDEX = intPreferencesKey("daily_wallpaper_index")
+        val DAILY_WALLPAPER_TARGET = stringPreferencesKey("daily_wallpaper_target")
+        val DAILY_WALLPAPER_STOP_ON_EXTERNAL_CHANGE = booleanPreferencesKey("daily_wallpaper_stop_on_external_change")
+        val DAILY_WALLPAPER_LAST_SYSTEM_ID = intPreferencesKey("daily_wallpaper_last_system_id")
+        val DAILY_WALLPAPER_LAST_LOCK_ID = intPreferencesKey("daily_wallpaper_last_lock_id")
+        val WALLPAPER_NOTIFICATIONS_ENABLED = booleanPreferencesKey("wallpaper_notifications_enabled")
         val IS_BETA_TESTER = booleanPreferencesKey("is_beta_tester")
         val WALLPAPER_COLUMNS = intPreferencesKey("wallpaper_columns")
         val TELEMETRY_ENABLED = booleanPreferencesKey("telemetry_enabled")
         val TELEMETRY_PROMPT_SHOWN = booleanPreferencesKey("telemetry_prompt_shown")
+        val LAUNCHER_MODE = stringPreferencesKey("launcher_mode")
+        val PIXEL_GRID_SIZE = stringPreferencesKey("pixel_grid_size")
+        val PIXEL_HOME_LAYOUT = stringPreferencesKey("pixel_home_layout")
+        val PIXEL_LAYOUT_INITIALIZED = booleanPreferencesKey("pixel_layout_initialized")
+        val PIXEL_SHOW_AT_A_GLANCE = booleanPreferencesKey("pixel_show_at_a_glance")
+        val PIXEL_SHOW_SEARCH_BAR = booleanPreferencesKey("pixel_show_search_bar")
+        val PIXEL_SHOW_HOME_LABELS = booleanPreferencesKey("pixel_show_home_labels")
+        val PIXEL_SHOW_DOCK_LABELS = booleanPreferencesKey("pixel_show_dock_labels")
+        val PIXEL_SHOW_SUGGESTED_APPS = booleanPreferencesKey("pixel_show_suggested_apps")
+        val PIXEL_SWIPE_DOWN_SHADE = booleanPreferencesKey("pixel_swipe_down_shade")
     }
 
     private val data get() = context.dataStore.data
@@ -284,6 +300,10 @@ class Prefs(private val context: Context) {
             .getOrDefault(ThemedIconStyle.MATERIAL_YOU)
     }.distinctUntilChanged()
 
+    val remoteIconThemeId: Flow<String?> = data.map {
+        it[Keys.REMOTE_ICON_THEME_ID]?.takeIf(String::isNotBlank)
+    }.distinctUntilChanged()
+
     val iconShape: Flow<IconShape> = data.map {
         runCatching { IconShape.valueOf(it[Keys.ICON_SHAPE] ?: IconShape.MATERIAL_YOU.name) }
             .getOrDefault(IconShape.MATERIAL_YOU)
@@ -351,10 +371,45 @@ class Prefs(private val context: Context) {
     val dailyWallpaperLastTimestamp: Flow<Long> = data.map { it[Keys.DAILY_WALLPAPER_LAST_TIMESTAMP] ?: 0L }.distinctUntilChanged()
     val dailyWallpaperCurrentId: Flow<String> = data.map { it[Keys.DAILY_WALLPAPER_CURRENT_ID] ?: "" }.distinctUntilChanged()
     val dailyWallpaperIndex: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_INDEX] ?: 0 }.distinctUntilChanged()
+    val dailyWallpaperTarget: Flow<String> = data.map { it[Keys.DAILY_WALLPAPER_TARGET] ?: "both" }.distinctUntilChanged()
+    val dailyWallpaperStopOnExternalChange: Flow<Boolean> = data.map { it[Keys.DAILY_WALLPAPER_STOP_ON_EXTERNAL_CHANGE] ?: true }.distinctUntilChanged()
+    val dailyWallpaperLastSystemId: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_LAST_SYSTEM_ID] ?: -1 }.distinctUntilChanged()
+    val dailyWallpaperLastLockId: Flow<Int> = data.map { it[Keys.DAILY_WALLPAPER_LAST_LOCK_ID] ?: -1 }.distinctUntilChanged()
+    val wallpaperNotificationsEnabled: Flow<Boolean> = data.map { it[Keys.WALLPAPER_NOTIFICATIONS_ENABLED] ?: true }.distinctUntilChanged()
     val isBetaTester: Flow<Boolean> = data.map { it[Keys.IS_BETA_TESTER] ?: false }.distinctUntilChanged()
     val wallpaperColumns: Flow<Int> = data.map { (it[Keys.WALLPAPER_COLUMNS] ?: 2).coerceIn(2, 4) }.distinctUntilChanged()
     val telemetryEnabled: Flow<Boolean> = data.map { it[Keys.TELEMETRY_ENABLED] ?: false }.distinctUntilChanged()
     val telemetryPromptShown: Flow<Boolean> = data.map { it[Keys.TELEMETRY_PROMPT_SHOWN] ?: false }.distinctUntilChanged()
+    val launcherMode: Flow<LauncherMode> = data.map {
+        LauncherMode.fromName(it[Keys.LAUNCHER_MODE])
+    }.distinctUntilChanged()
+    val pixelGridSize: Flow<PixelGridSize> = data.map {
+        PixelGridSize.fromName(it[Keys.PIXEL_GRID_SIZE])
+    }.distinctUntilChanged()
+    val pixelHomeLayout: Flow<List<PixelGridItem>> = data.map {
+        PixelLayoutEngine.decode(it[Keys.PIXEL_HOME_LAYOUT])
+    }.distinctUntilChanged()
+    val pixelLayoutInitialized: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_LAYOUT_INITIALIZED] ?: false
+    }.distinctUntilChanged()
+    val pixelShowAtAGlance: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_SHOW_AT_A_GLANCE] ?: true
+    }.distinctUntilChanged()
+    val pixelShowSearchBar: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_SHOW_SEARCH_BAR] ?: true
+    }.distinctUntilChanged()
+    val pixelShowHomeLabels: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_SHOW_HOME_LABELS] ?: true
+    }.distinctUntilChanged()
+    val pixelShowDockLabels: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_SHOW_DOCK_LABELS] ?: false
+    }.distinctUntilChanged()
+    val pixelShowSuggestedApps: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_SHOW_SUGGESTED_APPS] ?: true
+    }.distinctUntilChanged()
+    val pixelSwipeDownShade: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_SWIPE_DOWN_SHADE] ?: true
+    }.distinctUntilChanged()
 
     suspend fun setHidden(componentKey: String, hidden: Boolean) {
         context.dataStore.edit { pref ->
@@ -380,24 +435,32 @@ class Prefs(private val context: Context) {
         }
     }
 
+    private fun MutablePreferences.upsertFolderInPrefs(folder: Folder) {
+        val existing = foldersFromJson(this[Keys.FOLDERS])
+        val updated = if (existing.any { it.id == folder.id }) {
+            existing.map { if (it.id == folder.id) folder else it }
+        } else {
+            existing + folder
+        }
+        this[Keys.FOLDERS] = foldersToJson(updated)
+    }
+
+    private fun MutablePreferences.deleteFolderInPrefs(id: String) {
+        this[Keys.FOLDERS] = foldersToJson(foldersFromJson(this[Keys.FOLDERS]).filterNot { it.id == id })
+        writeFavorites(readFavorites(this).filterNot { it == folderToken(id) })
+    }
+
     /** Creates the folder if [id] is new, otherwise replaces it. */
     suspend fun upsertFolder(folder: Folder) {
         context.dataStore.edit { pref ->
-            val existing = foldersFromJson(pref[Keys.FOLDERS])
-            val updated = if (existing.any { it.id == folder.id }) {
-                existing.map { if (it.id == folder.id) folder else it }
-            } else {
-                existing + folder
-            }
-            pref[Keys.FOLDERS] = foldersToJson(updated)
+            pref.upsertFolderInPrefs(folder)
         }
     }
 
     /** Removes the folder and its row; the apps themselves are untouched. */
     suspend fun deleteFolder(id: String) {
         context.dataStore.edit { pref ->
-            pref[Keys.FOLDERS] = foldersToJson(foldersFromJson(pref[Keys.FOLDERS]).filterNot { it.id == id })
-            pref.writeFavorites(readFavorites(pref).filterNot { it == folderToken(id) })
+            pref.deleteFolderInPrefs(id)
         }
     }
 
@@ -568,7 +631,20 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun setThemedIconStyle(v: ThemedIconStyle) {
-        context.dataStore.edit { it[Keys.THEMED_ICON_STYLE] = v.name }
+        context.dataStore.edit { pref ->
+            pref[Keys.THEMED_ICON_STYLE] = v.name
+            pref.remove(Keys.REMOTE_ICON_THEME_ID)
+        }
+    }
+
+    suspend fun setRemoteIconThemeId(id: String?) {
+        context.dataStore.edit { pref ->
+            if (id.isNullOrBlank()) {
+                pref.remove(Keys.REMOTE_ICON_THEME_ID)
+            } else {
+                pref[Keys.REMOTE_ICON_THEME_ID] = id.trim()
+            }
+        }
     }
 
     suspend fun setIconShape(v: IconShape) {
@@ -867,6 +943,26 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { it[Keys.DAILY_WALLPAPER_INDEX] = v }
     }
 
+    suspend fun setDailyWallpaperTarget(v: String) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_TARGET] = v }
+    }
+
+    suspend fun setDailyWallpaperStopOnExternalChange(v: Boolean) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_STOP_ON_EXTERNAL_CHANGE] = v }
+    }
+
+    suspend fun setDailyWallpaperLastSystemId(v: Int) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_LAST_SYSTEM_ID] = v }
+    }
+
+    suspend fun setDailyWallpaperLastLockId(v: Int) {
+        context.dataStore.edit { it[Keys.DAILY_WALLPAPER_LAST_LOCK_ID] = v }
+    }
+
+    suspend fun setWallpaperNotificationsEnabled(v: Boolean) {
+        context.dataStore.edit { it[Keys.WALLPAPER_NOTIFICATIONS_ENABLED] = v }
+    }
+
     suspend fun setIsBetaTester(v: Boolean) {
         context.dataStore.edit { it[Keys.IS_BETA_TESTER] = v }
     }
@@ -881,6 +977,187 @@ class Prefs(private val context: Context) {
 
     suspend fun setTelemetryPromptShown(v: Boolean) {
         context.dataStore.edit { it[Keys.TELEMETRY_PROMPT_SHOWN] = v }
+    }
+
+    suspend fun setLauncherMode(mode: LauncherMode) {
+        context.dataStore.edit { it[Keys.LAUNCHER_MODE] = mode.name }
+    }
+
+    suspend fun setPixelGridSize(size: PixelGridSize) {
+        context.dataStore.edit { pref ->
+            pref[Keys.PIXEL_GRID_SIZE] = size.name
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            if (current.isNotEmpty()) {
+                val atAGlance = pref[Keys.PIXEL_SHOW_AT_A_GLANCE] ?: true
+                val reconciled = PixelLayoutEngine.reconcileLayout(current, size.cols, size.rows, atAGlance)
+                pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(reconciled)
+            }
+        }
+    }
+
+    suspend fun setPixelHomeLayout(items: List<PixelGridItem>, markInitialized: Boolean = true) {
+        context.dataStore.edit { pref ->
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            if (markInitialized) {
+                pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+            }
+        }
+    }
+
+    /** Atomically saves [folder] and updates [items] in one DataStore transaction so pruning never drops a new folder. */
+    suspend fun upsertFolderAndSetPixelHomeLayout(folder: Folder, items: List<PixelGridItem>) {
+        context.dataStore.edit { pref ->
+            pref.upsertFolderInPrefs(folder)
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
+    /** Atomically removes [folderId] and updates [items] in one DataStore transaction. */
+    suspend fun deleteFolderAndSetPixelHomeLayout(folderId: String, items: List<PixelGridItem>) {
+        context.dataStore.edit { pref ->
+            pref.deleteFolderInPrefs(folderId)
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
+    /** Atomically upserts/deletes multiple folders and updates the Pixel layout in one transaction. */
+    suspend fun updateFoldersAndPixelHomeLayout(
+        upserts: List<Folder>,
+        deleteIds: List<String>,
+        items: List<PixelGridItem>,
+    ) {
+        context.dataStore.edit { pref ->
+            deleteIds.forEach { pref.deleteFolderInPrefs(it) }
+            upserts.forEach { pref.upsertFolderInPrefs(it) }
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(items)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
+    suspend fun setPixelShowAtAGlance(enabled: Boolean) {
+        context.dataStore.edit { pref ->
+            pref[Keys.PIXEL_SHOW_AT_A_GLANCE] = enabled
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            if (current.isNotEmpty()) {
+                val grid = PixelGridSize.fromName(pref[Keys.PIXEL_GRID_SIZE])
+                val reconciled = PixelLayoutEngine.reconcileLayout(current, grid.cols, grid.rows, enabled)
+                pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(reconciled)
+            }
+        }
+    }
+
+    suspend fun setPixelShowSearchBar(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_SHOW_SEARCH_BAR] = enabled }
+    }
+
+    suspend fun setPixelShowHomeLabels(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_SHOW_HOME_LABELS] = enabled }
+    }
+
+    suspend fun setPixelShowDockLabels(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_SHOW_DOCK_LABELS] = enabled }
+    }
+
+    suspend fun setPixelShowSuggestedApps(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_SHOW_SUGGESTED_APPS] = enabled }
+    }
+
+    suspend fun setPixelSwipeDownShade(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_SWIPE_DOWN_SHADE] = enabled }
+    }
+
+    suspend fun addPixelApp(appKey: String, preferredPage: Int = 0) {
+        context.dataStore.edit { pref ->
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            val grid = PixelGridSize.fromName(pref[Keys.PIXEL_GRID_SIZE])
+            val atAGlance = pref[Keys.PIXEL_SHOW_AT_A_GLANCE] ?: true
+            val placement = PixelLayoutEngine.findFirstEmptyCell(
+                items = current,
+                startPage = preferredPage,
+                spanX = 1,
+                spanY = 1,
+                cols = grid.cols,
+                rows = grid.rows,
+                atAGlanceEnabled = atAGlance,
+            )
+            val updated = current + PixelGridItem(
+                type = PixelItemType.APP,
+                page = placement.page,
+                row = placement.row,
+                col = placement.col,
+                appKey = appKey,
+            )
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
+    suspend fun addPixelWidget(widgetId: Int, spanX: Int, spanY: Int, preferredPage: Int = 0) {
+        if (widgetId <= 0) return
+        context.dataStore.edit { pref ->
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            val grid = PixelGridSize.fromName(pref[Keys.PIXEL_GRID_SIZE])
+            val atAGlance = pref[Keys.PIXEL_SHOW_AT_A_GLANCE] ?: true
+            val clampedSpanX = spanX.coerceIn(1, grid.cols)
+            val placement = PixelLayoutEngine.findFirstEmptyCell(
+                items = current,
+                startPage = preferredPage,
+                spanX = clampedSpanX,
+                spanY = spanY,
+                cols = grid.cols,
+                rows = grid.rows,
+                atAGlanceEnabled = atAGlance,
+            )
+            val maxSpanY = (grid.rows - PixelLayoutEngine.reservedTopRows(placement.page, atAGlance)).coerceAtLeast(1)
+            val updated = current + PixelGridItem(
+                type = PixelItemType.WIDGET,
+                page = placement.page,
+                row = placement.row,
+                col = placement.col,
+                spanX = clampedSpanX,
+                spanY = spanY.coerceIn(1, maxSpanY),
+                widgetId = widgetId,
+            )
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+        }
+    }
+
+    suspend fun removePixelItem(itemId: String) {
+        context.dataStore.edit { pref ->
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            val updated = current.filterNot { it.id == itemId }
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
+        }
+    }
+
+    suspend fun addPixelWidgetToStack(targetItemId: String, widgetId: Int) {
+        if (widgetId <= 0) return
+        context.dataStore.edit { pref ->
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            val updated = PixelLayoutEngine.addWidgetIdToStack(current, targetItemId, widgetId)
+            if (updated != null) {
+                pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
+                pref[Keys.PIXEL_LAYOUT_INITIALIZED] = true
+            }
+        }
+    }
+
+    suspend fun removePixelWidgetById(widgetId: Int) {
+        context.dataStore.edit { pref ->
+            val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
+            val updated = PixelLayoutEngine.removeWidgetById(current, widgetId)
+            pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(updated)
+        }
+    }
+
+    suspend fun resetPixelLayout() {
+        context.dataStore.edit { pref ->
+            pref.remove(Keys.PIXEL_HOME_LAYOUT)
+            pref[Keys.PIXEL_LAYOUT_INITIALIZED] = false
+        }
     }
 
     private val EXCLUDED_BACKUP_KEYS = setOf(
@@ -1048,6 +1325,20 @@ class Prefs(private val context: Context) {
             } else {
                 prefs[Keys.WIDGET_IDS] = remainingIds.joinToString(",")
                 prefs[Keys.WIDGET_ID] = remainingIds.first()
+            }
+
+            // Also strip any dead widget items inside Pixel Home Layout after backup restore
+            val rawPixel = prefs[Keys.PIXEL_HOME_LAYOUT]
+            if (!rawPixel.isNullOrBlank()) {
+                val decoded = PixelLayoutEngine.decode(rawPixel)
+                val sanitized = decoded.filter { item ->
+                    item.type != PixelItemType.WIDGET || (
+                        item.widgetId > 0 && runCatching {
+                            appWidgetManager?.getAppWidgetInfo(item.widgetId) != null
+                        }.getOrDefault(false)
+                    )
+                }
+                prefs[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(sanitized)
             }
         }
         return count

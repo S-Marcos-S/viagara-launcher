@@ -10,7 +10,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url = uri("https://www.jitpack.io") }
+        exclusiveContent {
+            forRepository {
+                maven { url = uri("https://www.jitpack.io") }
+            }
+            filter {
+                includeGroup("com.github.aptabase")
+            }
+        }
     }
 }
 

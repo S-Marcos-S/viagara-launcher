@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="icon_picker_no_packs">Nenhum pacote de ícones instalado. Instale um pacote pelo F-Droid ou escolha uma imagem da galeria.</string>
+    <string name="settings_search_source_play_store">F-Droid</string>
+    <string name="settings_search_source_play_store_detail">Sugerir busca de aplicativos de código aberto no F-Droid</string>
+    <string name="search_action_play_store">F-Droid</string>
+    <string name="search_play_store_prompt">Pesquisar “%1$s” no F-Droid</string>
+    <string name="search_play_store_detail">Encontrar aplicativos de código aberto no F-Droid</string>
+    <string name="pixel_search_store">F-Droid</string>
+</resources>

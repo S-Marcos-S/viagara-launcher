@@ -708,7 +708,7 @@ fun CreateAgendaSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Rollover (Adiar se não concluída)
+                // Rollover (postpone to next day if uncompleted)
                 if (selectedActivityType == AgendaActivityType.TASK) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -722,7 +722,7 @@ fun CreateAgendaSheet(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Se não concluída até o fim do dia, transfere para hoje",
+                                text = "Se não concluída até o fim do dia, transfere para o dia seguinte",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

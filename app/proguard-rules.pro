@@ -21,6 +21,12 @@
 -keep class dev.viagaralauncher.root.IShizukuShellService$** { *; }
 -keep class rikka.shizuku.** { *; }
 
+# Privileged audio visualizer daemon launched via app_process64 directly from the installed APK.
+-keep class dev.viagaralauncher.visualizer.AudioVisualizerDaemon {
+    public static void main(java.lang.String[]);
+    *;
+}
+
 # SystemUi falls back to reflection into StatusBarManager on pre-Android-12
 # builds; keep the call site legible in crash reports.
 -keepattributes SourceFile,LineNumberTable

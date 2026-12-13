@@ -15,6 +15,7 @@ import android.os.SystemClock
 import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.notification.NotificationBus
 import dev.viagaralauncher.notification.NotificationMessage
+import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
 
 class NowPlayingListenerService : NotificationListenerService() {
 
@@ -48,6 +49,7 @@ class NowPlayingListenerService : NotificationListenerService() {
             attachTo(sessionManager.getActiveSessions(componentName))
         } catch (e: SecurityException) {
             NowPlayingBus.update(null)
+            NowPlayingAppWidgetProvider.syncFromBus(this)
         }
         refreshNotifications()
     }
@@ -58,6 +60,7 @@ class NowPlayingListenerService : NotificationListenerService() {
         runCatching { sessionManager.removeOnActiveSessionsChangedListener(sessionsListener) }
         detach()
         NowPlayingBus.update(null)
+        NowPlayingAppWidgetProvider.syncFromBus(this)
         NotificationBus.updateNotifications(emptyList())
     }
 
@@ -239,6 +242,7 @@ class NowPlayingListenerService : NotificationListenerService() {
         val state = controller?.playbackState
         if (controller == null || !isLive(state)) {
             NowPlayingBus.update(null)
+            NowPlayingAppWidgetProvider.syncFromBus(this)
             return
         }
 
@@ -247,6 +251,7 @@ class NowPlayingListenerService : NotificationListenerService() {
         val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         if (title.isBlank() && artist.isBlank()) {
             NowPlayingBus.update(null)
+            NowPlayingAppWidgetProvider.syncFromBus(this)
             return
         }
 
@@ -269,6 +274,7 @@ class NowPlayingListenerService : NotificationListenerService() {
                 lastUpdateTime = lastUpdateTime,
             )
         )
+        NowPlayingAppWidgetProvider.syncFromBus(this)
     }
 
     /** Playing, paused or buffering counts; stopped, errored or idle does not. */

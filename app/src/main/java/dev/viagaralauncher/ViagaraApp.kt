@@ -63,7 +63,17 @@ class ViagaraApp : Application() {
         iconPackRepository = IconPackRepository(this)
         widgetHost = ViagaraAppWidgetHost(this, HOST_ID)
         dev.viagaralauncher.backup.BackupAlarmReceiver.schedulePeriodicCheck(this)
-        dev.viagaralauncher.wallpaper.WallpaperCheckAlarmReceiver.scheduleNextCheck(this)
+        appScope.launch {
+            val dailyEnabled = prefs.autoDailyWallpaperEnabled.first()
+            val notifEnabled = prefs.wallpaperNotificationsEnabled.first()
+            if (dailyEnabled) {
+                dev.viagaralauncher.wallpaper.WallpaperCheckAlarmReceiver.scheduleDailyChange(this@ViagaraApp)
+            }
+            if (dailyEnabled || notifEnabled) {
+                dev.viagaralauncher.wallpaper.WallpaperSyncWorker.schedule(this@ViagaraApp)
+            }
+        }
+        dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, appScope)
         dev.viagaralauncher.battery.AdvancedDrainTracker.getInstance(this).start()
         if (dev.viagaralauncher.battery.DrainNotificationManager.isNotificationEnabled(this)) {
             dev.viagaralauncher.battery.DrainNotificationManager.getInstance(this).startNotification()

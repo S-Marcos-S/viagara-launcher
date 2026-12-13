@@ -84,6 +84,7 @@ private val LightColors = lightColorScheme(
 )
 
 val LocalGlassThemeActive = compositionLocalOf { false }
+val LocalOledThemeActive = compositionLocalOf { false }
 val LocalActiveThemeId = compositionLocalOf { "system_dynamic" }
 
 @Composable
@@ -93,6 +94,7 @@ fun ViagaraTheme(
     content: @Composable () -> Unit,
 ) {
     val isGlassThemeActive = activeThemeId == "glass"
+    val isOledThemeActive = activeThemeId == "oled_black"
     val darkTheme = when (activeThemeId) {
         "oled_black", "dark_modern" -> true
         "light_clean" -> false
@@ -258,6 +260,7 @@ fun ViagaraTheme(
     )
     CompositionLocalProvider(
         LocalGlassThemeActive provides isGlassThemeActive,
+        LocalOledThemeActive provides isOledThemeActive,
         LocalActiveThemeId provides activeThemeId,
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, content = content)
@@ -268,12 +271,14 @@ fun ViagaraTheme(
  * Calculates a rich frosted-glass surface color tinted with the active
  * dynamic Monet color (Material You theme), ensuring dialogs and floating surfaces
  * feel deeply integrated with the user's wallpaper rather than appearing as flat neutral grey.
+ * In OLED Black theme, returns pure opaque [Color.Black] with zero transparency.
  */
 @Composable
 fun dynamicSurfaceColor(
     alpha: Float = 0.90f,
     tintFraction: Float = 0.12f,
 ): Color {
+    if (LocalOledThemeActive.current) return Color.Black
     val colorScheme = MaterialTheme.colorScheme
     return lerp(colorScheme.surfaceContainerHigh, colorScheme.primary, tintFraction).copy(alpha = alpha)
 }
@@ -286,6 +291,7 @@ fun dynamicBorderColor(
     alpha: Float = 0.35f,
     tintFraction: Float = 0.40f,
 ): Color {
+    if (LocalOledThemeActive.current) return Color(0xFF262626)
     val colorScheme = MaterialTheme.colorScheme
     return lerp(colorScheme.outlineVariant, colorScheme.primary, tintFraction).copy(alpha = alpha)
 }

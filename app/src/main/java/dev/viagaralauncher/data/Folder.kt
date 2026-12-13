@@ -52,7 +52,7 @@ internal fun foldersFromJson(json: String?): List<Folder> {
             val appsArray = obj.optJSONArray("apps") ?: JSONArray()
             Folder(
                 id = id,
-                name = obj.optString("name", "Folder"),
+                name = obj.optString("name", ""),
                 apps = (0 until appsArray.length()).mapNotNull { appsArray.optString(it).takeIf(String::isNotBlank) },
                 icon = obj.optString("icon").takeIf { it.isNotBlank() },
             )

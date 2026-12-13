@@ -53,7 +53,6 @@ class AgendaBackupRestoreTest {
         )
         val settings = AgendaRepository.AgendaSettingsSnapshot(
             hideRecurring = true,
-            showSaints = false,
             showHolidays = true,
             showCompletedInline = false
         )
@@ -91,7 +90,6 @@ class AgendaBackupRestoreTest {
 
         assertNotNull(snapshot.settings)
         assertTrue(snapshot.settings!!.hideRecurring)
-        assertFalse(snapshot.settings!!.showSaints)
         assertTrue(snapshot.settings!!.showHolidays)
         assertFalse(snapshot.settings!!.showCompletedInline)
     }

@@ -263,4 +263,19 @@ class DailyWallpaperTest {
         val targetAspect = targetW.toFloat() / targetH.toFloat()
         assertTrue(kotlin.math.abs(screenAspect - targetAspect) < 0.005f)
     }
+
+    @Test
+    fun `calculateNextMidnightMs is within next 24 hours at midnight`() {
+        val midnight = WallpaperCheckAlarmReceiver.calculateNextMidnightMs()
+        val now = System.currentTimeMillis()
+
+        assertTrue(midnight > now)
+        assertTrue(midnight - now <= 24 * 60 * 60 * 1000L + 5000L)
+
+        val cal = Calendar.getInstance().apply { timeInMillis = midnight }
+        assertEquals(0, cal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(0, cal.get(Calendar.MINUTE))
+        assertEquals(0, cal.get(Calendar.SECOND))
+        assertEquals(0, cal.get(Calendar.MILLISECOND))
+    }
 }

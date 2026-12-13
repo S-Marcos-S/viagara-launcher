@@ -132,7 +132,6 @@ private enum class AgendaFilter(val label: String) {
     EVENT("Eventos"),
     NOTE("Notas"),
     BIRTHDAY("Aniversários"),
-    SAINTS("Santos"),
     COMPLETED("Concluídas")
 }
 
@@ -259,7 +258,7 @@ fun AgendaBottomSheet(
 
     val searchableCalendarInfos = remember(isSearchOpen, today) {
         if (isSearchOpen) {
-            AgendaCalendarInfoRepository.getAllSearchableCalendarInfos(context, today.year)
+            AgendaCalendarInfoRepository.getAllSearchableCalendarInfos(today.year)
         } else {
             emptyList()
         }
@@ -326,7 +325,7 @@ fun AgendaBottomSheet(
     }
 
     val filteredActivities = remember(allOccurrences, completedActivities, selectedFilter, showCompletedInline, today, futureLimit) {
-        val inlineCompleted = if (showCompletedInline && selectedFilter != AgendaFilter.COMPLETED && selectedFilter != AgendaFilter.SAINTS) {
+        val inlineCompleted = if (showCompletedInline && selectedFilter != AgendaFilter.COMPLETED) {
             completedActivities.filter { comp ->
                 val d = parseLocalDateSafe(comp.date)
                 d != null && !d.isBefore(today) && !d.isAfter(futureLimit)
@@ -341,7 +340,6 @@ fun AgendaBottomSheet(
             AgendaFilter.EVENT -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.EVENT }
             AgendaFilter.NOTE -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.NOTE }
             AgendaFilter.BIRTHDAY -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.BIRTHDAY }
-            AgendaFilter.SAINTS -> emptyList()
             AgendaFilter.COMPLETED -> completedActivities
         }
         combined
@@ -349,13 +347,11 @@ fun AgendaBottomSheet(
 
     val calendarInfoByDate = remember(today, selectedFilter) {
         val map = sortedMapOf<LocalDate, List<AgendaHolidayInfo>>()
-        if (selectedFilter == AgendaFilter.ALL || selectedFilter == AgendaFilter.SAINTS) {
+        if (selectedFilter == AgendaFilter.ALL) {
             var d = today
             while (!d.isAfter(futureLimit)) {
                 val infos = AgendaCalendarInfoRepository.getAllInfoForDate(
-                    context = context,
                     date = d,
-                    includeSaints = true,
                     includeHolidays = true
                 )
                 if (infos.isNotEmpty()) {
@@ -929,7 +925,7 @@ fun AgendaBottomSheet(
                                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 88.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        if (selectedFilter != AgendaFilter.COMPLETED && selectedFilter != AgendaFilter.SAINTS) {
+                                        if (selectedFilter != AgendaFilter.COMPLETED) {
                                             item(key = "new_event_row") {
                                                 NewAgendaEventRow(
                                                     onClick = {
@@ -1073,9 +1069,9 @@ fun AgendaBottomSheet(
         )
     }
 
-    // Catholic Saint / Holiday / Commemorative Date Info Dialog
+    // Holiday / Commemorative Date Info Dialog
     selectedHolidayInfo?.let { info ->
-        SaintInfoDialog(
+        CalendarInfoDialog(
             info = info,
             onDismiss = { selectedHolidayInfo = null }
         )
@@ -1380,13 +1376,11 @@ private fun CalendarInfoRow(
     dateLabel: String? = null
 ) {
     val accentColor = when (info.type) {
-        AgendaHolidayType.SAINT -> Color(0xFFFFA000)
         AgendaHolidayType.NATIONAL -> Color(0xFFE53935)
         AgendaHolidayType.COMMEMORATIVE -> Color(0xFFFF9800)
     }
 
     val typeLabel = when (info.type) {
-        AgendaHolidayType.SAINT -> stringResource(R.string.agenda_saint_badge)
         AgendaHolidayType.NATIONAL -> stringResource(R.string.agenda_national_holiday_badge)
         AgendaHolidayType.COMMEMORATIVE -> stringResource(R.string.agenda_commemorative_badge)
     }

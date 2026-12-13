@@ -1,68 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.agenda
 
-import android.content.Context
-import dev.viagaralauncher.R
-import org.json.JSONArray
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 /**
- * Provides Catholic Saints (from raw/saints_data.json), Brazilian National Holidays,
- * and Commemorative Dates, matching Big Calendar's HolidayRepository and saints dataset.
+ * Provides Brazilian National Holidays and Commemorative Dates,
+ * matching Big Calendar's HolidayRepository.
  */
 object AgendaCalendarInfoRepository {
 
-    private val MONTH_DAY_FORMATTER = DateTimeFormatter.ofPattern("MM-dd")
-
-    @Volatile
-    private var cachedSaintsByMonthDay: Map<String, List<AgendaHolidayInfo>>? = null
-
     private val cachedHolidaysByYear = mutableMapOf<Int, Map<String, List<AgendaHolidayInfo>>>()
-
-    fun getSaintsByMonthDay(context: Context): Map<String, List<AgendaHolidayInfo>> {
-        cachedSaintsByMonthDay?.let { return it }
-
-        return synchronized(this) {
-            cachedSaintsByMonthDay?.let { return it }
-            val loaded = runCatching {
-                context.resources.openRawResource(R.raw.saints_data).use { inputStream ->
-                    parseSaintsJson(inputStream.bufferedReader().readText())
-                }
-            }.getOrDefault(emptyMap())
-            cachedSaintsByMonthDay = loaded
-            loaded
-        }
-    }
-
-    internal fun parseSaintsJson(jsonString: String): Map<String, List<AgendaHolidayInfo>> {
-        val result = mutableMapOf<String, MutableList<AgendaHolidayInfo>>()
-        val jsonArray = JSONArray(jsonString)
-        for (i in 0 until jsonArray.length()) {
-            val obj = jsonArray.optJSONObject(i) ?: continue
-            val name = obj.optString("name", "").trim()
-            val date = obj.optString("date", "").trim() // MM-dd
-            if (name.isEmpty() || date.isEmpty()) continue
-            val summary = if (obj.isNull("summary")) null else obj.optString("summary", "").takeIf { it.isNotBlank() && it != "null" }
-            val wiki = if (obj.isNull("wikipediaLink")) null else obj.optString("wikipediaLink", "").takeIf { it.isNotBlank() && it != "null" }
-
-            val saint = AgendaHolidayInfo(
-                name = name,
-                date = date,
-                type = AgendaHolidayType.SAINT,
-                summary = summary,
-                wikipediaLink = wiki
-            )
-            result.getOrPut(date) { mutableListOf() }.add(saint)
-        }
-        return result
-    }
-
-    fun getSaintsForDate(context: Context, date: LocalDate): List<AgendaHolidayInfo> {
-        val key = date.format(MONTH_DAY_FORMATTER)
-        return getSaintsByMonthDay(context)[key].orEmpty()
-    }
 
     fun getHolidaysAndCommemorativesForDate(date: LocalDate): List<AgendaHolidayInfo> {
         val yearMap = synchronized(cachedHolidaysByYear) {
@@ -75,32 +23,25 @@ object AgendaCalendarInfoRepository {
     }
 
     fun getAllInfoForDate(
-        context: Context,
         date: LocalDate,
-        includeSaints: Boolean = true,
         includeHolidays: Boolean = true
     ): List<AgendaHolidayInfo> {
-        val list = mutableListOf<AgendaHolidayInfo>()
-        if (includeHolidays) {
-            list.addAll(getHolidaysAndCommemorativesForDate(date))
+        return if (includeHolidays) {
+            getHolidaysAndCommemorativesForDate(date)
+        } else {
+            emptyList()
         }
-        if (includeSaints) {
-            list.addAll(getSaintsForDate(context, date))
-        }
-        return list
     }
 
     /**
-     * Returns all Catholic saints, national holidays, and commemorative dates across [baseYear]
+     * Returns all national holidays and commemorative dates across [baseYear]
      * and `[baseYear] + 1` for full-agenda search matching Big Calendar's SearchService.
      */
-    fun getAllSearchableCalendarInfos(context: Context, baseYear: Int): List<AgendaHolidayInfo> {
-        val holidays = getNationalHolidays(baseYear) +
+    fun getAllSearchableCalendarInfos(baseYear: Int): List<AgendaHolidayInfo> {
+        return getNationalHolidays(baseYear) +
             getNationalHolidays(baseYear + 1) +
             getCommemorativeDates(baseYear) +
             getCommemorativeDates(baseYear + 1)
-        val saints = getSaintsByMonthDay(context).values.flatten()
-        return holidays + saints
     }
 
     internal fun getNationalHolidays(year: Int): List<AgendaHolidayInfo> {

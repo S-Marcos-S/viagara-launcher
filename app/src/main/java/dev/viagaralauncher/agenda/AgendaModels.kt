@@ -244,14 +244,13 @@ data class AgendaActivity(
 
 enum class AgendaHolidayType {
     NATIONAL,
-    COMMEMORATIVE,
-    SAINT
+    COMMEMORATIVE
 }
 
 @Immutable
 data class AgendaHolidayInfo(
     val name: String,
-    val date: String, // "yyyy-MM-dd" or "MM-dd"
+    val date: String, // "yyyy-MM-dd"
     val type: AgendaHolidayType,
     val summary: String? = null,
     val wikipediaLink: String? = null

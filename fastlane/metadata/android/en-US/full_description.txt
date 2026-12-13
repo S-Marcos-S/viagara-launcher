@@ -1,7 +1,16 @@
-Viagara Launcher is a minimal, list-based Android home screen, and an open source alternative to Niagara Launcher.
+Viagara Launcher is a fast, privacy-first, open-source Android home screen built with Jetpack Compose and Material You.
 
-The home screen keeps a short list of favourites under a clock and weather widget. Everything else lives in an alphabetical app list you reach by swiping the edge of the screen, with an A-Z scrubber for jumping straight to a letter.
+Choose between a minimalist one-handed list layout with an ergonomic A-Z edge scrubber or a classic Pixel-style grid home screen.
 
-Layout, icon pack, icon and text size, spacing, font and colours are all adjustable, and an optional Now Playing widget shows current media.
+Key features:
+• Two home layouts: one-handed vertical list with curved A-Z scrubber, or customizable Pixel grid workspace.
+• Deep personalization: artistic and minimal clock faces, custom fonts, icon packs, adaptive themed icons, Material You dynamic colors, OLED dark mode, and frosted glass surfaces.
+• Integrated widgets & Now Playing: host any Android widget with zero wasted padding, plus a built-in Now Playing card and interactive agenda widget.
+• Universal Search: instantly search installed apps, contacts, system settings, and the web.
+• Built-in Agenda & Tasks: offline-first tasks, events, reminders, recurrence rules, and local backup/restore.
+• Wallpaper Catalog & Live Wallpapers: browse community FOSS wallpapers, apply video live wallpapers, or enable automatic daily rotation.
+• System & Diagnostics Tools: real-time network speed monitor, battery drain and cycle history, and live process/app inspector (with optional Shizuku or root support).
 
-No ads, no tracking, no network access.
+Privacy first:
+• 100% open source (GPL-3.0-or-later).
+• No ads, no user accounts, and zero telemetry or tracking in the F-Droid edition.

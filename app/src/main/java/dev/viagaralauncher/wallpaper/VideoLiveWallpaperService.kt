@@ -2,7 +2,6 @@
 package dev.viagaralauncher.wallpaper
 
 import android.content.Context
-import android.content.Intent
 import android.media.MediaPlayer
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder

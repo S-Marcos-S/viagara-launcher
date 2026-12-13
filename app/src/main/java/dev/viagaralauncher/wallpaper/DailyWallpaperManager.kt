@@ -16,6 +16,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicBoolean
+
+enum class DailyWallpaperTarget(val id: String) {
+    BOTH("both"),
+    HOME("home"),
+    LOCK("lock");
+
+    companion object {
+        fun fromId(id: String): DailyWallpaperTarget = entries.firstOrNull { it.id == id } ?: BOTH
+    }
+}
 
 object DailyWallpaperManager {
 
@@ -26,6 +37,138 @@ object DailyWallpaperManager {
     val currentWallpaperId: StateFlow<String> = _currentWallpaperId.asStateFlow()
 
     private val advanceMutex = Mutex()
+
+    private val isInternalOperation = AtomicBoolean(false)
+    @Volatile
+    private var lastInternalOperationTimestamp: Long = 0L
+    @Volatile
+    var isLiveWallpaperPickerActive: Boolean = false
+
+    fun markInternalChangeStart() {
+        isInternalOperation.set(true)
+        lastInternalOperationTimestamp = System.currentTimeMillis()
+    }
+
+    fun markInternalChangeEnd() {
+        lastInternalOperationTimestamp = System.currentTimeMillis()
+        isInternalOperation.set(false)
+    }
+
+    fun markLiveWallpaperPickerLaunched() {
+        isLiveWallpaperPickerActive = true
+        lastInternalOperationTimestamp = System.currentTimeMillis()
+    }
+
+    fun onLiveWallpaperReturned(context: Context) {
+        isLiveWallpaperPickerActive = false
+        lastInternalOperationTimestamp = System.currentTimeMillis()
+        CoroutineScope(Dispatchers.IO).launch {
+            recordCurrentWallpaperIds(context)
+        }
+    }
+
+    fun isInternalChangeInProgress(): Boolean {
+        if (isInternalOperation.get()) return true
+        if (isLiveWallpaperPickerActive) return true
+        return (System.currentTimeMillis() - lastInternalOperationTimestamp) < 5000L
+    }
+
+    fun getEffectiveSystemId(context: Context): Int {
+        return runCatching {
+            WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+        }.getOrDefault(-1)
+    }
+
+    fun getEffectiveLockId(context: Context): Int {
+        return runCatching {
+            val wm = WallpaperManager.getInstance(context)
+            val lockId = wm.getWallpaperId(WallpaperManager.FLAG_LOCK)
+            if (lockId > 0) lockId else wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+        }.getOrDefault(-1)
+    }
+
+    suspend fun recordCurrentWallpaperIds(context: Context) = withContext(Dispatchers.IO) {
+        val prefs = Prefs(context)
+        val sysId = getEffectiveSystemId(context)
+        val lockId = getEffectiveLockId(context)
+        if (sysId > 0) prefs.setDailyWallpaperLastSystemId(sysId)
+        if (lockId > 0) prefs.setDailyWallpaperLastLockId(lockId)
+    }
+
+    suspend fun checkExternalWallpaperChanges(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (isInternalChangeInProgress()) {
+            recordCurrentWallpaperIds(context)
+            return@withContext false
+        }
+
+        val prefs = Prefs(context)
+        val isEnabled = prefs.autoDailyWallpaperEnabled.first()
+        if (!isEnabled) return@withContext false
+
+        val stopOnExternal = prefs.dailyWallpaperStopOnExternalChange.first()
+        if (!stopOnExternal) return@withContext false
+
+        val lastSysId = prefs.dailyWallpaperLastSystemId.first()
+        val lastLockId = prefs.dailyWallpaperLastLockId.first()
+
+        val curSys = getEffectiveSystemId(context)
+        val curLock = getEffectiveLockId(context)
+
+        // If no baseline IDs are saved yet, record the current ones as reference
+        if (lastSysId <= 0 && lastLockId <= 0) {
+            if (curSys > 0) prefs.setDailyWallpaperLastSystemId(curSys)
+            if (curLock > 0) prefs.setDailyWallpaperLastLockId(curLock)
+            return@withContext false
+        }
+
+        val target = DailyWallpaperTarget.fromId(prefs.dailyWallpaperTarget.first())
+
+        val sysChanged = (lastSysId > 0 && curSys > 0 && curSys != lastSysId)
+        val lockChanged = (lastLockId > 0 && curLock > 0 && curLock != lastLockId)
+
+        if (!sysChanged && !lockChanged) {
+            return@withContext false
+        }
+
+        when (target) {
+            DailyWallpaperTarget.BOTH -> {
+                if (sysChanged && lockChanged) {
+                    // Both screens changed externally -> disable daily rotation automatically
+                    prefs.setAutoDailyWallpaperEnabled(false)
+                    if (curSys > 0) prefs.setDailyWallpaperLastSystemId(curSys)
+                    if (curLock > 0) prefs.setDailyWallpaperLastLockId(curLock)
+                    return@withContext true
+                } else if (sysChanged) {
+                    // Only home screen changed -> keep daily rotation on lock screen only
+                    prefs.setDailyWallpaperTarget(DailyWallpaperTarget.LOCK.id)
+                    if (curSys > 0) prefs.setDailyWallpaperLastSystemId(curSys)
+                    return@withContext true
+                } else if (lockChanged) {
+                    // Only lock screen changed -> keep daily rotation on home screen only
+                    prefs.setDailyWallpaperTarget(DailyWallpaperTarget.HOME.id)
+                    if (curLock > 0) prefs.setDailyWallpaperLastLockId(curLock)
+                    return@withContext true
+                }
+            }
+            DailyWallpaperTarget.HOME -> {
+                if (sysChanged) {
+                    // Home screen changed externally -> disable daily rotation automatically
+                    prefs.setAutoDailyWallpaperEnabled(false)
+                    if (curSys > 0) prefs.setDailyWallpaperLastSystemId(curSys)
+                    return@withContext true
+                }
+            }
+            DailyWallpaperTarget.LOCK -> {
+                if (lockChanged) {
+                    // Lock screen changed externally -> disable daily rotation automatically
+                    prefs.setAutoDailyWallpaperEnabled(false)
+                    if (curLock > 0) prefs.setDailyWallpaperLastLockId(curLock)
+                    return@withContext true
+                }
+            }
+        }
+        false
+    }
 
     fun isDifferentDay(lastMs: Long, nowMs: Long): Boolean {
         if (lastMs <= 0L) return true
@@ -47,6 +190,8 @@ object DailyWallpaperManager {
 
     fun checkAndAdvanceIfNewDay(context: Context, coroutineScope: CoroutineScope) {
         coroutineScope.launch(Dispatchers.IO) {
+            checkExternalWallpaperChanges(context)
+
             val prefs = Prefs(context)
             val currentId = prefs.dailyWallpaperCurrentId.first().trim()
             if (currentId.isNotBlank()) {
@@ -59,8 +204,13 @@ object DailyWallpaperManager {
             val lastTimestamp = prefs.dailyWallpaperLastTimestamp.first()
             val now = System.currentTimeMillis()
 
-            if (lastTimestamp <= 0L || currentId.isBlank() || isDifferentDay(lastTimestamp, now)) {
+            if (lastTimestamp > 0L && isDifferentDay(lastTimestamp, now)) {
                 advanceToNextWallpaper(context, isUserDislike = false)
+            } else if (lastTimestamp <= 0L) {
+                prefs.setDailyWallpaperLastTimestamp(now)
+                prefetchNextWallpaper(context)
+            } else {
+                prefetchNextWallpaper(context)
             }
         }
     }
@@ -69,14 +219,20 @@ object DailyWallpaperManager {
         val prefs = Prefs(context)
         prefs.setAutoDailyWallpaperEnabled(enabled)
         if (enabled) {
-            val lastTimestamp = prefs.dailyWallpaperLastTimestamp.first()
+            recordCurrentWallpaperIds(context)
+            val now = System.currentTimeMillis()
+            prefs.setDailyWallpaperLastTimestamp(now)
             val currentId = prefs.dailyWallpaperCurrentId.first().trim()
             if (currentId.isNotBlank()) {
                 _currentWallpaperId.value = currentId
             }
-            val now = System.currentTimeMillis()
-            if (lastTimestamp <= 0L || currentId.isBlank() || isDifferentDay(lastTimestamp, now)) {
-                advanceToNextWallpaper(context, isUserDislike = false)
+            WallpaperCheckAlarmReceiver.scheduleDailyChange(context)
+            WallpaperSyncWorker.schedule(context)
+            prefetchNextWallpaper(context)
+        } else {
+            WallpaperCheckAlarmReceiver.cancelDailyChange(context)
+            if (!prefs.wallpaperNotificationsEnabled.first()) {
+                WallpaperSyncWorker.cancel(context)
             }
         }
     }
@@ -88,6 +244,7 @@ object DailyWallpaperManager {
             val prefs = Prefs(context)
             prefs.setDailyWallpaperCurrentId(trimmed)
             prefs.setDailyWallpaperLastTimestamp(System.currentTimeMillis())
+            recordCurrentWallpaperIds(context)
         }
     }
 
@@ -136,7 +293,14 @@ object DailyWallpaperManager {
         _isChangingWallpaper.value = true
 
         try {
+            checkExternalWallpaperChanges(context)
+
             val prefs = Prefs(context)
+            val isEnabled = prefs.autoDailyWallpaperEnabled.first()
+            if (!isEnabled) {
+                return@withContext false
+            }
+
             var currentId = _currentWallpaperId.value.ifBlank { prefs.dailyWallpaperCurrentId.first() }.trim()
 
             if (isUserDislike && currentId.isNotBlank()) {
@@ -164,10 +328,11 @@ object DailyWallpaperManager {
                 isUserDislike = isUserDislike,
             ) ?: eligible.firstOrNull() ?: return@withContext false
 
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
-            } else {
-                0
+            val target = DailyWallpaperTarget.fromId(prefs.dailyWallpaperTarget.first())
+            val flags = when (target) {
+                DailyWallpaperTarget.BOTH -> WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK
+                DailyWallpaperTarget.HOME -> WallpaperManager.FLAG_SYSTEM
+                DailyWallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
             }
 
             val startEligibleIndex = eligible.indexOfFirst { it.id == candidateItem.id }.coerceAtLeast(0)
@@ -185,7 +350,9 @@ object DailyWallpaperManager {
                     val staticIndex = staticWallpapers.indexOfFirst { it.id == candidate.id }
                     prefs.setDailyWallpaperIndex(if (staticIndex >= 0) staticIndex else targetIndex)
                     prefs.setDailyWallpaperLastTimestamp(System.currentTimeMillis())
+                    recordCurrentWallpaperIds(context)
                     applySuccess = true
+                    prefetchNextWallpaper(context)
                 } else {
                     targetIndex = (targetIndex + 1) % eligible.size
                     attempts++
@@ -196,6 +363,38 @@ object DailyWallpaperManager {
             _isChangingWallpaper.value = false
             advanceMutex.unlock()
         }
+    }
+
+    /**
+     * Pre-downloads the candidate wallpaper for the next scheduled rotation into local disk cache.
+     * This avoids network usage and high latency during midnight execution, saving battery.
+     */
+    suspend fun prefetchNextWallpaper(context: Context): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val prefs = Prefs(context)
+            val isEnabled = prefs.autoDailyWallpaperEnabled.first()
+            if (!isEnabled) return@withContext false
+
+            val catalog = WallpaperRepository.loadCatalog(context)
+            val staticWallpapers = catalog.wallpapers.filter { !it.isLive && it.type != "video" }
+                .ifEmpty { catalog.wallpapers }
+            if (staticWallpapers.isEmpty()) return@withContext false
+
+            val dislikedIds = WallpaperRepository.getDislikedIds(context)
+            val currentId = _currentWallpaperId.value.ifBlank { prefs.dailyWallpaperCurrentId.first() }.trim()
+            val savedIndex = prefs.dailyWallpaperIndex.first()
+
+            val candidateItem = selectNextWallpaper(
+                allStatic = staticWallpapers,
+                dislikedIds = dislikedIds,
+                currentId = currentId,
+                savedIndex = savedIndex,
+                isUserDislike = false,
+            ) ?: staticWallpapers.firstOrNull { it.id !in dislikedIds } ?: return@withContext false
+
+            val file = WallpaperRepository.getCachedOrDownloadFile(context, candidateItem.fullUrl)
+            file != null && file.exists() && file.length() > 0
+        }.getOrDefault(false)
     }
 
     suspend fun handleLike(context: Context): Boolean = withContext(Dispatchers.IO) {

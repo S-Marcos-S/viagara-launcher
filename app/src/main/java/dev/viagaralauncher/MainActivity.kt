@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.os.Bundle
@@ -15,16 +18,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dev.viagaralauncher.data.AppFont
 import dev.viagaralauncher.data.IconShape
+import dev.viagaralauncher.data.IconThemeRepository
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.service.StatusBarFader
 import dev.viagaralauncher.ui.ViagaraNavHost
 import dev.viagaralauncher.ui.common.IconConfig
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.theme.ViagaraTheme
+import dev.viagaralauncher.widget.AgendaListWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -38,6 +44,16 @@ class MainActivity : ComponentActivity() {
     private var homeIntentTick by mutableStateOf(0)
     private var latestHideStatusBar: Boolean? = null
     private var isStatusBarPeekActive: Boolean = false
+
+    private val wallpaperChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (context != null) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkExternalWallpaperChanges(context)
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,10 +110,33 @@ class MainActivity : ComponentActivity() {
             val iconOverrides by app.prefs.iconOverrides.collectAsState(initial = emptyMap())
             val themedIcons by app.prefs.themedIcons.collectAsState(initial = false)
             val themedIconStyle by app.prefs.themedIconStyle.collectAsState(initial = ThemedIconStyle.MATERIAL_YOU)
+            val remoteIconThemeId by app.prefs.remoteIconThemeId.collectAsState(initial = null)
+            remember { IconThemeRepository.ensureLocalLoaded(this@MainActivity); true }
+            val remoteIconThemes by IconThemeRepository.themes.collectAsState()
+            LaunchedEffect(Unit) {
+                IconThemeRepository.refreshCatalog(this@MainActivity, force = false)
+            }
+            val activeRemoteIconTheme = remember(remoteIconThemeId, remoteIconThemes) {
+                remoteIconThemeId?.let { id -> remoteIconThemes.firstOrNull { it.id == id } }
+            }
             val iconShape by app.prefs.iconShape.collectAsState(initial = IconShape.MATERIAL_YOU)
             val activeThemeId by app.prefs.activeThemeId.collectAsState(initial = "system_dynamic")
-            val iconConfig = remember(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape) {
-                IconConfig(iconPackPackage, iconOverrides, themedIcons, themedIconStyle, iconShape)
+            val iconConfig = remember(
+                iconPackPackage,
+                iconOverrides,
+                themedIcons,
+                themedIconStyle,
+                iconShape,
+                activeRemoteIconTheme,
+            ) {
+                IconConfig(
+                    pack = iconPackPackage,
+                    overrides = iconOverrides,
+                    themedIcons = themedIcons,
+                    themedIconStyle = themedIconStyle,
+                    iconShape = iconShape,
+                    remoteIconTheme = activeRemoteIconTheme,
+                )
             }
 
             ViagaraTheme(font = font, activeThemeId = activeThemeId) {
@@ -151,7 +190,11 @@ class MainActivity : ComponentActivity() {
         }
         dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherResume()
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherResume(this)
-        dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
+        if (dev.viagaralauncher.wallpaper.DailyWallpaperManager.isLiveWallpaperPickerActive) {
+            dev.viagaralauncher.wallpaper.DailyWallpaperManager.onLiveWallpaperReturned(this)
+        } else {
+            dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(this, lifecycleScope)
+        }
         dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider.refreshWallpaper(this)
         lifecycleScope.launch(Dispatchers.IO) {
             dev.viagaralauncher.agenda.AgendaRepository(this@MainActivity).performRollover()
@@ -159,6 +202,7 @@ class MainActivity : ComponentActivity() {
             if (dev.viagaralauncher.agenda.AgendaSyncService.isBigCalendarInstalled(this@MainActivity)) {
                 dev.viagaralauncher.agenda.AgendaSyncService(this@MainActivity).syncWithLocalFileWithStatus(notifyBigCalendar = false)
             }
+            IconThemeRepository.refreshCatalog(this@MainActivity, force = false)
         }
     }
 
@@ -236,6 +280,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                wallpaperChangeReceiver,
+                IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         val app = application as ViagaraApp
         app.widgetHost.startListening()
         lifecycleScope.launch(Dispatchers.IO) {
@@ -245,9 +297,18 @@ class MainActivity : ComponentActivity() {
             }
             dev.viagaralauncher.backup.BackupManager.checkAndRunAutoBackup(this@MainActivity, app.prefs)
         }
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Re-bind the built-in Agenda widget once AppWidgetHostViews have mounted so
+            // RemoteViewsService recovers immediately after an in-place launcher update.
+            delay(350L)
+            AgendaListWidgetProvider.notifyDataChanged(this@MainActivity)
+        }
     }
 
     override fun onStop() {
+        runCatching {
+            unregisterReceiver(wallpaperChangeReceiver)
+        }
         (application as ViagaraApp).widgetHost.stopListening()
         // The fader holds a static controller for this window; don't outlive the Activity.
         StatusBarFader.release()

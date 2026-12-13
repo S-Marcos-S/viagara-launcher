@@ -13,38 +13,38 @@ class AgendaSearchServiceTest {
     private val today = LocalDate.of(2026, 6, 1)
 
     @Test
-    fun matchesSaintWithoutAccentsOrCedilla() {
-        val saints = listOf(
+    fun matchesHolidayWithoutAccentsOrCedilla() {
+        val holidays = listOf(
             AgendaHolidayInfo(
-                name = "São Pedro e São Paulo",
-                date = "06-29",
-                type = AgendaHolidayType.SAINT,
-                summary = "Solenidade dos apóstolos"
+                name = "Paixão de Cristo",
+                date = "2026-04-03",
+                type = AgendaHolidayType.NATIONAL,
+                summary = "Sexta-feira Santa"
             ),
             AgendaHolidayInfo(
-                name = "Nossa Senhora da Conceição",
-                date = "12-08",
-                type = AgendaHolidayType.SAINT
+                name = "Dia Nacional de Zumbi e da Consciência Negra",
+                date = "2026-11-20",
+                type = AgendaHolidayType.NATIONAL
             )
         )
 
-        val saintResults = searchService.search(
-            query = "sao pedro",
+        val passionResults = searchService.search(
+            query = "paixao de cristo",
             activeActivities = emptyList(),
             completedActivities = emptyList(),
-            calendarInfos = saints,
+            calendarInfos = holidays,
             today = today
         )
-        assertTrue(saintResults.any { it.title == "São Pedro e São Paulo" })
+        assertTrue(passionResults.any { it.title == "Paixão de Cristo" })
 
-        val conceicaoResults = searchService.search(
-            query = "conceicao",
+        val conscienciaResults = searchService.search(
+            query = "consciencia",
             activeActivities = emptyList(),
             completedActivities = emptyList(),
-            calendarInfos = saints,
+            calendarInfos = holidays,
             today = today
         )
-        assertTrue(conceicaoResults.any { it.title == "Nossa Senhora da Conceição" })
+        assertTrue(conscienciaResults.any { it.title == "Dia Nacional de Zumbi e da Consciência Negra" })
     }
 
     @Test
@@ -134,22 +134,22 @@ class AgendaSearchServiceTest {
             recurrenceRule = "DAILY",
             activityType = AgendaActivityType.TASK
         )
-        val saint = AgendaHolidayInfo(
-            name = "São Pedro",
-            date = "06-29",
-            type = AgendaHolidayType.SAINT
+        val commemorative = AgendaHolidayInfo(
+            name = "Dia dos Namorados",
+            date = "2026-06-12",
+            type = AgendaHolidayType.COMMEMORATIVE
         )
 
         val byDate = searchService.search(
-            query = "29/06",
+            query = "12/06",
             activeActivities = listOf(daily),
             completedActivities = emptyList(),
-            calendarInfos = listOf(saint),
+            calendarInfos = listOf(commemorative),
             today = today
         )
         assertEquals(2, byDate.size)
         val actResult = byDate.filterIsInstance<AgendaSearchService.ResultItem.ActivityResult>().first()
-        assertEquals("daily-1_2026-06-29", actResult.activity.id)
+        assertEquals("daily-1_2026-06-12", actResult.activity.id)
     }
 
     @Test
