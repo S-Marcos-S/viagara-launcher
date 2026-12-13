@@ -1,5 +1,5 @@
-### ✨ Novidades da Versão v0.61.21
+### ✨ Novidades da Versão v0.61.22
 
-- **Reordenação ao Vivo em Pastas:** Segure e arraste qualquer ícone dentro de uma pasta aberta para reposicioná-lo em tempo real com animação elástica e feedback tátil.
-- **Arrastar Contínuo para Fora da Pasta:** Arrastar um ícone para fora fecha a pasta automaticamente sem interromper o gesto, permitindo soltá-lo na tela inicial, dock ou outra pasta.
-- **Abertura Automática de Pastas (500ms):** Mantenha um ícone arrastado sobre qualquer pasta por 500ms para preencher o anel de progresso, abrir a pasta automaticamente e escolher a posição exata.
+- **Pastas Flexíveis Mais Limpas:** Proporção `2×1` com altura rente aos ícones e ícones maiores; pastas sem nome por padrão; nome manual exibido discretamente no topo interno sem descentrar os ícones.
+- **Alça de Canto Permanente:** Arco curvo fino sempre visível no canto da pasta — basta segurar e arrastar direto para redimensionar.
+- **Redimensionamento & Arrasto Polidos:** Removidos badges de proporções e retângulos da grade; arrastar pasta mantém sua proporção real; soltar no destino fixa instantaneamente sem voo desnecessário.

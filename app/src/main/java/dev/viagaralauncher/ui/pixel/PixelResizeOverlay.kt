@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.ui.pixel
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -13,33 +11,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,7 +31,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,15 +54,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.PixelGridSize
-import dev.viagaralauncher.data.PixelItemType
 import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
@@ -91,7 +71,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 
-private fun rubberBandClamp(value: Float, minVal: Float, maxVal: Float, maxOverPx: Float): Float {
+internal fun rubberBandClamp(value: Float, minVal: Float, maxVal: Float, maxOverPx: Float): Float {
     return when {
         value < minVal -> minVal - maxOverPx * tanh((minVal - value) / maxOverPx)
         value > maxVal -> maxVal + maxOverPx * tanh((value - maxVal) / maxOverPx)
@@ -109,65 +89,6 @@ private enum class ResizeHandleKind {
 }
 
 /**
- * Subtle translucent workspace cell grid guides displayed behind the resizing item
- * (HyperOS / ColorOS Flux Home edit mode aesthetic).
- */
-@Composable
-fun PixelResizeGridGuides(
-    visible: Boolean,
-    pageIndex: Int,
-    gridSize: PixelGridSize,
-    showAtAGlance: Boolean,
-    cellW: Float,
-    cellH: Float,
-    layoutItems: List<PixelGridItem>,
-    resizingItemId: String?,
-) {
-    val density = LocalDensity.current
-    AnimatedVisibility(
-        visible = visible && cellW > 0f && cellH > 0f,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(160)),
-        modifier = Modifier
-            .fillMaxSize()
-            .zIndex(2f),
-    ) {
-        val minRow = PixelLayoutEngine.reservedTopRows(pageIndex, showAtAGlance)
-        Box(modifier = Modifier.fillMaxSize()) {
-            for (r in minRow until gridSize.rows) {
-                for (c in 0 until gridSize.cols) {
-                    val occupied = PixelLayoutEngine.isCellOccupied(
-                        items = layoutItems,
-                        page = pageIndex,
-                        row = r,
-                        col = c,
-                        cols = gridSize.cols,
-                        rows = gridSize.rows,
-                        atAGlanceEnabled = showAtAGlance,
-                        ignoreItemId = resizingItemId,
-                    )
-                    if (!occupied) {
-                        Box(
-                            modifier = Modifier
-                                .offset { IntOffset((c * cellW).roundToInt(), (r * cellH).roundToInt()) }
-                                .size(with(density) { cellW.toDp() }, with(density) { cellH.toDp() })
-                                .padding(6.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.05f))
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(16.dp),
-                                ),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
  * Full-page HyperOS 4 / ColorOS Flux Home live morphing resize overlay for both widgets and
  * flexible-size folders.
  *
@@ -176,8 +97,7 @@ fun PixelResizeGridGuides(
  * - Signature bottom-right curved corner arc handle for simultaneous diagonal resizing
  * - 4 sleek frosted edge pill handles with spring grab expansion
  * - Live snapped cell preview + real-time item morphing + haptic detents on every cell step
- * - Floating frosted glass control bar with animated dimension pill (`4x2`, `2x2`),
- *   one-tap folder size presets, and Done button.
+ * - Compact floating frosted glass Done button.
  */
 @Composable
 fun PixelFluxResizeOverlay(
@@ -478,8 +398,8 @@ fun PixelFluxResizeOverlay(
             }
         }
 
-        // Floating Frosted Glass Control Pill (Live Dimension Badge + Folder Size Presets + Done)
-        val controlBarHeightPx = with(density) { 46.dp.toPx() }
+        // Compact floating Done button above/below the resize frame
+        val controlBarHeightPx = with(density) { 44.dp.toPx() }
         val controlBarGapPx = with(density) { 8.dp.toPx() }
         val placeAbove = liveTop - controlBarHeightPx - controlBarGapPx >= minYBound
         val controlBarY = if (placeAbove) {
@@ -492,127 +412,46 @@ fun PixelFluxResizeOverlay(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .offset { IntOffset(0, controlBarY.roundToInt()) }
-                .size(width = with(density) { pageWidthPx.toDp() }, height = 46.dp)
+                .size(width = with(density) { pageWidthPx.toDp() }, height = 44.dp)
                 .padding(horizontal = 8.dp),
         ) {
-            val pillShape = RoundedCornerShape(24.dp)
-            val barContent: @Composable () -> Unit = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            val doneButton: @Composable () -> Unit = {
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onFinish),
                 ) {
-                    // Animated Dimension Counter Pill (e.g. 2x2 / 4x2)
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = frameAccentColor.copy(alpha = 0.18f),
-                    ) {
-                        AnimatedContent(
-                            targetState = "${item.spanX}×${item.spanY}",
-                            transitionSpec = {
-                                (fadeIn(tween(120)) + slideInVertically { it / 2 } + scaleIn(initialScale = 0.85f))
-                                    .togetherWith(fadeOut(tween(90)) + slideOutVertically { -it / 2 } + scaleOut(targetScale = 0.85f))
-                            },
-                            label = "resizeDimensionPill",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) { dimLabel ->
-                            Text(
-                                text = dimLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = frameAccentColor,
-                            )
-                        }
-                    }
-
-                    // Quick HyperOS / ColorOS Flexible Folder Size Presets
-                    if (item.type == PixelItemType.FOLDER) {
-                        val maxY = (gridSize.rows - minRow).coerceAtLeast(1)
-                        val presets = remember(gridSize, maxY) {
-                            listOf(
-                                1 to 1,
-                                2 to 1,
-                                1 to 2,
-                                2 to 2,
-                                3 to 2,
-                                3 to 3,
-                            ).filter { (sx, sy) -> sx <= gridSize.cols && sy <= maxY }
-                        }
-                        presets.forEach { (sx, sy) ->
-                            val isSelected = item.spanX == sx && item.spanY == sy
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) colorScheme.primary else colorScheme.onSurface.copy(alpha = 0.09f),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        currentOnInteraction()
-                                        if (!isSelected) {
-                                            val ok = currentOnCommitResize(item.row, item.col, sx, sy, true)
-                                            if (ok) {
-                                                HapticUtil.tick(view, currentHaptics)
-                                            }
-                                        }
-                                    },
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.pixel_folder_size_preset, sx, sy),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) colorScheme.onPrimary else colorScheme.onSurface,
-                                    fontSize = 11.5.sp,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(Modifier.width(2.dp))
-
-                    // Done Button
-                    Surface(
-                        shape = CircleShape,
-                        color = colorScheme.primary,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .shadow(4.dp, CircleShape)
-                            .clip(CircleShape)
-                            .clickable(onClick = onFinish),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.Check,
-                                contentDescription = stringResource(R.string.action_done),
-                                tint = colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = stringResource(R.string.action_done),
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 
             if (isGlassActive) {
-                val barCornerPx = with(density) { 24.dp.toPx() }
+                val barCornerPx = with(density) { 19.dp.toPx() }
                 GlassSurface(
                     cornerPx = barCornerPx,
                     style = GlassStyle.DIALOG,
                     tintOpacity = if (isDark) 52 else 60,
                     surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
-                    modifier = Modifier.clip(pillShape),
+                    modifier = Modifier.clip(CircleShape),
                 ) {
-                    barContent()
+                    doneButton()
                 }
             } else {
                 Surface(
-                    shape = pillShape,
+                    shape = CircleShape,
                     color = dynamicSurfaceColor(alpha = 0.94f),
                     border = BorderStroke(1.dp, dynamicBorderColor(alpha = 0.25f)),
                     tonalElevation = 8.dp,
                     shadowElevation = 6.dp,
                 ) {
-                    barContent()
+                    doneButton()
                 }
             }
         }

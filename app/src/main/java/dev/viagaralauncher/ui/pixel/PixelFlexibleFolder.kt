@@ -19,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -65,10 +67,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.PixelGridItem
@@ -117,11 +121,16 @@ fun PixelFlexibleFolderTile(
     isDropTarget: Boolean,
     springLoadProgress: Float = 0f,
     hapticsEnabled: Boolean,
+    showPermanentResizeHandle: Boolean = false,
+    isDirectResizing: Boolean = false,
+    onDirectResizeStart: () -> Unit = {},
+    onDirectResizeDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
+    onDirectResizeEnd: () -> Unit = {},
     onBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
     onHoldingAnyChanged: (Boolean) -> Unit,
     onOpenFolder: (androidx.compose.ui.geometry.Rect) -> Unit,
     onLaunchApp: (AppInfo, Rect?) -> Unit,
-    onDragStarted: (Offset) -> Unit,
+    onDragStarted: (pointerInWin: Offset, widthPx: Float, heightPx: Float, grabOffsetFromCenter: Offset) -> Unit,
     onDragEnded: () -> Unit,
     onLongPressMenu: () -> Unit,
     modifier: Modifier = Modifier,
@@ -177,112 +186,15 @@ fun PixelFlexibleFolderTile(
     val currentOnHoldingAnyChanged by rememberUpdatedState(onHoldingAnyChanged)
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
 
-    if (!isExpanded) {
-        // Compact 1x1 folder tile
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = modifier
-                .fillMaxSize()
-                .onGloballyPositioned { coords ->
-                    val win = coords.boundsInWindow()
-                    rootBounds = win
-                    currentOnBoundsChanged(win)
-                }
-                .pointerInput(item.id, folder.id) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val outcome = awaitLongPressOutcome(
-                            down = down,
-                            longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
-                            touchSlop = viewConfig.touchSlop,
-                            pass = PointerEventPass.Main,
-                        )
-                        when (outcome) {
-                            TileGestureOutcome.TAP -> {
-                                currentOnOpenFolder(rootBounds)
-                                return@awaitEachGesture
-                            }
-                            TileGestureOutcome.MOVED -> return@awaitEachGesture
-                            TileGestureOutcome.LONG_PRESS -> Unit
-                        }
-                        HapticUtil.tick(view, currentHaptics)
-                        isHolding = true
-                        currentOnHoldingAnyChanged(true)
-                        var maxDist = 0f
-                        var handedOff = false
-                        var endedCleanly = false
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    endedCleanly = true
-                                    isHolding = false
-                                    currentOnHoldingAnyChanged(false)
-                                    if (handedOff) currentOnDragEnded() else currentOnLongPressMenu()
-                                    break
-                                }
-                                val dist = (change.position - down.position).getDistance()
-                                if (dist > maxDist) maxDist = dist
-                                change.consume()
-                                if (maxDist >= dragThresholdPx) {
-                                    handedOff = true
-                                    endedCleanly = true
-                                    isHolding = false
-                                    currentOnHoldingAnyChanged(false)
-                                    currentOnDragStarted(
-                                        Offset(
-                                            rootBounds.left + change.position.x,
-                                            rootBounds.top + change.position.y,
-                                        ),
-                                    )
-                                    break
-                                }
-                            }
-                        } finally {
-                            isHolding = false
-                            currentOnHoldingAnyChanged(false)
-                            if (!endedCleanly && handedOff) currentOnDragEnded()
-                        }
-                    }
-                }
-                .padding(horizontal = 2.dp, vertical = 2.dp),
-        ) {
-            PixelFolderIcon(
-                folder = folder,
-                appsByKey = appsByKey,
-                sizeDp = iconSizeDp.coerceIn(36, 96),
-                hasNotification = anyHasNotification,
-                isDropTarget = isDropTarget,
-                springLoadProgress = springLoadProgress,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = containerScale
-                    scaleY = containerScale
-                },
-            )
-            if (showLabel) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = folder.name,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
-                        lineHeight = 13.sp,
-                        shadow = textShadow,
-                    ),
-                    color = labelColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-        return
-    }
-
-    // Expanded HyperOS / ColorOS Flux Flexible Folder (2x1, 1x2, 2x2, 3x2, 3x3, 4x2, ...)
+    val isHorizontalStrip = item.spanY == 1 && item.spanX > 1
+    val hasManualName = folder.name.isNotBlank()
+    val clampedCompactIconDp = iconSizeDp.coerceIn(36, 96)
     val cornerRadius by animateDpAsState(
-        targetValue = if (item.spanX == 1 || item.spanY == 1) 24.dp else 26.dp,
+        targetValue = when {
+            isHorizontalStrip -> 20.dp
+            item.spanX == 1 || item.spanY == 1 -> 22.dp
+            else -> 26.dp
+        },
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
         label = "folderCornerRadius",
     )
@@ -291,186 +203,370 @@ fun PixelFlexibleFolderTile(
     val useGlass = isGlassActive || (iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.GLASS)
     val glassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0.35f) }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    // Persistent root container so the permanent corner resize handle survives 1x1 <-> 2x1 <-> 2x2 morphs mid-drag
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coords ->
                 val win = coords.boundsInWindow()
                 rootBounds = win
                 currentOnBoundsChanged(win)
-            }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            },
     ) {
-        val cardModifier = Modifier
-            .weight(1f)
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = containerScale
-                scaleY = containerScale
-            }
-            .clip(folderShape)
-            .then(
-                if (isDropTarget) {
-                    Modifier.border(2.dp, colorScheme.primary, folderShape)
-                } else {
-                    Modifier
-                },
-            )
-            // Intercept long-press/drag cleanly while letting quick taps reach individual direct-launch icons
-            .pointerInput(item.id, folder.id, item.spanX, item.spanY) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val outcome = awaitLongPressOutcome(
-                        down = down,
-                        longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
-                        touchSlop = viewConfig.touchSlop,
-                        pass = PointerEventPass.Initial,
-                    )
-                    if (outcome != TileGestureOutcome.LONG_PRESS) return@awaitEachGesture
+        val (stripCols, _) = computeFlexibleFolderGrid(item.spanX, item.spanY)
+        val availStripInnerWidthDp = (maxWidth.value - 6f - 12f).coerceAtLeast(36f)
+        val stripTargetIconDp = minOf(
+            (availStripInnerWidthDp / stripCols) * 0.90f,
+            iconSizeDp.coerceIn(36, 76).toFloat() * 0.96f,
+        ).toInt().coerceAtLeast(32)
+        val stripExtraHeightDp = if (hasManualName) 22 else 10
+        val stripLabelSpacerDp = if (showLabel) 16.dp else 0.dp
+        val maxStripCardHeight = (maxHeight - stripLabelSpacerDp - 4.dp).coerceAtLeast(42.dp)
+        // Tight pill height hugging the icon height with minimal ~5dp top/bottom margins (or room for inner top title)
+        val stripCardHeight = (stripTargetIconDp + stripExtraHeightDp).dp.coerceAtMost(maxStripCardHeight)
 
-                    HapticUtil.tick(view, currentHaptics)
-                    isHolding = true
-                    currentOnHoldingAnyChanged(true)
-                    var maxDist = 0f
-                    var handedOff = false
-                    var endedCleanly = false
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            event.changes.forEach { it.consume() }
-                            if (!change.pressed) {
-                                endedCleanly = true
-                                isHolding = false
-                                currentOnHoldingAnyChanged(false)
-                                if (handedOff) currentOnDragEnded() else currentOnLongPressMenu()
-                                break
-                            }
-                            val dist = (change.position - down.position).getDistance()
-                            if (dist > maxDist) maxDist = dist
-                            if (maxDist >= dragThresholdPx) {
-                                handedOff = true
-                                endedCleanly = true
-                                isHolding = false
-                                currentOnHoldingAnyChanged(false)
-                                currentOnDragStarted(
-                                    Offset(
-                                        rootBounds.left + change.position.x,
-                                        rootBounds.top + change.position.y,
-                                    ),
-                                )
-                                break
-                            }
-                        }
-                    } finally {
-                        isHolding = false
-                        currentOnHoldingAnyChanged(false)
-                        if (!endedCleanly && handedOff) currentOnDragEnded()
-                    }
-                }
-            }
-
-        val gridInnerContent: @Composable () -> Unit = {
-            AnimatedContent(
-                targetState = item.spanX to item.spanY,
-                transitionSpec = {
-                    (fadeIn(tween(170)) + scaleIn(
-                        initialScale = 0.90f,
-                        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
-                    )).togetherWith(
-                        fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
-                    )
-                },
-                label = "flexibleFolderGridMorph",
+        if (!isExpanded) {
+            // Compact 1x1 folder tile
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(folder.id) {
-                        // Tapping empty space inside the expanded folder opens the full folder popup
+                    .pointerInput(item.id, folder.id) {
                         awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = true)
+                            val down = awaitFirstDown(requireUnconsumed = false)
                             val outcome = awaitLongPressOutcome(
                                 down = down,
                                 longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
                                 touchSlop = viewConfig.touchSlop,
                                 pass = PointerEventPass.Main,
                             )
-                            if (outcome == TileGestureOutcome.TAP) {
-                                currentOnOpenFolder(rootBounds)
+                            when (outcome) {
+                                TileGestureOutcome.TAP -> {
+                                    currentOnOpenFolder(rootBounds)
+                                    return@awaitEachGesture
+                                }
+                                TileGestureOutcome.MOVED -> return@awaitEachGesture
+                                TileGestureOutcome.LONG_PRESS -> Unit
+                            }
+                            HapticUtil.tick(view, currentHaptics)
+                            isHolding = true
+                            currentOnHoldingAnyChanged(true)
+                            var maxDist = 0f
+                            var handedOff = false
+                            var endedCleanly = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        endedCleanly = true
+                                        isHolding = false
+                                        currentOnHoldingAnyChanged(false)
+                                        if (handedOff) currentOnDragEnded() else currentOnLongPressMenu()
+                                        break
+                                    }
+                                    val dist = (change.position - down.position).getDistance()
+                                    if (dist > maxDist) maxDist = dist
+                                    change.consume()
+                                    if (maxDist >= dragThresholdPx) {
+                                        handedOff = true
+                                        endedCleanly = true
+                                        isHolding = false
+                                        currentOnHoldingAnyChanged(false)
+                                        val ptrWin = Offset(
+                                            rootBounds.left + change.position.x,
+                                            rootBounds.top + change.position.y,
+                                        )
+                                        currentOnDragStarted(ptrWin, 0f, 0f, Offset.Zero)
+                                        break
+                                    }
+                                }
+                            } finally {
+                                isHolding = false
+                                currentOnHoldingAnyChanged(false)
+                                if (!endedCleanly && handedOff) currentOnDragEnded()
                             }
                         }
+                    }
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+            ) {
+                PixelFolderIcon(
+                    folder = folder,
+                    appsByKey = appsByKey,
+                    sizeDp = clampedCompactIconDp,
+                    hasNotification = anyHasNotification,
+                    isDropTarget = isDropTarget,
+                    springLoadProgress = springLoadProgress,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = containerScale
+                        scaleY = containerScale
                     },
-            ) { (spanX, spanY) ->
-                val (innerCols, innerRows) = computeFlexibleFolderGrid(spanX, spanY)
-                val totalSlots = innerCols * innerRows
-                val hasOverflow = memberApps.size > totalSlots
-                val directCount = if (hasOverflow) (totalSlots - 1).coerceAtLeast(1) else memberApps.size.coerceAtMost(totalSlots)
-                val directApps = memberApps.take(directCount)
-                val overflowApps = if (hasOverflow) memberApps.drop(directCount) else emptyList()
-
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (memberApps.isEmpty()) {
-                        Icon(
-                            imageVector = Icons.Filled.FolderOpen,
-                            contentDescription = null,
-                            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                            modifier = Modifier.size(34.dp),
+                )
+                if (showLabel) {
+                    if (hasManualName) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = folder.name,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.sp,
+                                shadow = textShadow,
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
                         )
                     } else {
-                        val slotW = maxWidth / innerCols
-                        val slotH = maxHeight / innerRows
-                        val computedIconDp = (minOf(slotW.value, slotH.value) * 0.74f)
-                            .toInt()
-                            .coerceIn(30, iconSizeDp.coerceIn(36, 72))
+                        // Preserve row icon alignment with adjacent named apps while keeping folder nameless
+                        Spacer(modifier = Modifier.height(17.dp))
+                    }
+                }
+            }
+        } else {
+            // Expanded HyperOS / ColorOS Flux Flexible Folder (2x1, 1x2, 2x2, 3x2, 3x3, 4x2, ...)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (isHorizontalStrip) Arrangement.Center else Arrangement.Top,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        horizontal = if (isHorizontalStrip) 3.dp else 4.dp,
+                        vertical = if (isHorizontalStrip) 2.dp else 4.dp,
+                    ),
+            ) {
+                val cardSizeModifier = if (isHorizontalStrip) {
+                    Modifier
+                        .fillMaxWidth()
+                        .height(stripCardHeight)
+                } else {
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                }
+                val cardModifier = cardSizeModifier
+                    .graphicsLayer {
+                        scaleX = containerScale
+                        scaleY = containerScale
+                    }
+                    .clip(folderShape)
+                    .then(
+                        if (isDropTarget) {
+                            Modifier.border(2.dp, colorScheme.primary, folderShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    // Intercept long-press/drag cleanly while letting quick taps reach individual direct-launch icons
+                    .pointerInput(item.id, folder.id, item.spanX, item.spanY) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val outcome = awaitLongPressOutcome(
+                                down = down,
+                                longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                                touchSlop = viewConfig.touchSlop,
+                                pass = PointerEventPass.Initial,
+                            )
+                            if (outcome != TileGestureOutcome.LONG_PRESS) return@awaitEachGesture
 
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.SpaceEvenly,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            for (r in 0 until innerRows) {
-                                Row(
+                            HapticUtil.tick(view, currentHaptics)
+                            isHolding = true
+                            currentOnHoldingAnyChanged(true)
+                            var maxDist = 0f
+                            var handedOff = false
+                            var endedCleanly = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    event.changes.forEach { it.consume() }
+                                    if (!change.pressed) {
+                                        endedCleanly = true
+                                        isHolding = false
+                                        currentOnHoldingAnyChanged(false)
+                                        if (handedOff) currentOnDragEnded() else currentOnLongPressMenu()
+                                        break
+                                    }
+                                    val dist = (change.position - down.position).getDistance()
+                                    if (dist > maxDist) maxDist = dist
+                                    if (maxDist >= dragThresholdPx) {
+                                        handedOff = true
+                                        endedCleanly = true
+                                        isHolding = false
+                                        currentOnHoldingAnyChanged(false)
+                                        val ptrWin = Offset(
+                                            rootBounds.left + change.position.x,
+                                            rootBounds.top + change.position.y,
+                                        )
+                                        val grabOffset = ptrWin - rootBounds.center
+                                        currentOnDragStarted(
+                                            ptrWin,
+                                            rootBounds.width,
+                                            rootBounds.height,
+                                            grabOffset,
+                                        )
+                                        break
+                                    }
+                                }
+                            } finally {
+                                isHolding = false
+                                currentOnHoldingAnyChanged(false)
+                                if (!endedCleanly && handedOff) currentOnDragEnded()
+                            }
+                        }
+                    }
+
+                val gridInnerContent: @Composable () -> Unit = {
+                    AnimatedContent(
+                        targetState = item.spanX to item.spanY,
+                        transitionSpec = {
+                            (fadeIn(tween(170)) + scaleIn(
+                                initialScale = 0.90f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+                            )).togetherWith(
+                                fadeOut(tween(110)) + scaleOut(targetScale = 0.92f),
+                            )
+                        },
+                        label = "flexibleFolderGridMorph",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(folder.id) {
+                                // Tapping empty space inside the expanded folder opens the full folder popup
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = true)
+                                    val outcome = awaitLongPressOutcome(
+                                        down = down,
+                                        longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                                        touchSlop = viewConfig.touchSlop,
+                                        pass = PointerEventPass.Main,
+                                    )
+                                    if (outcome == TileGestureOutcome.TAP) {
+                                        currentOnOpenFolder(rootBounds)
+                                    }
+                                }
+                            },
+                    ) { (spanX, spanY) ->
+                        val isStrip = spanY == 1 && spanX > 1
+                        val (innerCols, innerRows) = computeFlexibleFolderGrid(spanX, spanY)
+                        val totalSlots = innerCols * innerRows
+                        val hasOverflow = memberApps.size > totalSlots
+                        val directCount = if (hasOverflow) (totalSlots - 1).coerceAtLeast(1) else memberApps.size.coerceAtMost(totalSlots)
+                        val directApps = memberApps.take(directCount)
+                        val overflowApps = if (hasOverflow) memberApps.drop(directCount) else emptyList()
+
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // Optional manual folder name anchored cleanly inside the top of the folder card
+                            if (hasManualName) {
+                                Text(
+                                    text = folder.name,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = if (isStrip) 10.sp else 11.5.sp,
+                                        lineHeight = if (isStrip) 11.5.sp else 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = colorScheme.onSurface.copy(alpha = 0.88f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    for (c in 0 until innerCols) {
-                                        val slotIndex = r * innerCols + c
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            when {
-                                                slotIndex < directApps.size -> {
-                                                    val directApp = directApps[slotIndex]
-                                                    val hasNotif = showAppNotifications &&
-                                                        !notificationsByPackage[directApp.packageName].isNullOrEmpty()
-                                                    DirectFolderAppSlot(
-                                                        app = directApp,
-                                                        iconSizeDp = computedIconDp,
-                                                        hasNotification = hasNotif,
-                                                        onLaunch = onLaunchApp,
-                                                    )
-                                                }
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .padding(
+                                            top = if (isStrip) 3.dp else 7.dp,
+                                            start = 12.dp,
+                                            end = 12.dp,
+                                        ),
+                                )
+                            }
 
-                                                hasOverflow && slotIndex == totalSlots - 1 -> {
-                                                    val overflowHasNotif = showAppNotifications &&
-                                                        overflowApps.any { !notificationsByPackage[it.packageName].isNullOrEmpty() }
-                                                    OverflowMiniClusterSlot(
-                                                        overflowApps = overflowApps.take(4),
-                                                        slotSizeDp = computedIconDp,
-                                                        hasNotification = overflowHasNotif,
-                                                        onOpenFolder = { currentOnOpenFolder(rootBounds) },
-                                                    )
+                            // Symmetric padding keeps the app icons strictly centered even when a top name is shown
+                            val gridTopPad = when {
+                                isStrip && hasManualName -> 16.dp
+                                isStrip -> 4.dp
+                                hasManualName -> 22.dp
+                                else -> 8.dp
+                            }
+                            val gridBottomPad = when {
+                                isStrip && hasManualName -> 5.dp
+                                isStrip -> 4.dp
+                                hasManualName -> 22.dp
+                                else -> 8.dp
+                            }
+
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        start = if (isStrip) 6.dp else 10.dp,
+                                        end = if (isStrip) 6.dp else 10.dp,
+                                        top = gridTopPad,
+                                        bottom = gridBottomPad,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (memberApps.isEmpty()) {
+                                    Icon(
+                                        imageVector = Icons.Filled.FolderOpen,
+                                        contentDescription = null,
+                                        tint = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(34.dp),
+                                    )
+                                } else {
+                                    val slotW = maxWidth / innerCols
+                                    val slotH = maxHeight / innerRows
+                                    val fillRatio = if (isStrip) 0.92f else 0.78f
+                                    val computedIconDp = (minOf(slotW.value, slotH.value) * fillRatio)
+                                        .toInt()
+                                        .coerceIn(32, iconSizeDp.coerceIn(36, 76))
+
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.SpaceEvenly,
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        for (r in 0 until innerRows) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                for (c in 0 until innerCols) {
+                                                    val slotIndex = r * innerCols + c
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .fillMaxHeight(),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        when {
+                                                            slotIndex < directApps.size -> {
+                                                                val directApp = directApps[slotIndex]
+                                                                val hasNotif = showAppNotifications &&
+                                                                    !notificationsByPackage[directApp.packageName].isNullOrEmpty()
+                                                                DirectFolderAppSlot(
+                                                                    app = directApp,
+                                                                    iconSizeDp = computedIconDp,
+                                                                    hasNotification = hasNotif,
+                                                                    compactPadding = isStrip,
+                                                                    onLaunch = onLaunchApp,
+                                                                )
+                                                            }
+
+                                                            hasOverflow && slotIndex == totalSlots - 1 -> {
+                                                                val overflowHasNotif = showAppNotifications &&
+                                                                    overflowApps.any { !notificationsByPackage[it.packageName].isNullOrEmpty() }
+                                                                OverflowMiniClusterSlot(
+                                                                    overflowApps = overflowApps.take(4),
+                                                                    slotSizeDp = computedIconDp,
+                                                                    hasNotification = overflowHasNotif,
+                                                                    onOpenFolder = { currentOnOpenFolder(rootBounds) },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -480,82 +576,231 @@ fun PixelFlexibleFolderTile(
                         }
                     }
                 }
-            }
-        }
 
-        val cardContainerContent: @Composable () -> Unit = {
-            Box(modifier = Modifier.fillMaxSize()) {
-                gridInnerContent()
-                if (springLoadProgress > 0.01f) {
-                    val glowColor = colorScheme.primary
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val p = springLoadProgress.coerceIn(0f, 1f)
-                        val strokePx = (2.dp + 2.dp * p).toPx()
-                        val pad = strokePx * 0.5f
-                        drawRoundRect(
-                            color = glowColor.copy(alpha = 0.08f + 0.14f * p),
-                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        )
-                        drawRoundRect(
-                            color = glowColor.copy(alpha = 0.55f + 0.45f * p),
-                            topLeft = Offset(pad, pad),
-                            size = Size(size.width - strokePx, size.height - strokePx),
-                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                            style = Stroke(width = strokePx),
-                        )
+                val cardContainerContent: @Composable () -> Unit = {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        gridInnerContent()
+                        if (springLoadProgress > 0.01f) {
+                            val glowColor = colorScheme.primary
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val p = springLoadProgress.coerceIn(0f, 1f)
+                                val strokePx = (2.dp + 2.dp * p).toPx()
+                                val pad = strokePx * 0.5f
+                                drawRoundRect(
+                                    color = glowColor.copy(alpha = 0.08f + 0.14f * p),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                )
+                                drawRoundRect(
+                                    color = glowColor.copy(alpha = 0.55f + 0.45f * p),
+                                    topLeft = Offset(pad, pad),
+                                    size = Size(size.width - strokePx, size.height - strokePx),
+                                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                                    style = Stroke(width = strokePx),
+                                )
+                            }
+                        }
                     }
+                }
+
+                if (useGlass) {
+                    GlassSurface(
+                        cornerPx = cornerPx,
+                        style = glassStyle,
+                        tintOpacity = if (isDark) 36 else 44,
+                        surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
+                        modifier = cardModifier,
+                    ) {
+                        cardContainerContent()
+                    }
+                } else {
+                    val bgColor = when {
+                        iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
+                            Color(0xE80A0A0A)
+                        iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MATERIAL_YOU ->
+                            colorScheme.secondaryContainer.copy(alpha = 0.76f)
+                        else -> dynamicSurfaceColor(alpha = 0.68f)
+                    }
+                    val borderCol = when {
+                        isDropTarget -> colorScheme.primary
+                        iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
+                            Color(0xFF2A2A2A)
+                        else -> dynamicBorderColor(alpha = 0.24f)
+                    }
+                    Surface(
+                        shape = folderShape,
+                        color = bgColor,
+                        border = BorderStroke(1.dp, borderCol),
+                        modifier = cardModifier,
+                    ) {
+                        cardContainerContent()
+                    }
+                }
+
+                if (showLabel && isHorizontalStrip) {
+                    // Keep 2x1 pill vertically aligned with adjacent named app icons on the same row
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
             }
         }
 
-        if (useGlass) {
-            GlassSurface(
-                cornerPx = cornerPx,
-                style = glassStyle,
-                tintOpacity = if (isDark) 36 else 44,
-                surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
-                modifier = cardModifier,
-            ) {
-                cardContainerContent()
+        // Permanent slim curved corner resize handle — stays mounted across all span transitions
+        // so grabbing and dragging directly resizes the folder in a single uninterrupted gesture.
+        if (showPermanentResizeHandle) {
+            val targetEndInset = when {
+                !isExpanded -> ((maxWidth - clampedCompactIconDp.dp) * 0.5f - 4.dp).coerceAtLeast(0.dp)
+                isHorizontalStrip -> 1.dp
+                else -> 2.dp
             }
-        } else {
-            val bgColor = when {
-                iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
-                    Color(0xE80A0A0A)
-                iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.MATERIAL_YOU ->
-                    colorScheme.secondaryContainer.copy(alpha = 0.76f)
-                else -> dynamicSurfaceColor(alpha = 0.68f)
+            val targetBottomInset = when {
+                !isExpanded -> {
+                    val labelH = if (showLabel) 17.dp else 0.dp
+                    val centeredTop = ((maxHeight - (clampedCompactIconDp.dp + labelH)) * 0.5f).coerceAtLeast(0.dp)
+                    (maxHeight - centeredTop - clampedCompactIconDp.dp - 4.dp).coerceAtLeast(0.dp)
+                }
+                isHorizontalStrip -> {
+                    val centeredTop = ((maxHeight - (stripCardHeight + stripLabelSpacerDp)) * 0.5f).coerceAtLeast(0.dp)
+                    (maxHeight - centeredTop - stripCardHeight - 2.dp).coerceAtLeast(0.dp)
+                }
+                else -> 2.dp
             }
-            val borderCol = when {
-                isDropTarget -> colorScheme.primary
-                iconConfig.themedIcons && iconConfig.themedIconStyle == ThemedIconStyle.OLED_DARK ->
-                    Color(0xFF2A2A2A)
-                else -> dynamicBorderColor(alpha = 0.24f)
-            }
-            Surface(
-                shape = folderShape,
-                color = bgColor,
-                border = BorderStroke(1.dp, borderCol),
-                modifier = cardModifier,
-            ) {
-                cardContainerContent()
-            }
-        }
-
-        if (showLabel) {
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = folder.name,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.5.sp,
-                    lineHeight = 13.sp,
-                    shadow = textShadow,
-                ),
-                color = labelColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+            val animEndInset by animateDpAsState(
+                targetValue = targetEndInset,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                label = "folderHandleEndInset",
             )
+            val animBottomInset by animateDpAsState(
+                targetValue = targetBottomInset,
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                label = "folderHandleBottomInset",
+            )
+            PermanentFolderCornerHandle(
+                itemId = item.id,
+                active = isDirectResizing,
+                accentColor = colorScheme.primary,
+                onDragStart = onDirectResizeStart,
+                onDrag = onDirectResizeDrag,
+                onDragEnd = onDirectResizeEnd,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .zIndex(6f)
+                    .padding(end = animEndInset, bottom = animBottomInset),
+            )
+        }
+    }
+}
+
+/**
+ * Permanent slim corner arc resize handle on workspace folders.
+ * Renders thin and subtle while idle, then thickens and illuminates smoothly when grabbed
+ * to resize the folder directly without opening a menu.
+ */
+@Composable
+private fun PermanentFolderCornerHandle(
+    itemId: String,
+    active: Boolean,
+    accentColor: Color,
+    onDragStart: () -> Unit,
+    onDrag: (dx: Float, dy: Float) -> Unit,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+
+    val strokeWidthDp by animateDpAsState(
+        targetValue = if (active) 4.4.dp else 2.0.dp,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        label = "permanentHandleStroke",
+    )
+    val handleScale by animateFloatAsState(
+        targetValue = if (active) 1.24f else 1f,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMedium),
+        label = "permanentHandleScale",
+    )
+
+    Box(
+        contentAlignment = Alignment.BottomEnd,
+        modifier = modifier
+            .size(30.dp)
+            .pointerInput(itemId) {
+                detectDragGestures(
+                    onDragStart = { currentOnDragStart() },
+                    onDragEnd = { currentOnDragEnd() },
+                    onDragCancel = { currentOnDragEnd() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        currentOnDrag(dragAmount.x, dragAmount.y)
+                    },
+                )
+            }
+            .padding(2.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .size(if (active) 24.dp else 18.dp)
+                .graphicsLayer {
+                    scaleX = handleScale
+                    scaleY = handleScale
+                },
+        ) {
+            val strokePx = strokeWidthDp.toPx()
+            val arcDiameter = size.minDimension * 1.45f
+            val topLeft = Offset(
+                x = size.width - arcDiameter - strokePx * 0.5f,
+                y = size.height - arcDiameter - strokePx * 0.5f,
+            )
+            val arcSize = Size(arcDiameter, arcDiameter)
+
+            if (active) {
+                drawArc(
+                    color = accentColor.copy(alpha = 0.42f),
+                    startAngle = 4f,
+                    sweepAngle = 82f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 8.5.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = Color.White,
+                    startAngle = 6f,
+                    sweepAngle = 78f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx + 2.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = accentColor,
+                    startAngle = 6f,
+                    sweepAngle = 78f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            } else {
+                // Subtle shadow contrast rim so the slim idle arc stays crisp on bright or dark backgrounds
+                drawArc(
+                    color = Color.Black.copy(alpha = 0.28f),
+                    startAngle = 8f,
+                    sweepAngle = 74f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx + 1.2.dp.toPx(), cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = Color.White.copy(alpha = 0.78f),
+                    startAngle = 8f,
+                    sweepAngle = 74f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round),
+                )
+            }
         }
     }
 }
@@ -565,6 +810,7 @@ private fun DirectFolderAppSlot(
     app: AppInfo,
     iconSizeDp: Int,
     hasNotification: Boolean,
+    compactPadding: Boolean = false,
     onLaunch: (AppInfo, Rect?) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -609,7 +855,7 @@ private fun DirectFolderAppSlot(
                     }
                 }
             }
-            .padding(2.dp),
+            .padding(if (compactPadding) 0.dp else 2.dp),
     ) {
         AppIcon(app = app, sizeDp = iconSizeDp)
         if (hasNotification) {

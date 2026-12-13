@@ -464,8 +464,9 @@ fun PixelFolderOverlay(
     }
 
     fun requestClose() {
-        if (editingTitle && draftTitle.isNotBlank() && draftTitle != folder.name) {
-            onRenameFolder(folder, draftTitle.trim())
+        val trimmed = draftTitle.trim()
+        if (editingTitle && trimmed != folder.name) {
+            onRenameFolder(folder, trimmed)
         }
         editingTitle = false
         menuForApp = null
@@ -510,11 +511,24 @@ fun PixelFolderOverlay(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
                                 onDone = {
-                                    val finalName = draftTitle.trim().ifEmpty { folder.name }
-                                    onRenameFolder(folder, finalName)
+                                    onRenameFolder(folder, draftTitle.trim())
                                     editingTitle = false
                                 },
                             ),
+                            decorationBox = { innerTextField ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (draftTitle.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.pixel_folder_rename),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -523,8 +537,7 @@ fun PixelFolderOverlay(
                     Spacer(modifier = Modifier.width(6.dp))
                     IconButton(
                         onClick = {
-                            val finalName = draftTitle.trim().ifEmpty { folder.name }
-                            onRenameFolder(folder, finalName)
+                            onRenameFolder(folder, draftTitle.trim())
                             editingTitle = false
                         },
                     ) {
@@ -535,11 +548,12 @@ fun PixelFolderOverlay(
                         )
                     }
                 } else {
+                    val hasManualName = folder.name.isNotBlank()
                     Text(
-                        text = folder.name,
+                        text = if (hasManualName) folder.name else stringResource(R.string.pixel_folder_rename),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurface,
+                        fontWeight = if (hasManualName) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (hasManualName) colorScheme.onSurface else colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
