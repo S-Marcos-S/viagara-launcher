@@ -52,6 +52,15 @@ data class RemoteIconThemeDefinition(
     val folderBackgroundAlpha: Float = 0.88f,
     val folderBorderColor: String? = null,
     val folderBorderAlpha: Float = 0.32f,
+    // Procedural Niagara-inspired glyph & background effects
+    val glyphSource: String = "monochrome", // "monochrome", "color", "edge_mono", "edge_chroma", "dots"
+    val glyphOutlineWidthDp: Float = 0f,
+    val glyphOutlineColor: String? = null,
+    val glyphShadowRadiusDp: Float = 0f,
+    val glyphShadowAlpha: Float = 0.32f,
+    val dotGridSize: Int = 13,
+    val backgroundEffect: String = "none", // "none", "watercolor", "marble", "stellar", "dot_grid"
+    val backgroundColorSource: String = "theme", // "theme", "app_vibrant", "app_pastel"
 ) {
     fun localizedName(isPortuguese: Boolean): String =
         if (isPortuguese && !namePt.isNullOrBlank()) namePt else name

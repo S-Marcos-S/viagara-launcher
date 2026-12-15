@@ -55,13 +55,20 @@ object IconThemeRepository {
         if (!localLoaded.compareAndSet(false, true)) return
         val appCtx = context.applicationContext
         val catalogFile = File(iconThemesDir(appCtx), "catalog.json")
-        val jsonText = when {
-            catalogFile.exists() -> runCatching { catalogFile.readText() }.getOrNull()
-            else -> runCatching {
-                appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
-            }.getOrNull()
+        val assetJson = runCatching {
+            appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
+        }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+        val assetVersion = assetJson?.let(::catalogVersion) ?: 0
+        val cachedJson = catalogFile.takeIf { it.exists() }?.let { file ->
+            runCatching { file.readText() }.getOrNull()?.takeIf { isValidCatalogJson(it) }
         }
-        if (!jsonText.isNullOrBlank() && isValidCatalogJson(jsonText)) {
+        val cachedVersion = cachedJson?.let(::catalogVersion) ?: 0
+        val jsonText = when {
+            cachedJson != null && cachedVersion >= assetVersion -> cachedJson
+            assetJson != null -> assetJson
+            else -> cachedJson
+        }
+        if (!jsonText.isNullOrBlank()) {
             val parsed = parseCatalogSync(appCtx, jsonText, allowNetworkForStyles = false)
             _themes.value = parsed
         }
@@ -82,33 +89,49 @@ object IconThemeRepository {
             }
 
             val catalogFile = File(iconThemesDir(appCtx), "catalog.json")
+            val assetJson = runCatching {
+                appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
+            }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+            val assetVersion = assetJson?.let(::catalogVersion) ?: 0
+
             val remoteJson = fetchHttpsText("$REMOTE_CATALOG_URL?t=$now")
             val validRemoteJson = remoteJson?.takeIf { isValidCatalogJson(it) }
-            if (validRemoteJson != null) {
+            val remoteVersion = validRemoteJson?.let(::catalogVersion) ?: 0
+            // Prefer the bundled catalog when an app build (e.g. test/beta) carries a newer
+            // schema/catalog version than the currently live `main` branch.
+            val useRemote = validRemoteJson != null && remoteVersion >= assetVersion
+            if (useRemote && validRemoteJson != null) {
                 runCatching { catalogFile.writeText(validRemoteJson) }
                 lastRemoteFetchMs = now
             }
 
+            val cachedJson = catalogFile.takeIf { it.exists() }?.let { file ->
+                runCatching { file.readText() }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+            }
+            val cachedVersion = cachedJson?.let(::catalogVersion) ?: 0
+
             val effectiveJson = when {
-                validRemoteJson != null -> validRemoteJson
-                catalogFile.exists() -> runCatching { catalogFile.readText() }.getOrNull()
-                    ?.takeIf { isValidCatalogJson(it) }
-                else -> null
-            } ?: runCatching {
-                appCtx.assets.open("icon_themes/catalog.json").bufferedReader().use { it.readText() }
-            }.getOrNull() ?: return@withContext _themes.value
+                useRemote && validRemoteJson != null -> validRemoteJson
+                cachedJson != null && cachedVersion >= assetVersion -> cachedJson
+                assetJson != null -> assetJson
+                cachedJson != null -> cachedJson
+                else -> return@withContext _themes.value
+            }
 
             val parsed = parseCatalogSync(
                 context = appCtx,
                 jsonText = effectiveJson,
-                allowNetworkForStyles = validRemoteJson != null,
+                allowNetworkForStyles = useRemote,
             )
-            if (validRemoteJson != null) {
+            if (useRemote) {
                 pruneOrphanedStyleFiles(appCtx, parsed)
             }
             _themes.value = parsed
             parsed
         }
+
+    internal fun catalogVersion(jsonText: String): Int =
+        runCatching { JSONObject(jsonText).optInt("version", 1) }.getOrDefault(1)
 
     internal fun isValidCatalogJson(jsonText: String): Boolean {
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return false
@@ -268,6 +291,14 @@ object IconThemeRepository {
             folderBackgroundAlpha = folder?.optDouble("backgroundAlpha", 0.88)?.toFloat()?.coerceIn(0f, 1f) ?: 0.88f,
             folderBorderColor = folder?.optString("borderColor")?.takeIf { it.isNotBlank() },
             folderBorderAlpha = folder?.optDouble("borderAlpha", 0.32)?.toFloat()?.coerceIn(0f, 1f) ?: 0.32f,
+            glyphSource = glyph?.optString("source", "monochrome")?.lowercase() ?: "monochrome",
+            glyphOutlineWidthDp = glyph?.optDouble("outlineWidthDp", 0.0)?.toFloat()?.coerceIn(0f, 8f) ?: 0f,
+            glyphOutlineColor = glyph?.optString("outlineColor")?.takeIf { it.isNotBlank() },
+            glyphShadowRadiusDp = glyph?.optDouble("shadowRadiusDp", 0.0)?.toFloat()?.coerceIn(0f, 12f) ?: 0f,
+            glyphShadowAlpha = glyph?.optDouble("shadowAlpha", 0.32)?.toFloat()?.coerceIn(0f, 1f) ?: 0.32f,
+            dotGridSize = glyph?.optInt("dotGridSize", 13)?.coerceIn(8, 24) ?: 13,
+            backgroundEffect = bg?.optString("effect", "none")?.lowercase() ?: "none",
+            backgroundColorSource = bg?.optString("colorSource", "theme")?.lowercase() ?: "theme",
         )
     }
 

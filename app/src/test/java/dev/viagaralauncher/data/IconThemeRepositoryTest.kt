@@ -93,4 +93,62 @@ class IconThemeRepositoryTest {
         assertFalse(IconThemeRepository.isValidCatalogJson("""{"version":1}"""))
         assertFalse(IconThemeRepository.isValidCatalogJson(""))
     }
+
+    @Test
+    fun parsesNiagaraStyleEffectPropertiesAndCatalogVersion() {
+        val niagaraCatalog = """
+            {
+              "version": 2,
+              "themes": [
+                {
+                  "id": "sticker",
+                  "name": "Sticker",
+                  "renderMode": "flat",
+                  "background": { "type": "none" },
+                  "glyph": {
+                    "source": "color",
+                    "outlineWidthDp": 3.4,
+                    "outlineColor": "#FFFFFF",
+                    "shadowRadiusDp": 3.2,
+                    "shadowAlpha": 0.34
+                  }
+                },
+                {
+                  "id": "dots",
+                  "name": "Dots",
+                  "renderMode": "container",
+                  "background": { "type": "solid", "effect": "dot_grid", "color": "surfaceContainerHigh" },
+                  "glyph": { "source": "dots", "dotGridSize": 13, "color": "auto_glyph" }
+                },
+                {
+                  "id": "bright",
+                  "name": "Bright",
+                  "namePt": "Vibrante",
+                  "renderMode": "container",
+                  "background": { "type": "gradient", "colorSource": "app_vibrant", "color": "primary" },
+                  "glyph": { "source": "monochrome", "color": "#FFFFFF" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        assertEquals(2, IconThemeRepository.catalogVersion(niagaraCatalog))
+        val parsed = IconThemeRepository.parseCatalogJsonForTest(niagaraCatalog)
+        assertEquals(3, parsed.size)
+
+        val sticker = parsed[0]
+        assertEquals("color", sticker.glyphSource)
+        assertEquals(3.4f, sticker.glyphOutlineWidthDp, 0.01f)
+        assertEquals("#FFFFFF", sticker.glyphOutlineColor)
+        assertEquals(3.2f, sticker.glyphShadowRadiusDp, 0.01f)
+
+        val dots = parsed[1]
+        assertEquals("dot_grid", dots.backgroundEffect)
+        assertEquals("dots", dots.glyphSource)
+        assertEquals(13, dots.dotGridSize)
+
+        val bright = parsed[2]
+        assertEquals("app_vibrant", bright.backgroundColorSource)
+        assertEquals("Vibrante", bright.localizedName(isPortuguese = true))
+    }
 }

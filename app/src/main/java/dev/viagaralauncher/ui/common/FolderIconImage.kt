@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -38,23 +39,67 @@ fun FolderIconImage(override: String, sizeDp: Int, modifier: Modifier = Modifier
     val context = LocalContext.current
     val viagaraApp = context.applicationContext as ViagaraApp
     val config = LocalIconConfig.current
+    val density = LocalDensity.current.density
     val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }.coerceAtLeast(1)
+    val remoteTheme = config.remoteIconTheme
 
-    val bitmap: ImageBitmap? = remember(override, px, config.themedIcons) {
+    val rendered: Triple<ImageBitmap?, ImageBitmap?, Int?> = remember(
+        override,
+        px,
+        config.themedIcons,
+        remoteTheme?.id,
+        remoteTheme?.glyphSource,
+        remoteTheme?.backgroundEffect,
+        remoteTheme?.backgroundColorSource,
+    ) {
         runCatching {
-            val drawable = decodeIconOverride(context, viagaraApp, override) ?: return@runCatching null
-            if (config.themedIcons) {
-                generateMonochromeBitmap(drawable, px).asImageBitmap()
+            val drawable = decodeIconOverride(context, viagaraApp, override) ?: return@runCatching Triple(null, null, null)
+            if (!config.themedIcons) {
+                Triple(drawable.toBitmap(px, px).asImageBitmap(), null, null)
+            } else if (remoteTheme != null) {
+                val glyphBmp = generateThemedGlyphForRemoteTheme(
+                    drawable = drawable,
+                    px = px,
+                    label = "",
+                    theme = remoteTheme,
+                    density = density,
+                    seedKey = override,
+                ).asImageBitmap()
+                val accent = if (remoteTheme.needsAppAccentColor()) {
+                    val isPastel = remoteTheme.backgroundColorSource == "app_pastel" ||
+                        remoteTheme.backgroundEffect == "watercolor"
+                    getOrExtractAppAccentColor(
+                        cacheKey = "folder|$override",
+                        drawableProvider = { drawable },
+                        seedKey = override,
+                        pastel = isPastel,
+                    )
+                } else {
+                    null
+                }
+                val procBg = if (remoteTheme.hasProceduralBackground()) {
+                    generateProceduralBackgroundBitmap(
+                        effect = remoteTheme.backgroundEffect,
+                        px = px,
+                        seedKey = override,
+                        accentColor = accent ?: 0,
+                    )?.asImageBitmap()
+                } else {
+                    null
+                }
+                Triple(glyphBmp, procBg, accent)
             } else {
-                drawable.toBitmap(px, px).asImageBitmap()
+                Triple(generateMonochromeBitmap(drawable, px).asImageBitmap(), null, null)
             }
-        }.getOrNull()
+        }.getOrDefault(Triple(null, null, null))
     }
+    val bitmap = rendered.first
+    val proceduralBg = rendered.second
+    val accentInt = rendered.third
 
     if (bitmap != null) {
         val composeShape = remember(config.iconShape) { config.iconShape.toComposeShape() }
         if (config.themedIcons) {
-            val remoteTheme = config.remoteIconTheme
             if (remoteTheme != null) {
                 RemoteThemedIconContainer(
                     theme = remoteTheme,
@@ -62,6 +107,8 @@ fun FolderIconImage(override: String, sizeDp: Int, modifier: Modifier = Modifier
                     bitmap = bitmap,
                     contentDescription = null,
                     shape = config.iconShape,
+                    proceduralBgBitmap = proceduralBg,
+                    appAccentColor = accentInt?.let { Color(it) },
                     modifier = modifier,
                 )
             } else when (config.themedIconStyle) {

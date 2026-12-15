@@ -150,6 +150,8 @@ dev.viagaralauncher
 │   ├── Folder.kt                         Folder data model + JSON persistence + tokenized favorites
 │   ├── HomePaddings.kt                   Vertical and horizontal padding slots
 │   ├── IconPackRepository.kt             Icon-pack discovery, appfilter.xml parsing, drawable resolution
+│   ├── IconThemeModels.kt                Declarative schemas for remote themed icon styles and effects
+│   ├── IconThemeRepository.kt            GitHub-hosted icon theme catalog sync, cache, and version handling
 │   └── Prefs.kt                          DataStore<Preferences> schema, atomic flows, reactive keys
 ├── history/
 │   └── DailyHistoryModels.kt             Daily telemetry models for hourly network, screen time, and battery history
@@ -205,6 +207,7 @@ dev.viagaralauncher
 │   │   ├── FolderPickerDialog.kt         Folder selection modal
 │   │   ├── IconPickerScreen.kt           Icon selection from installed icon packs
 │   │   ├── MarkdownText.kt               Lightweight markdown renderer for release notes
+│   │   ├── NiagaraIconEffects.kt         Procedural sticker, dots, outline, watercolor, marble & stellar renderers
 │   │   └── TouchPosition.kt              Non-consuming touch-position coordinate recorder
 │   ├── home/
 │   │   ├── AutoSizedQuoteView.kt         Dynamic typographic quote view

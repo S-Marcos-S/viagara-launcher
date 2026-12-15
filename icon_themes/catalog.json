@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "themes": [
     {
       "id": "neon_cyber",
@@ -35,6 +35,253 @@
         "backgroundAlpha": 0.94,
         "borderColor": "#00F5D4",
         "borderAlpha": 0.55
+      }
+    },
+    {
+      "id": "sticker",
+      "name": "Sticker",
+      "namePt": "Sticker",
+      "author": "Viagara Team",
+      "description": "Die-cut vibrant app stickers framed by a crisp white contour and soft drop shadow.",
+      "renderMode": "flat",
+      "background": {
+        "type": "none"
+      },
+      "glyph": {
+        "source": "color",
+        "color": "#FFFFFF",
+        "alpha": 1.0,
+        "outlineWidthDp": 3.4,
+        "outlineColor": "#FFFFFF",
+        "shadowRadiusDp": 3.2,
+        "shadowAlpha": 0.34,
+        "scaleCircle": 1.0,
+        "scaleDefault": 1.0
+      },
+      "folder": {
+        "backgroundColor": "surfaceContainerHigh",
+        "backgroundAlpha": 0.84,
+        "borderColor": "#FFFFFF",
+        "borderAlpha": 0.65
+      }
+    },
+    {
+      "id": "dots",
+      "name": "Dots",
+      "namePt": "Dots",
+      "author": "Viagara Team",
+      "description": "Clean dot-matrix halftone icons inspired by Niagara Dots.",
+      "renderMode": "container",
+      "background": {
+        "type": "solid",
+        "effect": "dot_grid",
+        "color": "surfaceContainerHigh",
+        "alpha": 0.94
+      },
+      "border": {
+        "widthDp": 1.0,
+        "color": "outlineVariant",
+        "alpha": 0.55
+      },
+      "glyph": {
+        "source": "dots",
+        "dotGridSize": 13,
+        "color": "auto_glyph",
+        "alpha": 1.0,
+        "scaleCircle": 0.68,
+        "scaleDefault": 0.74
+      },
+      "folder": {
+        "backgroundColor": "surfaceContainerHigh",
+        "backgroundAlpha": 0.90,
+        "borderColor": "primary",
+        "borderAlpha": 0.35
+      }
+    },
+    {
+      "id": "outline",
+      "name": "Outline",
+      "namePt": "Outline",
+      "author": "Viagara Team",
+      "description": "Minimalist monochrome wireframe contours floating cleanly over the wallpaper.",
+      "renderMode": "flat",
+      "background": {
+        "type": "none"
+      },
+      "glyph": {
+        "source": "edge_mono",
+        "color": "auto_glyph",
+        "alpha": 1.0,
+        "scaleCircle": 1.0,
+        "scaleDefault": 1.0
+      },
+      "folder": {
+        "backgroundColor": "surface",
+        "backgroundAlpha": 0.28,
+        "borderColor": "auto_glyph",
+        "borderAlpha": 0.45
+      }
+    },
+    {
+      "id": "outline_chroma",
+      "name": "Outline Chroma",
+      "namePt": "Outline Chroma",
+      "author": "Viagara Team",
+      "description": "Vivid multi-color wireframe contours preserving each app's signature chroma.",
+      "renderMode": "flat",
+      "background": {
+        "type": "none"
+      },
+      "glyph": {
+        "source": "edge_chroma",
+        "color": "#FFFFFF",
+        "alpha": 1.0,
+        "scaleCircle": 1.0,
+        "scaleDefault": 1.0,
+        "glowRadiusDp": 3.5,
+        "glowColor": "#A855F7",
+        "glowAlpha": 0.22
+      },
+      "folder": {
+        "backgroundColor": "#11131D",
+        "backgroundAlpha": 0.62,
+        "borderColor": "#4CC9F0",
+        "borderAlpha": 0.55
+      }
+    },
+    {
+      "id": "watercolor",
+      "name": "Watercolor",
+      "namePt": "Aquarela",
+      "author": "Viagara Team",
+      "description": "Soft hand-painted pastel watercolor wash badges with crisp dark ink glyphs.",
+      "renderMode": "container",
+      "background": {
+        "type": "solid",
+        "effect": "watercolor",
+        "colorSource": "app_pastel",
+        "color": "#FAF6F0",
+        "alpha": 1.0
+      },
+      "border": {
+        "widthDp": 0.9,
+        "color": "#FFFFFF",
+        "alpha": 0.65
+      },
+      "glyph": {
+        "source": "monochrome",
+        "color": "#26233A",
+        "alpha": 0.92,
+        "scaleCircle": 0.66,
+        "scaleDefault": 0.72
+      },
+      "folder": {
+        "backgroundColor": "#FAF3EC",
+        "backgroundAlpha": 0.90,
+        "borderColor": "#D6C5B8",
+        "borderAlpha": 0.65
+      }
+    },
+    {
+      "id": "marble",
+      "name": "Marble",
+      "namePt": "Mármore",
+      "author": "Viagara Team",
+      "description": "Polished alabaster stone tiles with procedural slate and gold mineral veins.",
+      "renderMode": "container",
+      "background": {
+        "type": "solid",
+        "effect": "marble",
+        "color": "#F2EFE9",
+        "alpha": 1.0
+      },
+      "border": {
+        "widthDp": 1.0,
+        "color": "#C7A46B",
+        "alpha": 0.50
+      },
+      "glyph": {
+        "source": "monochrome",
+        "color": "#1E2026",
+        "alpha": 0.94,
+        "scaleCircle": 0.66,
+        "scaleDefault": 0.72
+      },
+      "folder": {
+        "backgroundColor": "#EFECE5",
+        "backgroundAlpha": 0.92,
+        "borderColor": "#C7A46B",
+        "borderAlpha": 0.50
+      }
+    },
+    {
+      "id": "bright",
+      "name": "Bright",
+      "namePt": "Vibrante",
+      "author": "Viagara Team",
+      "description": "Cheerful vivid candy-colored containers adapted from each app's dominant hue.",
+      "renderMode": "container",
+      "background": {
+        "type": "gradient",
+        "colorSource": "app_vibrant",
+        "color": "primary",
+        "gradientAngle": 135,
+        "alpha": 1.0
+      },
+      "border": {
+        "widthDp": 0.9,
+        "color": "#FFFFFF",
+        "alpha": 0.38
+      },
+      "glyph": {
+        "source": "monochrome",
+        "color": "#FFFFFF",
+        "alpha": 1.0,
+        "scaleCircle": 0.66,
+        "scaleDefault": 0.72
+      },
+      "folder": {
+        "backgroundColor": "primary",
+        "backgroundAlpha": 0.88,
+        "borderColor": "#FFFFFF",
+        "borderAlpha": 0.42
+      }
+    },
+    {
+      "id": "stellar",
+      "name": "Stellar",
+      "namePt": "Estelar",
+      "author": "Viagara Team",
+      "description": "Deep cosmic nebula tiles dotted with twinkling stars and luminous starlight icons.",
+      "renderMode": "container",
+      "background": {
+        "type": "gradient",
+        "effect": "stellar",
+        "color": "#07091A",
+        "gradientEndColor": "#23134A",
+        "gradientAngle": 135,
+        "alpha": 1.0
+      },
+      "border": {
+        "widthDp": 1.0,
+        "color": "#8DA2FB",
+        "alpha": 0.45
+      },
+      "glyph": {
+        "source": "monochrome",
+        "color": "#F6F7FF",
+        "alpha": 1.0,
+        "scaleCircle": 0.65,
+        "scaleDefault": 0.71,
+        "glowRadiusDp": 4.5,
+        "glowColor": "#9DB4FF",
+        "glowAlpha": 0.35
+      },
+      "folder": {
+        "backgroundColor": "#0B0D24",
+        "backgroundAlpha": 0.92,
+        "borderColor": "#8DA2FB",
+        "borderAlpha": 0.45
       }
     }
   ]

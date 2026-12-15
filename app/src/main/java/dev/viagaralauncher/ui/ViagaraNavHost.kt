@@ -61,6 +61,7 @@ import dev.viagaralauncher.data.folderToken
 import dev.viagaralauncher.media.isListenerEnabled
 import dev.viagaralauncher.service.SystemUi
 import dev.viagaralauncher.ui.common.IconPickerScreen
+import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.clearIconCache
 import dev.viagaralauncher.ui.common.encodePackOverride
 import dev.viagaralauncher.ui.common.warmIconCache
@@ -324,13 +325,25 @@ fun ViagaraNavHost(
     // Rasterise icons in the background so opening the A-Z list doesn't have to. Favorites and
     // folder members go first: they are what the home screen needs before anything else.
     val listIconPx = with(LocalDensity.current) { iconSizeDp.coerceIn(36, 96).dp.roundToPx() }
+    val listIconDensity = LocalDensity.current.density
+    val activeRemoteIconTheme = LocalIconConfig.current.remoteIconTheme
     val priorityKeys = remember(favoriteKeys, folders, pixelHomeLayout) {
         favoriteKeys.toSet() +
             folders.flatMap { it.apps } +
             pixelHomeLayout.mapNotNull { it.appKey }
     }
-    LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons) {
-        warmIconCache(context, allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons)
+    LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons, activeRemoteIconTheme) {
+        warmIconCache(
+            context = context,
+            apps = allApps,
+            iconPack = iconPackPackage,
+            overrides = iconOverrides,
+            px = listIconPx,
+            priorityKeys = priorityKeys,
+            themedIcons = themedIcons,
+            remoteIconTheme = activeRemoteIconTheme,
+            density = listIconDensity,
+        )
     }
 
     val settings = HomeSettings(

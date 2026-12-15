@@ -51,8 +51,10 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
@@ -122,8 +124,24 @@ fun clearIconCache() = IconCache.clear()
 private fun iconCacheKey(app: AppInfo, iconPack: String?, override: String?, px: Int) =
     "${app.key}|$iconPack|$override|$px"
 
-private fun themedIconCacheKey(app: AppInfo, iconPack: String?, override: String?, px: Int) =
+private fun themedIconCacheKey(
+    app: AppInfo,
+    iconPack: String?,
+    override: String?,
+    px: Int,
+    variantTag: String? = null,
+) = if (variantTag == null) {
     "themed_v3|${app.key}|$iconPack|$override|$px"
+} else {
+    "themed_v4|$variantTag|${app.key}|$iconPack|$override|$px"
+}
+
+private fun proceduralBgCacheKey(
+    effect: String,
+    seedKey: String,
+    px: Int,
+    accentColor: Int,
+) = "bg_v1|$effect|$seedKey|$px|$accentColor"
 
 /**
  * Decode every app's icon ahead of time, off the main thread. Without this the first open of
@@ -142,25 +160,77 @@ suspend fun warmIconCache(
     px: Int,
     priorityKeys: Set<String> = emptySet(),
     themedIcons: Boolean = false,
+    remoteIconTheme: RemoteIconThemeDefinition? = null,
+    density: Float = 3f,
 ) {
     if (px <= 0 || apps.isEmpty()) return
     val viagaraApp = context.applicationContext as ViagaraApp
+    val variantTag = if (themedIcons) remoteIconTheme?.glyphCacheTag() else null
+    val needsAccent = themedIcons && remoteIconTheme?.needsAppAccentColor() == true
+    val hasProcBg = themedIcons && remoteIconTheme?.hasProceduralBackground() == true
 
     fun warm(app: AppInfo) {
+        val overrideVal = overrides[app.key]
         val key = if (themedIcons) {
-            themedIconCacheKey(app, iconPack, overrides[app.key], px)
+            themedIconCacheKey(app, iconPack, overrideVal, px, variantTag)
         } else {
-            iconCacheKey(app, iconPack, overrides[app.key], px)
+            iconCacheKey(app, iconPack, overrideVal, px)
         }
-        if (IconCache.get(key) != null) return
-        runCatching {
-            val drawable = resolveDrawable(context, viagaraApp, app, iconPack, overrides[app.key])
-            val imageBitmap = if (themedIcons) {
-                generateMonochromeBitmap(drawable, px, app.label).asImageBitmap()
-            } else {
-                drawable.toBitmap(px, px).asImageBitmap()
+        var cachedDrawable: Drawable? = null
+        fun ensureDrawable(): Drawable =
+            cachedDrawable ?: resolveDrawable(context, viagaraApp, app, iconPack, overrideVal).also {
+                cachedDrawable = it
             }
-            IconCache.put(key, imageBitmap)
+
+        if (IconCache.get(key) == null) {
+            runCatching {
+                val drawable = ensureDrawable()
+                val imageBitmap = if (themedIcons) {
+                    if (remoteIconTheme != null && variantTag != null) {
+                        generateThemedGlyphForRemoteTheme(
+                            drawable = drawable,
+                            px = px,
+                            label = app.label,
+                            theme = remoteIconTheme,
+                            density = density,
+                            seedKey = app.key,
+                        ).asImageBitmap()
+                    } else {
+                        generateMonochromeBitmap(drawable, px, app.label).asImageBitmap()
+                    }
+                } else {
+                    drawable.toBitmap(px, px).asImageBitmap()
+                }
+                IconCache.put(key, imageBitmap)
+            }
+        }
+
+        if (remoteIconTheme != null && (needsAccent || hasProcBg)) {
+            runCatching {
+                val accent = if (needsAccent) {
+                    val isPastel = remoteIconTheme.backgroundColorSource == "app_pastel" ||
+                        remoteIconTheme.backgroundEffect == "watercolor"
+                    getOrExtractAppAccentColor(
+                        cacheKey = "${app.key}|$iconPack|$overrideVal",
+                        drawableProvider = ::ensureDrawable,
+                        seedKey = app.key,
+                        pastel = isPastel,
+                    )
+                } else {
+                    0
+                }
+                if (hasProcBg) {
+                    val bgKey = proceduralBgCacheKey(remoteIconTheme.backgroundEffect, app.key, px, accent)
+                    if (IconCache.get(bgKey) == null) {
+                        generateProceduralBackgroundBitmap(
+                            effect = remoteIconTheme.backgroundEffect,
+                            px = px,
+                            seedKey = app.key,
+                            accentColor = accent,
+                        )?.asImageBitmap()?.let { IconCache.put(bgKey, it) }
+                    }
+                }
+            }
         }
     }
 
@@ -276,21 +346,80 @@ fun ThemedAppIcon(
     val config = LocalIconConfig.current
     val iconPackPackage = config.pack
     val overrideValue = config.overrides[app.key]
+    val density = LocalDensity.current.density
     val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }.coerceAtLeast(1)
+    val variantTag = remoteTheme?.glyphCacheTag()
+    val needsAccent = remoteTheme?.needsAppAccentColor() == true
+    val hasProcBg = remoteTheme?.hasProceduralBackground() == true
 
-    val cacheKey = themedIconCacheKey(app, iconPackPackage, overrideValue, px)
+    val cacheKey = themedIconCacheKey(app, iconPackPackage, overrideValue, px, variantTag)
     var bitmap by remember(cacheKey) { mutableStateOf(IconCache.get(cacheKey)) }
+    var appAccentColorInt by remember(app.key, iconPackPackage, overrideValue, needsAccent, remoteTheme?.backgroundColorSource, remoteTheme?.backgroundEffect) {
+        mutableStateOf<Int?>(null)
+    }
+    var proceduralBgBitmap by remember(remoteTheme?.backgroundEffect, app.key, px, appAccentColorInt) {
+        val initialBg = if (hasProcBg && remoteTheme != null && (!needsAccent || appAccentColorInt != null)) {
+            IconCache.get(proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, appAccentColorInt ?: 0))
+        } else {
+            null
+        }
+        mutableStateOf(initialBg)
+    }
 
-    if (bitmap == null) {
-        LaunchedEffect(cacheKey) {
-            val loaded = withContext(Dispatchers.Default) {
-                IconCache.get(cacheKey) ?: runCatching {
-                    val drawable = resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue)
-                    generateMonochromeBitmap(drawable, px, app.label).asImageBitmap().also { IconCache.put(cacheKey, it) }
-                }.getOrNull()
-            }
-            if (loaded != null) {
-                bitmap = loaded
+    if (bitmap == null || (needsAccent && appAccentColorInt == null) || (hasProcBg && proceduralBgBitmap == null)) {
+        LaunchedEffect(cacheKey, remoteTheme?.id, remoteTheme?.backgroundEffect, remoteTheme?.backgroundColorSource) {
+            withContext(Dispatchers.Default) {
+                var resolvedDrawable: Drawable? = null
+                fun getDrawable(): Drawable =
+                    resolvedDrawable ?: resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue).also {
+                        resolvedDrawable = it
+                    }
+
+                if (bitmap == null) {
+                    val loaded = IconCache.get(cacheKey) ?: runCatching {
+                        val drawable = getDrawable()
+                        val bmp = if (remoteTheme != null && variantTag != null) {
+                            generateThemedGlyphForRemoteTheme(
+                                drawable = drawable,
+                                px = px,
+                                label = app.label,
+                                theme = remoteTheme,
+                                density = density,
+                                seedKey = app.key,
+                            )
+                        } else {
+                            generateMonochromeBitmap(drawable, px, app.label)
+                        }
+                        bmp.asImageBitmap().also { IconCache.put(cacheKey, it) }
+                    }.getOrNull()
+                    if (loaded != null) bitmap = loaded
+                }
+
+                var accent = appAccentColorInt
+                if (needsAccent && accent == null && remoteTheme != null) {
+                    val isPastel = remoteTheme.backgroundColorSource == "app_pastel" ||
+                        remoteTheme.backgroundEffect == "watercolor"
+                    accent = getOrExtractAppAccentColor(
+                        cacheKey = "${app.key}|$iconPackPackage|$overrideValue",
+                        drawableProvider = ::getDrawable,
+                        seedKey = app.key,
+                        pastel = isPastel,
+                    )
+                    appAccentColorInt = accent
+                }
+
+                if (hasProcBg && proceduralBgBitmap == null && remoteTheme != null) {
+                    val bgKey = proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, accent ?: 0)
+                    val loadedBg = IconCache.get(bgKey) ?: runCatching {
+                        generateProceduralBackgroundBitmap(
+                            effect = remoteTheme.backgroundEffect,
+                            px = px,
+                            seedKey = app.key,
+                            accentColor = accent ?: 0,
+                        )?.asImageBitmap()?.also { IconCache.put(bgKey, it) }
+                    }.getOrNull()
+                    if (loadedBg != null) proceduralBgBitmap = loadedBg
+                }
             }
         }
     }
@@ -307,6 +436,8 @@ fun ThemedAppIcon(
             contentDescription = app.label,
             shape = shape,
             tintColorOverride = tintColor,
+            proceduralBgBitmap = proceduralBgBitmap,
+            appAccentColor = appAccentColorInt?.let { Color(it) },
             modifier = modifier,
         )
         return
@@ -473,6 +604,8 @@ fun RemoteThemedIconContainer(
     contentDescription: String?,
     shape: IconShape = LocalIconConfig.current.iconShape,
     tintColorOverride: Color? = null,
+    proceduralBgBitmap: ImageBitmap? = null,
+    appAccentColor: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -522,28 +655,40 @@ fun RemoteThemedIconContainer(
         return
     }
 
-    val glyphScale = if (theme.renderMode == "flat") {
-        1f
+    val glyphScale = if (theme.renderMode == "flat" || theme.backgroundType == "none") {
+        if (theme.glyphSource in setOf("color", "edge_mono", "edge_chroma")) 1f
+        else if (shape == IconShape.CIRCLE) theme.glyphScaleCircle else theme.glyphScaleDefault
     } else if (shape == IconShape.CIRCLE) {
         theme.glyphScaleCircle
     } else {
         theme.glyphScaleDefault
     }
 
-    val bgStartColor = resolveIconThemeColor(
-        spec = theme.backgroundColor,
-        colorScheme = colorScheme,
-        isDark = isDark,
-        fallback = colorScheme.secondaryContainer,
-    ).copy(alpha = theme.backgroundAlpha)
+    val useDynamicAppColor = (theme.backgroundColorSource == "app_vibrant" ||
+        theme.backgroundColorSource == "app_pastel") && appAccentColor != null
 
-    val bgEndColor = theme.backgroundGradientEndColor?.let {
+    val bgStartColor = if (useDynamicAppColor && appAccentColor != null) {
+        appAccentColor.copy(alpha = theme.backgroundAlpha)
+    } else {
         resolveIconThemeColor(
-            spec = it,
+            spec = theme.backgroundColor,
             colorScheme = colorScheme,
             isDark = isDark,
-            fallback = bgStartColor,
+            fallback = colorScheme.secondaryContainer,
         ).copy(alpha = theme.backgroundAlpha)
+    }
+
+    val bgEndColor = if (useDynamicAppColor && appAccentColor != null && theme.backgroundType == "gradient") {
+        lerp(appAccentColor, Color.White, 0.24f).copy(alpha = theme.backgroundAlpha)
+    } else {
+        theme.backgroundGradientEndColor?.let {
+            resolveIconThemeColor(
+                spec = it,
+                colorScheme = colorScheme,
+                isDark = isDark,
+                fallback = bgStartColor,
+            ).copy(alpha = theme.backgroundAlpha)
+        }
     }
 
     val borderCol = theme.borderColor?.let {
@@ -566,10 +711,15 @@ fun RemoteThemedIconContainer(
         null
     }
 
-    val containerModifier = if (theme.renderMode == "flat" || theme.backgroundType == "none") {
+    val isFloating = theme.renderMode == "flat" || theme.backgroundType == "none"
+    val replaceBackgroundWithProcedural = proceduralBgBitmap != null && theme.backgroundEffect != "dot_grid"
+
+    val containerModifier = if (isFloating) {
         modifier.size(sizeDp.dp)
     } else {
-        val bgMod = if (theme.backgroundType == "gradient" && bgEndColor != null) {
+        val bgMod = if (replaceBackgroundWithProcedural) {
+            Modifier
+        } else if (theme.backgroundType == "gradient" && bgEndColor != null) {
             val angleRad = theme.backgroundGradientAngle.toDouble() * PI / 180.0
             val cosA = cos(angleRad).toFloat()
             val sinA = sin(angleRad).toFloat()
@@ -583,22 +733,24 @@ fun RemoteThemedIconContainer(
         } else {
             Modifier.background(bgStartColor, composeShape)
         }
-        val borderMod = if (theme.borderWidthDp > 0f && borderCol != null) {
-            Modifier.border(theme.borderWidthDp.dp, borderCol, composeShape)
-        } else {
-            Modifier
-        }
         modifier
             .size(sizeDp.dp)
             .clip(composeShape)
             .then(bgMod)
-            .then(borderMod)
     }
 
     Box(
         modifier = containerModifier,
         contentAlignment = Alignment.Center,
     ) {
+        if (!isFloating && proceduralBgBitmap != null) {
+            Image(
+                bitmap = proceduralBgBitmap,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (glowColor != null) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val radius = (size.minDimension * 0.42f + theme.glyphGlowRadiusDp.dp.toPx())
@@ -616,7 +768,15 @@ fun RemoteThemedIconContainer(
         }
         if (bitmap != null) {
             val glyphSize = (sizeDp * glyphScale).dp
-            if (resolvedGlyphGradientEnd != null) {
+            val preserveColors = theme.glyphSource == "color" || theme.glyphSource == "edge_chroma"
+            if (preserveColors) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    alpha = theme.glyphAlpha,
+                    modifier = Modifier.size(glyphSize),
+                )
+            } else if (resolvedGlyphGradientEnd != null) {
                 val glyphBrush = remember(resolvedGlyphColor, resolvedGlyphGradientEnd) {
                     Brush.linearGradient(colors = listOf(resolvedGlyphColor, resolvedGlyphGradientEnd))
                 }
@@ -639,6 +799,13 @@ fun RemoteThemedIconContainer(
                     modifier = Modifier.size(glyphSize),
                 )
             }
+        }
+        if (!isFloating && theme.borderWidthDp > 0f && borderCol != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(theme.borderWidthDp.dp, borderCol, composeShape),
+            )
         }
     }
 }

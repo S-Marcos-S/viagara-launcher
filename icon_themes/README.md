@@ -14,12 +14,18 @@ Add a new JSON object to the `themes` array in `icon_themes/catalog.json` (or pu
 | `name` / `namePt` | Display name in English / Portuguese |
 | `renderMode` | `"container"` (shaped background + glyph), `"flat"` (floating glyph), or `"glass"` (refractive glass container) |
 | `background.type` | `"solid"`, `"gradient"`, or `"none"` |
+| `background.effect` | Optional procedural texture: `"none"`, `"watercolor"`, `"marble"`, `"stellar"`, or `"dot_grid"` |
+| `background.colorSource` | `"theme"` (default), `"app_vibrant"`, or `"app_pastel"` (extracts each app's dominant hue) |
 | `background.color` | Hex (`"#RRGGBB"` / `"#AARRGGBB"`) or dynamic token |
 | `background.gradientEndColor` | Second color when `background.type == "gradient"` |
 | `background.gradientAngle` | Linear gradient angle in degrees (default `135`) |
 | `background.alpha` | Opacity `0.0..1.0` |
 | `border.widthDp` | Border thickness in dp (`0.0..6.0`) |
 | `border.color` / `border.alpha` | Border color (hex or token) and opacity |
+| `glyph.source` | `"monochrome"` (default), `"color"` (sticker), `"edge_mono"` (wireframe), `"edge_chroma"` (colored wireframe), or `"dots"` (dot-matrix) |
+| `glyph.outlineWidthDp` / `outlineColor` | Optional die-cut silhouette contour width and color (for `sticker`) |
+| `glyph.shadowRadiusDp` / `shadowAlpha` | Optional soft drop shadow behind die-cut glyphs |
+| `glyph.dotGridSize` | Dot-matrix grid density (`8..24`, default `13`) when `glyph.source == "dots"` |
 | `glyph.color` | Primary icon glyph tint (hex or token) |
 | `glyph.gradientEndColor` | Optional second tint for dual-tone gradient icons |
 | `glyph.scaleCircle` / `glyph.scaleDefault` | Glyph scale ratio inside circular vs rounded shapes |

@@ -54,8 +54,8 @@ android {
         applicationId = "dev.viagaralauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 333
-        versionName = "0.62.0"
+        versionCode = 334
+        versionName = "0.62.1"
 
         buildConfigField("String", "GIT_SHA", "\"$gitCommitSha\"")
     }
