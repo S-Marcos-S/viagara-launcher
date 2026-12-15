@@ -231,6 +231,8 @@ fun PixelAppDrawer(
     var viewportHeightPx by remember { mutableIntStateOf(1) }
     var pullingDrawerDown by remember { mutableStateOf(false) }
     var gestureStartedAtTop by remember { mutableStateOf(false) }
+    var isScrubbingAlphabet by remember { mutableStateOf(false) }
+    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
     val currentClosedFractionProvider by rememberUpdatedState(closedFractionProvider)
     val isDrawerClosed by remember {
         derivedStateOf { currentClosedFractionProvider() >= 0.999f }
@@ -377,8 +379,6 @@ fun PixelAppDrawer(
         map
     }
     val scrubberLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
-    var isScrubbingAlphabet by remember { mutableStateOf(false) }
-    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
     val scrubOthersAlpha by animateFloatAsState(
         targetValue = if (activeScrubLetter == null) 1f else 0f,
         animationSpec = if (activeScrubLetter != null) {
