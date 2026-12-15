@@ -108,8 +108,11 @@ import dev.viagaralauncher.ui.common.FolderIconImage
 import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.resolveIconThemeColor
 import dev.viagaralauncher.ui.common.toComposeShape
+import dev.viagaralauncher.ui.theme.LocalActiveThemeId
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalObjectThemeOverrides
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
+import dev.viagaralauncher.ui.theme.ScopedThemeIdOverride
 import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
@@ -404,7 +407,9 @@ fun PixelFolderOverlay(
         }
     }
 
-    val folder = activeFolder ?: renderedFolder ?: return
+    val folder = activeFolder ?: renderedFolder ?: return@ScopedThemeOverride
+    val menuThemeId = LocalObjectThemeOverrides.current[LauncherThemeObject.MENUS_DIALOGS.key]
+        ?: LocalActiveThemeId.current
     val isShowing = activeFolder != null
 
     var editingTitle by remember(folder.id) { mutableStateOf(false) }
@@ -907,44 +912,46 @@ fun PixelFolderOverlay(
 
     menuForApp?.let { target ->
         val displayName = nameOverrides[target.key] ?: target.label
-        AppMenuDialog(
-            app = target,
-            displayName = displayName,
-            onDismissRequest = { menuForApp = null },
-            items = listOf(
-                AppMenuItem(
-                    title = stringResource(R.string.pixel_folder_move_out),
-                    icon = Icons.Filled.AddToHomeScreen,
-                    onClick = {
-                        menuForApp = null
-                        onMoveAppOutToHome(folder, target)
-                    },
+        ScopedThemeIdOverride(menuThemeId) {
+            AppMenuDialog(
+                app = target,
+                displayName = displayName,
+                onDismissRequest = { menuForApp = null },
+                items = listOf(
+                    AppMenuItem(
+                        title = stringResource(R.string.pixel_folder_move_out),
+                        icon = Icons.Filled.AddToHomeScreen,
+                        onClick = {
+                            menuForApp = null
+                            onMoveAppOutToHome(folder, target)
+                        },
+                    ),
+                    AppMenuItem(
+                        title = stringResource(R.string.pixel_folder_remove_app),
+                        icon = Icons.Filled.RemoveCircleOutline,
+                        onClick = {
+                            menuForApp = null
+                            onRemoveAppFromFolder(folder, target)
+                        },
+                        isDestructive = true,
+                    ),
+                    AppMenuItem(
+                        title = stringResource(R.string.action_app_info),
+                        icon = Icons.Filled.Info,
+                        onClick = {
+                            menuForApp = null
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", target.packageName, null),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                    ),
                 ),
-                AppMenuItem(
-                    title = stringResource(R.string.pixel_folder_remove_app),
-                    icon = Icons.Filled.RemoveCircleOutline,
-                    onClick = {
-                        menuForApp = null
-                        onRemoveAppFromFolder(folder, target)
-                    },
-                    isDestructive = true,
-                ),
-                AppMenuItem(
-                    title = stringResource(R.string.action_app_info),
-                    icon = Icons.Filled.Info,
-                    onClick = {
-                        menuForApp = null
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", target.packageName, null),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }
-                    },
-                ),
-            ),
-        )
+            )
+        }
     }
 }
