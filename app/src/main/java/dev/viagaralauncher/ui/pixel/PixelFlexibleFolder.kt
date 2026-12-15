@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.notification.AppNotificationItem
@@ -84,6 +85,7 @@ import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.resolveIconThemeColor
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -136,7 +138,7 @@ fun PixelFlexibleFolderTile(
     onDragEnded: () -> Unit,
     onLongPressMenu: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = ScopedThemeOverride(LauncherThemeObject.FOLDERS.key) {
     val density = LocalDensity.current
     val view = LocalView.current
     val viewConfig = LocalViewConfiguration.current

@@ -118,6 +118,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.EdgeSide
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.common.EditAppDialog
@@ -125,6 +126,8 @@ import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.recordTouchPosition
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalOledThemeActive
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
@@ -678,9 +681,22 @@ fun AppListScreen(
                   scaleX = scale
                   scaleY = scale
                   alpha = (1f - 0.85f * progress) * starAlpha
-              }
-              .background(Color.Black.copy(alpha = dimAlpha)),
+              },
       ) {
+        ScopedThemeOverride(LauncherThemeObject.DRAWER_BACKGROUND.key) {
+            val bgGlass = LocalGlassThemeActive.current
+            val bgOled = LocalOledThemeActive.current
+            val bgOverlayColor = when {
+                bgOled -> Color.Black.copy(alpha = maxOf(dimAlpha, 0.85f))
+                bgGlass -> MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
+                else -> Color.Black.copy(alpha = dimAlpha)
+            }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(bgOverlayColor),
+            )
+        }
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
         LazyColumn(
             state = listState,
@@ -867,21 +883,25 @@ fun AppListScreen(
                 onHideApp = { onHideApp(app) },
             )
 
-            dev.viagaralauncher.ui.common.AppMenuDialog(
-                app = app,
-                displayName = displayName(app),
-                onDismissRequest = { appMenuFor = null },
-                items = menuItems,
-            )
+            ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                dev.viagaralauncher.ui.common.AppMenuDialog(
+                    app = app,
+                    displayName = displayName(app),
+                    onDismissRequest = { appMenuFor = null },
+                    items = menuItems,
+                )
+            }
         }
 
         editDialogFor?.let { target ->
-            EditAppDialog(
-                currentName = displayName(target),
-                onConfirmName = { name -> onSetName(target, name); editDialogFor = null },
-                onChangeIcon = { onChangeIcon(target); editDialogFor = null },
-                onDismiss = { editDialogFor = null },
-            )
+            ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                EditAppDialog(
+                    currentName = displayName(target),
+                    onConfirmName = { name -> onSetName(target, name); editDialogFor = null },
+                    onChangeIcon = { onChangeIcon(target); editDialogFor = null },
+                    onDismiss = { editDialogFor = null },
+                )
+            }
         }
 
         activeDialogNotification?.let { (notif, app) ->
@@ -1112,7 +1132,7 @@ private fun AppListFloatingSearchButton(
     hapticsEnabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = ScopedThemeOverride(LauncherThemeObject.DRAWER_SEARCH.key) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -1501,8 +1521,8 @@ private fun ScrubLetterBubble(
     activeSide: EdgeSide,
     density: androidx.compose.ui.unit.Density,
     modifier: Modifier = Modifier,
-) {
-    val letter = scrub.letter ?: return
+) = ScopedThemeOverride(LauncherThemeObject.DRAWER_BACKGROUND.key) {
+    val letter = scrub.letter ?: return@ScopedThemeOverride
     val bubble = 72.dp
     val halfPx = with(density) { (bubble / 2).toPx() }
     val insetPx = with(density) { 122.dp.toPx() }

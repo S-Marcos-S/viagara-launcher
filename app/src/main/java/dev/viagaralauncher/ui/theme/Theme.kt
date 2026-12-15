@@ -2,10 +2,12 @@
 package dev.viagaralauncher.ui.theme
 
 import android.app.WallpaperManager
+import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -86,11 +88,117 @@ private val LightColors = lightColorScheme(
 val LocalGlassThemeActive = compositionLocalOf { false }
 val LocalOledThemeActive = compositionLocalOf { false }
 val LocalActiveThemeId = compositionLocalOf { "system_dynamic" }
+val LocalObjectThemeOverrides = compositionLocalOf<Map<String, String>> { emptyMap() }
+private val LocalThemeWallpaperPrimary = compositionLocalOf<Color?> { null }
+
+private fun adjustWallpaperPrimaryForContrast(raw: Color?, darkTheme: Boolean): Color? =
+    raw?.let { color ->
+        val lum = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+        when {
+            darkTheme && lum < 0.35f -> lerp(color, Color.White, 0.45f)
+            !darkTheme && lum > 0.70f -> lerp(color, Color.Black, 0.45f)
+            else -> color
+        }
+    }
+
+private fun buildColorSchemeForThemeId(
+    context: Context,
+    themeId: String,
+    darkTheme: Boolean,
+    wallpaperPrimary: Color?,
+): ColorScheme = when (themeId) {
+    "oled_black" -> {
+        val baseDark = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            dynamicDarkColorScheme(context)
+        } else {
+            DarkColors
+        }
+        val tinted = if (wallpaperPrimary != null) {
+            baseDark.copy(
+                primary = wallpaperPrimary,
+                primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
+            )
+        } else baseDark
+        tinted.copy(
+            surface = Color.Black,
+            surfaceContainer = Color(0xFF0D0D0D),
+            surfaceContainerHigh = Color(0xFF141414),
+            surfaceContainerHighest = Color(0xFF1F1F1F),
+            surfaceContainerLow = Color(0xFF070707),
+            surfaceContainerLowest = Color.Black,
+            surfaceVariant = Color(0xFF181818),
+            outline = Color(0xFF404040),
+            outlineVariant = Color(0xFF262626),
+        )
+    }
+    "dark_modern" -> {
+        if (wallpaperPrimary != null) {
+            DarkColors.copy(
+                primary = wallpaperPrimary,
+                primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
+            )
+        } else DarkColors
+    }
+    "light_clean" -> {
+        if (wallpaperPrimary != null) {
+            LightColors.copy(
+                primary = wallpaperPrimary,
+                primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
+            )
+        } else LightColors
+    }
+    "glass" -> {
+        val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            if (darkTheme) DarkColors else LightColors
+        }
+        val tinted = if (wallpaperPrimary != null) {
+            base.copy(
+                primary = wallpaperPrimary,
+                primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
+                onPrimaryContainer = if (darkTheme) Color.White else Color.Black,
+            )
+        } else base
+        tinted.copy(
+            surface = if (darkTheme) Color(0x33101520) else Color(0x33F0F4F8),
+            surfaceContainer = if (darkTheme) Color(0x33141B26) else Color(0x33E5EDF4),
+            surfaceContainerHigh = if (darkTheme) Color(0x441F2937) else Color(0x44D9E2EC),
+            surfaceContainerHighest = if (darkTheme) Color(0x552D3748) else Color(0x55CBD5E1),
+            surfaceContainerLow = if (darkTheme) Color(0x220B0F17) else Color(0x22F1F5F9),
+            outline = if (darkTheme) Color(0x4DFFFFFF) else Color(0x4D000000),
+            outlineVariant = if (darkTheme) Color(0x33FFFFFF) else Color(0x33000000),
+        )
+    }
+    else -> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val systemColors = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (wallpaperPrimary != null) {
+                systemColors.copy(
+                    primary = wallpaperPrimary,
+                    primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
+                    onPrimaryContainer = if (darkTheme) Color.White else Color.Black,
+                )
+            } else {
+                systemColors
+            }
+        } else {
+            val fallback = if (darkTheme) DarkColors else LightColors
+            if (wallpaperPrimary != null) {
+                fallback.copy(
+                    primary = wallpaperPrimary,
+                    primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
+                )
+            } else fallback
+        }
+    }
+}
 
 @Composable
 fun ViagaraTheme(
     font: AppFont = AppFont.SYSTEM,
     activeThemeId: String = "system_dynamic",
+    objectThemes: Map<String, String> = emptyMap(),
     content: @Composable () -> Unit,
 ) {
     val isGlassThemeActive = activeThemeId == "glass"
@@ -147,104 +255,11 @@ fun ViagaraTheme(
     }
 
     val wallpaperPrimary = remember(rawWallpaperPrimary, darkTheme) {
-        rawWallpaperPrimary?.let { color ->
-            val lum = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
-            when {
-                darkTheme && lum < 0.35f -> lerp(color, Color.White, 0.45f)
-                !darkTheme && lum > 0.70f -> lerp(color, Color.Black, 0.45f)
-                else -> color
-            }
-        }
+        adjustWallpaperPrimaryForContrast(rawWallpaperPrimary, darkTheme)
     }
 
     val baseColors = remember(activeThemeId, darkTheme, wallpaperPrimary, colorTick) {
-        when (activeThemeId) {
-            "oled_black" -> {
-                val baseDark = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    dynamicDarkColorScheme(context)
-                } else {
-                    DarkColors
-                }
-                val tinted = if (wallpaperPrimary != null) {
-                    baseDark.copy(
-                        primary = wallpaperPrimary,
-                        primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
-                    )
-                } else baseDark
-                tinted.copy(
-                    surface = Color.Black,
-                    surfaceContainer = Color(0xFF0D0D0D),
-                    surfaceContainerHigh = Color(0xFF141414),
-                    surfaceContainerHighest = Color(0xFF1F1F1F),
-                    surfaceContainerLow = Color(0xFF070707),
-                    surfaceContainerLowest = Color.Black,
-                    surfaceVariant = Color(0xFF181818),
-                    outline = Color(0xFF404040),
-                    outlineVariant = Color(0xFF262626),
-                )
-            }
-            "dark_modern" -> {
-                if (wallpaperPrimary != null) {
-                    DarkColors.copy(
-                        primary = wallpaperPrimary,
-                        primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
-                    )
-                } else DarkColors
-            }
-            "light_clean" -> {
-                if (wallpaperPrimary != null) {
-                    LightColors.copy(
-                        primary = wallpaperPrimary,
-                        primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
-                    )
-                } else LightColors
-            }
-            "glass" -> {
-                val base = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                } else {
-                    if (darkTheme) DarkColors else LightColors
-                }
-                val tinted = if (wallpaperPrimary != null) {
-                    base.copy(
-                        primary = wallpaperPrimary,
-                        primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
-                        onPrimaryContainer = if (darkTheme) Color.White else Color.Black,
-                    )
-                } else base
-                tinted.copy(
-                    surface = if (darkTheme) Color(0x33101520) else Color(0x33F0F4F8),
-                    surfaceContainer = if (darkTheme) Color(0x33141B26) else Color(0x33E5EDF4),
-                    surfaceContainerHigh = if (darkTheme) Color(0x441F2937) else Color(0x44D9E2EC),
-                    surfaceContainerHighest = if (darkTheme) Color(0x552D3748) else Color(0x55CBD5E1),
-                    surfaceContainerLow = if (darkTheme) Color(0x220B0F17) else Color(0x22F1F5F9),
-                    outline = if (darkTheme) Color(0x4DFFFFFF) else Color(0x4D000000),
-                    outlineVariant = if (darkTheme) Color(0x33FFFFFF) else Color(0x33000000),
-                )
-            }
-            else -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val systemColors = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                    if (wallpaperPrimary != null) {
-                        systemColors.copy(
-                            primary = wallpaperPrimary,
-                            primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
-                            onPrimaryContainer = if (darkTheme) Color.White else Color.Black,
-                        )
-                    } else {
-                        systemColors
-                    }
-                } else {
-                    val fallback = if (darkTheme) DarkColors else LightColors
-                    if (wallpaperPrimary != null) {
-                        fallback.copy(
-                            primary = wallpaperPrimary,
-                            primaryContainer = wallpaperPrimary.copy(alpha = 0.35f),
-                        )
-                    } else fallback
-                }
-            }
-        }
+        buildColorSchemeForThemeId(context, activeThemeId, darkTheme, wallpaperPrimary)
     }
     val colors = baseColors.copy(background = Color.Transparent)
     val baseTypography = MaterialTheme.typography
@@ -262,8 +277,60 @@ fun ViagaraTheme(
         LocalGlassThemeActive provides isGlassThemeActive,
         LocalOledThemeActive provides isOledThemeActive,
         LocalActiveThemeId provides activeThemeId,
+        LocalObjectThemeOverrides provides objectThemes,
+        LocalThemeWallpaperPrimary provides rawWallpaperPrimary,
     ) {
         MaterialTheme(colorScheme = colors, typography = typography, content = content)
+    }
+}
+
+@Composable
+fun resolveObjectThemeId(objectKey: String): String =
+    LocalObjectThemeOverrides.current[objectKey] ?: LocalActiveThemeId.current
+
+@Composable
+fun ScopedThemeOverride(
+    objectKey: String,
+    content: @Composable () -> Unit,
+) {
+    val overrideId = LocalObjectThemeOverrides.current[objectKey]
+    ScopedThemeIdOverride(themeId = overrideId, content = content)
+}
+
+@Composable
+fun ScopedThemeIdOverride(
+    themeId: String?,
+    content: @Composable () -> Unit,
+) {
+    val currentGlobalId = LocalActiveThemeId.current
+    if (themeId.isNullOrBlank() || themeId == currentGlobalId) {
+        content()
+        return
+    }
+    val context = LocalContext.current
+    val isDark = when (themeId) {
+        "oled_black", "dark_modern" -> true
+        "light_clean" -> false
+        else -> isSystemInDarkTheme()
+    }
+    val rawWallpaperPrimary = LocalThemeWallpaperPrimary.current
+    val wallpaperPrimary = remember(rawWallpaperPrimary, isDark) {
+        adjustWallpaperPrimaryForContrast(rawWallpaperPrimary, isDark)
+    }
+    val scopedColors = remember(themeId, isDark, wallpaperPrimary) {
+        buildColorSchemeForThemeId(context, themeId, isDark, wallpaperPrimary)
+            .copy(background = Color.Transparent)
+    }
+    CompositionLocalProvider(
+        LocalGlassThemeActive provides (themeId == "glass"),
+        LocalOledThemeActive provides (themeId == "oled_black"),
+        LocalActiveThemeId provides themeId,
+    ) {
+        MaterialTheme(
+            colorScheme = scopedColors,
+            typography = MaterialTheme.typography,
+            content = content,
+        )
     }
 }
 

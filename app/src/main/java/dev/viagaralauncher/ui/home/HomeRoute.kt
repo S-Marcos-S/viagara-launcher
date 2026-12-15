@@ -64,6 +64,7 @@ import dev.viagaralauncher.data.EdgeSide
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.HomePaddings
 import dev.viagaralauncher.data.LauncherMode
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.PaddingSlot
 import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.PixelGridSize
@@ -84,6 +85,7 @@ import dev.viagaralauncher.ui.applist.ScrubState
 import dev.viagaralauncher.ui.applist.buildAppListModel
 import dev.viagaralauncher.ui.common.FolderPickerDialog
 import dev.viagaralauncher.ui.pixel.PixelHomeScreen
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -747,29 +749,31 @@ fun HomeRoute(
         }
 
         folderPickerFor?.let { target ->
-            FolderPickerDialog(
-                appLabel = nameOverrides[target.key] ?: target.label,
-                folders = folders,
-                onPickFolder = { folder ->
-                    scope.launch { app.prefs.addAppToFolder(folder.id, target.key) }
-                    folderPickerFor = null
-                },
-                onCreateFolder = { name ->
-                    scope.launch {
-                        val folder = Folder(
-                            id = System.currentTimeMillis().toString(36),
-                            name = name,
-                            apps = listOf(target.key),
-                        )
-                        app.prefs.upsertFolder(folder)
-                        // Drop the app's own row and give the folder one in its place.
-                        app.prefs.removeFavorite(target.key)
-                        app.prefs.addFavorite(folderToken(folder.id))
-                    }
-                    folderPickerFor = null
-                },
-                onDismiss = { folderPickerFor = null },
-            )
+            ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                FolderPickerDialog(
+                    appLabel = nameOverrides[target.key] ?: target.label,
+                    folders = folders,
+                    onPickFolder = { folder ->
+                        scope.launch { app.prefs.addAppToFolder(folder.id, target.key) }
+                        folderPickerFor = null
+                    },
+                    onCreateFolder = { name ->
+                        scope.launch {
+                            val folder = Folder(
+                                id = System.currentTimeMillis().toString(36),
+                                name = name,
+                                apps = listOf(target.key),
+                            )
+                            app.prefs.upsertFolder(folder)
+                            // Drop the app's own row and give the folder one in its place.
+                            app.prefs.removeFavorite(target.key)
+                            app.prefs.addFavorite(folderToken(folder.id))
+                        }
+                        folderPickerFor = null
+                    },
+                    onDismiss = { folderPickerFor = null },
+                )
+            }
         }
 
         // Edge zones sit on top of everything, so one unbroken touch opens the list and then
@@ -824,28 +828,30 @@ fun HomeRoute(
             val swipeDownApp = settings.dynamicButtonSwipeDownApp?.let { appsByKey[it] }
             val dynamicBtnSidePadding = (settings.alphabetSidePaddingDp + 38).coerceAtLeast(58).dp
 
-            DynamicActionButton(
-                clickApp = clickApp,
-                swipeUpApp = swipeUpApp,
-                swipeDownApp = swipeDownApp,
-                side = scrub.side,
-                hapticsEnabled = settings.hapticsEnabled,
-                contentColor = settings.contentColor,
-                onLaunch = { appInfo, bounds ->
-                    app.appRepository.launch(appInfo.componentName, sourceBounds = bounds, sourceView = view)
-                },
-                onOpenSettings = {
-                    onNavigate("settings/dynamic_button")
-                },
-                modifier = Modifier
-                    .align(dynamicBtnAlignment)
-                    .padding(
-                        start = if (isLeft) dynamicBtnSidePadding else 0.dp,
-                        end = if (!isLeft) dynamicBtnSidePadding else 0.dp,
-                        bottom = dynamicButtonBottom,
-                    )
-                    .zIndex(2f),
-            )
+            ScopedThemeOverride(LauncherThemeObject.DYNAMIC_BUTTON.key) {
+                DynamicActionButton(
+                    clickApp = clickApp,
+                    swipeUpApp = swipeUpApp,
+                    swipeDownApp = swipeDownApp,
+                    side = scrub.side,
+                    hapticsEnabled = settings.hapticsEnabled,
+                    contentColor = settings.contentColor,
+                    onLaunch = { appInfo, bounds ->
+                        app.appRepository.launch(appInfo.componentName, sourceBounds = bounds, sourceView = view)
+                    },
+                    onOpenSettings = {
+                        onNavigate("settings/dynamic_button")
+                    },
+                    modifier = Modifier
+                        .align(dynamicBtnAlignment)
+                        .padding(
+                            start = if (isLeft) dynamicBtnSidePadding else 0.dp,
+                            end = if (!isLeft) dynamicBtnSidePadding else 0.dp,
+                            bottom = dynamicButtonBottom,
+                        )
+                        .zIndex(2f),
+                )
+            }
         }
         } // end else (MINIMAL mode)
 
@@ -857,33 +863,35 @@ fun HomeRoute(
         } else {
             maxOf(with(density) { (clockBottomPx as Float).toDp() }, safeTopClearanceDp)
         }
-        dev.viagaralauncher.agenda.AgendaBottomSheet(
-            isVisible = showAgendaSheet,
-            onDismiss = { showAgendaSheet = false },
-            topPaddingDp = clockBottomDp,
-            openCreateTaskTrigger = agendaCreateTaskTrigger,
-            onConsumeCreateTaskTrigger = { agendaCreateTaskTrigger = false },
-        )
+        ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+            dev.viagaralauncher.agenda.AgendaBottomSheet(
+                isVisible = showAgendaSheet,
+                onDismiss = { showAgendaSheet = false },
+                topPaddingDp = clockBottomDp,
+                openCreateTaskTrigger = agendaCreateTaskTrigger,
+                onConsumeCreateTaskTrigger = { agendaCreateTaskTrigger = false },
+            )
 
-        HomeOptionsBottomSheet(
-            visible = showHomeOptions,
-            onDismiss = { showHomeOptions = false },
-            onOpenSettings = { showHomeOptions = false; onNavigate("settings") },
-            onManageFavorites = { showHomeOptions = false; onNavigate("favorites") },
-            onAddWidget = { showHomeOptions = false; widgetActions.onAddWidget() },
-            onOpenClockStyle = { showHomeOptions = false; onNavigate("settings/clock") },
-            onOpenThemes = { showHomeOptions = false; onNavigate("themes") },
-            onOpenWallpaperPicker = { showHomeOptions = false; onNavigate("wallpapers") },
-            onEditLayout = { showHomeOptions = false; homeEditMode = true },
-            isPixelMode = launcherMode == LauncherMode.PIXEL,
-            canRemovePage = launcherMode == LauncherMode.PIXEL && pixelRemovePageAction != null,
-            onAddPage = { showHomeOptions = false; pixelExtraEmptyPageRequested = true },
-            onRemovePage = {
-                showHomeOptions = false
-                pixelRemovePageAction?.invoke()
-                pixelRemovePageAction = null
-            },
-        )
+            HomeOptionsBottomSheet(
+                visible = showHomeOptions,
+                onDismiss = { showHomeOptions = false },
+                onOpenSettings = { showHomeOptions = false; onNavigate("settings") },
+                onManageFavorites = { showHomeOptions = false; onNavigate("favorites") },
+                onAddWidget = { showHomeOptions = false; widgetActions.onAddWidget() },
+                onOpenClockStyle = { showHomeOptions = false; onNavigate("settings/clock") },
+                onOpenThemes = { showHomeOptions = false; onNavigate("themes") },
+                onOpenWallpaperPicker = { showHomeOptions = false; onNavigate("wallpapers") },
+                onEditLayout = { showHomeOptions = false; homeEditMode = true },
+                isPixelMode = launcherMode == LauncherMode.PIXEL,
+                canRemovePage = launcherMode == LauncherMode.PIXEL && pixelRemovePageAction != null,
+                onAddPage = { showHomeOptions = false; pixelExtraEmptyPageRequested = true },
+                onRemovePage = {
+                    showHomeOptions = false
+                    pixelRemovePageAction?.invoke()
+                    pixelRemovePageAction = null
+                },
+            )
+        }
 
         val insetsController = remember(view) {
             val window = (context as? android.app.Activity)?.window

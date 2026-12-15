@@ -70,7 +70,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.ui.common.AppIcon
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 
 /**
  * A frosted-glass popup dialog with transparency and blur displaying apps inside a folder
@@ -88,7 +90,7 @@ fun FolderFloatingDialog(
     onManageFolder: () -> Unit,
     onDismissRequest: () -> Unit,
     onAppLongClick: ((AppInfo) -> Unit)? = null,
-) {
+) = ScopedThemeOverride(LauncherThemeObject.FOLDERS.key) {
     val view = LocalView.current
     DisposableEffect(view) {
         val dialogWindow = (view.parent as? DialogWindowProvider)?.window

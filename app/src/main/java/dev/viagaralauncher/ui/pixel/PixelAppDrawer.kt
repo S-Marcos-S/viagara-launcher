@@ -143,6 +143,7 @@ import androidx.core.graphics.toRect
 import dev.viagaralauncher.BuildConfig
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.root.AppRootInspector
 import dev.viagaralauncher.root.ShizukuBridge
@@ -154,8 +155,12 @@ import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.common.AppMenuDialog
 import dev.viagaralauncher.ui.common.AppMenuItem
 import dev.viagaralauncher.ui.common.EditAppDialog
+import dev.viagaralauncher.ui.theme.LocalActiveThemeId
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
+import dev.viagaralauncher.ui.theme.LocalObjectThemeOverrides
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
+import dev.viagaralauncher.ui.theme.ScopedThemeIdOverride
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -389,22 +394,39 @@ fun PixelAppDrawer(
         label = "drawerScrubOthersAlpha",
     )
 
+    val globalThemeId = LocalActiveThemeId.current
+    val objectThemes = LocalObjectThemeOverrides.current
+    val drawerBgThemeId = objectThemes[LauncherThemeObject.DRAWER_BACKGROUND.key] ?: globalThemeId
+    val drawerSearchOverrideId = objectThemes[LauncherThemeObject.DRAWER_SEARCH.key]
+    val drawerSearchThemeId = drawerSearchOverrideId ?: globalThemeId
+    val isSearchGlassActive = drawerSearchThemeId == "glass"
+
     val isDark = isSystemInDarkTheme()
     val wallpaperTick by WallpaperGlassProvider.wallpaperTick.collectAsState()
     val isLiveWallpaper = remember(context, visible, wallpaperTick) {
         runCatching { WallpaperManager.getInstance(context).wallpaperInfo != null }.getOrDefault(false)
     }
-    val useLiveLiquidGlass = !isLiveWallpaper && (drawerLiquidGlass || isGlassActive)
-    val surfaceBg = if (isOledActive) {
-        Color.Black
-    } else {
-        colorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
+    val useLiveLiquidGlass = !isLiveWallpaper && when (drawerSearchOverrideId) {
+        null -> drawerLiquidGlass || isSearchGlassActive
+        "glass" -> true
+        "system_dynamic" -> drawerLiquidGlass
+        else -> false
     }
-    val drawerGlassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0f) }
-    val baseBodySmall = MaterialTheme.typography.bodySmall
-    val tileLabelStyle = remember(baseBodySmall) {
-        baseBodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp)
-    }
+
+    ScopedThemeIdOverride(drawerBgThemeId) {
+        val drawerColorScheme = MaterialTheme.colorScheme
+        val isDrawerGlassActive = LocalGlassThemeActive.current
+        val isDrawerOledActive = LocalOledThemeActive.current
+        val surfaceBg = if (isDrawerOledActive) {
+            Color.Black
+        } else {
+            drawerColorScheme.surface.copy(alpha = 0.94f - (dimWallpaperAlpha * 0.1f).coerceIn(0f, 0.1f))
+        }
+        val drawerGlassStyle = remember { GlassStyle.DIALOG.copy(shadow = 0f) }
+        val baseBodySmall = MaterialTheme.typography.bodySmall
+        val tileLabelStyle = remember(baseBodySmall) {
+            baseBodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp)
+        }
 
     Box(
         modifier = modifier
@@ -416,9 +438,9 @@ fun PixelAppDrawer(
                 alpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
                 translationY = cf * viewportHeightPx
             }
-            .then(if (isGlassActive || useLiveLiquidGlass) Modifier else Modifier.background(surfaceBg)),
+            .then(if (isDrawerGlassActive || useLiveLiquidGlass) Modifier else Modifier.background(surfaceBg)),
     ) {
-        if (isGlassActive && !useLiveLiquidGlass) {
+        if (isDrawerGlassActive && !useLiveLiquidGlass) {
             GlassSurface(
                 modifier = Modifier.matchParentSize(),
                 topCornerPx = 0f,
@@ -458,7 +480,7 @@ fun PixelAppDrawer(
                         },
                 ) {
                     if (useLiveLiquidGlass) {
-                        if (isGlassActive) {
+                        if (isDrawerGlassActive) {
                             GlassSurface(
                                 modifier = Modifier.matchParentSize(),
                                 topCornerPx = 0f,
@@ -512,14 +534,14 @@ fun PixelAppDrawer(
                                 Icon(
                                     imageVector = Icons.Filled.Apps,
                                     contentDescription = null,
-                                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                    tint = drawerColorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                     modifier = Modifier.size(44.dp),
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = stringResource(R.string.pixel_no_apps_found, searchQuery.trim()),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = colorScheme.onSurface,
+                                    color = drawerColorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
@@ -616,7 +638,7 @@ fun PixelAppDrawer(
                                         Text(
                                             text = stringResource(R.string.pixel_drawer_suggested),
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = colorScheme.primary,
+                                            color = drawerColorScheme.primary,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier
                                                 .graphicsLayer {
@@ -676,13 +698,13 @@ fun PixelAppDrawer(
                                             },
                                         ) {
                                             HorizontalDivider(
-                                                color = colorScheme.onSurface.copy(alpha = 0.1f),
+                                                color = drawerColorScheme.onSurface.copy(alpha = 0.1f),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             )
                                             Text(
                                                 text = stringResource(R.string.pixel_drawer_all_apps),
                                                 style = MaterialTheme.typography.labelMedium,
-                                                color = colorScheme.onSurfaceVariant,
+                                                color = drawerColorScheme.onSurfaceVariant,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                             )
                                         }
@@ -743,7 +765,7 @@ fun PixelAppDrawer(
                                 gridState = gridState,
                                 gridBoxHeightPx = gridBoxHeightPx,
                                 hapticsEnabled = hapticsEnabled,
-                                isGlassActive = isGlassActive,
+                                isGlassActive = isDrawerGlassActive,
                                 onScrubbingChanged = { isScrubbingAlphabet = it },
                                 onActiveLetterChanged = { activeScrubLetter = it },
                             )
@@ -792,168 +814,173 @@ fun PixelAppDrawer(
                             .width(36.dp)
                             .height(4.dp)
                             .clip(CircleShape)
-                            .background(colorScheme.onSurface.copy(alpha = 0.25f)),
+                            .background(drawerColorScheme.onSurface.copy(alpha = 0.25f)),
                     )
                 }
 
                 // Floating Top Pixel Search Bar Pill
-                val searchPillShape = RoundedCornerShape(25.dp)
-                val searchPillContent: @Composable () -> Unit = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 16.dp, end = 4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Box(
-                            contentAlignment = Alignment.CenterStart,
-                            modifier = Modifier.weight(1f),
+                ScopedThemeIdOverride(drawerSearchThemeId) {
+                    val pillColorScheme = MaterialTheme.colorScheme
+                    val pillOledActive = LocalOledThemeActive.current
+                    val pillGlassActive = LocalGlassThemeActive.current
+                    val searchPillShape = RoundedCornerShape(25.dp)
+                    val searchPillContent: @Composable () -> Unit = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(start = 16.dp, end = 4.dp),
                         ) {
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.pixel_drawer_search_hint),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            BasicTextField(
-                                value = searchQuery,
-                                onValueChange = { searchQuery = it },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = colorScheme.onSurface,
-                                ),
-                                cursorBrush = SolidColor(colorScheme.primary),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(
-                                    onSearch = {
-                                        val first = filteredApps.firstOrNull()
-                                        if (first != null) {
-                                            onLaunch(first, null)
-                                        } else {
-                                            focusManager.clearFocus()
-                                        }
-                                    },
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = pillColorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
-                        }
-
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Clear,
-                                    contentDescription = stringResource(R.string.pixel_clear_search),
-                                    tint = colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-
-                        Box {
-                            IconButton(onClick = { overflowMenuOpen = true }) {
-                                Icon(
-                                    imageVector = Icons.Filled.MoreVert,
-                                    contentDescription = stringResource(R.string.app_list_menu_more),
-                                    tint = colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = overflowMenuOpen,
-                                onDismissRequest = { overflowMenuOpen = false },
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Box(
+                                contentAlignment = Alignment.CenterStart,
+                                modifier = Modifier.weight(1f),
                             ) {
-                                if (processesAvailable) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.pixel_drawer_search_hint),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = pillColorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        color = pillColorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(pillColorScheme.primary),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(
+                                        onSearch = {
+                                            val first = filteredApps.firstOrNull()
+                                            if (first != null) {
+                                                onLaunch(first, null)
+                                            } else {
+                                                focusManager.clearFocus()
+                                            }
+                                        },
+                                    ),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Clear,
+                                        contentDescription = stringResource(R.string.pixel_clear_search),
+                                        tint = pillColorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            Box {
+                                IconButton(onClick = { overflowMenuOpen = true }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.app_list_menu_more),
+                                        tint = pillColorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = overflowMenuOpen,
+                                    onDismissRequest = { overflowMenuOpen = false },
+                                ) {
+                                    if (processesAvailable) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.app_list_menu_processes)) },
+                                            leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
+                                            onClick = {
+                                                overflowMenuOpen = false
+                                                scope.launch { pagerState.animateScrollToPage(1) }
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.app_list_menu_processes)) },
-                                        leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
+                                        text = { Text(stringResource(R.string.app_list_menu_search)) },
+                                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                                         onClick = {
                                             overflowMenuOpen = false
-                                            scope.launch { pagerState.animateScrollToPage(1) }
+                                            onOpenSearch()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_list_menu_network)) },
+                                        leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenNetworkMonitor()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.home_option_wallpaper)) },
+                                        leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenWallpapers()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_list_menu_settings)) },
+                                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            onOpenSettings()
                                         },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.app_list_menu_search)) },
-                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                    onClick = {
-                                        overflowMenuOpen = false
-                                        onOpenSearch()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.app_list_menu_network)) },
-                                    leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null) },
-                                    onClick = {
-                                        overflowMenuOpen = false
-                                        onOpenNetworkMonitor()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.home_option_wallpaper)) },
-                                    leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
-                                    onClick = {
-                                        overflowMenuOpen = false
-                                        onOpenWallpapers()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.app_list_menu_settings)) },
-                                    leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                                    onClick = {
-                                        overflowMenuOpen = false
-                                        onOpenSettings()
-                                    },
-                                )
                             }
                         }
                     }
-                }
 
-                val pillBaseModifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = pillTopDp)
-                    .onPlaced { searchPillPosInBackdrop = it.positionInParent() }
-                    .height(pillHeightDp)
+                    val pillBaseModifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = pillTopDp)
+                        .onPlaced { searchPillPosInBackdrop = it.positionInParent() }
+                        .height(pillHeightDp)
 
-                if (useLiveLiquidGlass) {
-                    LiveBackdropGlassPill(
-                        backdropLayer = drawerBackdropLayer,
-                        backdropSizePx = backdropSizePx,
-                        pillPositionInBackdrop = { searchPillPosInBackdrop },
-                        scrollInvalidationProvider = {
-                            gridState.firstVisibleItemIndex * 100_000 +
-                                gridState.firstVisibleItemScrollOffset +
-                                filteredApps.size * 7 +
-                                (scrubOthersAlpha * 1000f).toInt() +
-                                (activeScrubLetter?.code ?: 0) * 13
-                        },
-                        cornerDp = 25.dp,
-                        isGlassThemeActive = isGlassActive,
-                        modifier = pillBaseModifier,
-                    ) {
-                        searchPillContent()
-                    }
-                } else {
-                    Surface(
-                        shape = searchPillShape,
-                        color = if (isOledActive) Color.Black else colorScheme.surfaceVariant.copy(alpha = 0.84f),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.16f),
-                        ),
-                        tonalElevation = 0.dp,
-                        modifier = pillBaseModifier,
-                    ) {
-                        searchPillContent()
+                    if (useLiveLiquidGlass) {
+                        LiveBackdropGlassPill(
+                            backdropLayer = drawerBackdropLayer,
+                            backdropSizePx = backdropSizePx,
+                            pillPositionInBackdrop = { searchPillPosInBackdrop },
+                            scrollInvalidationProvider = {
+                                gridState.firstVisibleItemIndex * 100_000 +
+                                    gridState.firstVisibleItemScrollOffset +
+                                    filteredApps.size * 7 +
+                                    (scrubOthersAlpha * 1000f).toInt() +
+                                    (activeScrubLetter?.code ?: 0) * 13
+                            },
+                            cornerDp = 25.dp,
+                            isGlassThemeActive = pillGlassActive,
+                            modifier = pillBaseModifier,
+                        ) {
+                            searchPillContent()
+                        }
+                    } else {
+                        Surface(
+                            shape = searchPillShape,
+                            color = if (pillOledActive) Color.Black else pillColorScheme.surfaceVariant.copy(alpha = 0.84f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (pillOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.16f),
+                            ),
+                            tonalElevation = 0.dp,
+                            modifier = pillBaseModifier,
+                        ) {
+                            searchPillContent()
+                        }
                     }
                 }
             }
@@ -972,11 +999,11 @@ fun PixelAppDrawer(
                         modifier = Modifier
                             .fillMaxSize()
                             .then(
-                                if (useLiveLiquidGlass && !isGlassActive) Modifier.background(surfaceBg)
+                                if (useLiveLiquidGlass && !isDrawerGlassActive) Modifier.background(surfaceBg)
                                 else Modifier,
                             ),
                     ) {
-                        if (isGlassActive && useLiveLiquidGlass) {
+                        if (isDrawerGlassActive && useLiveLiquidGlass) {
                             GlassSurface(
                                 modifier = Modifier.matchParentSize(),
                                 topCornerPx = 0f,
@@ -1016,112 +1043,116 @@ fun PixelAppDrawer(
         menuForApp?.let { target ->
             val displayName = nameOverrides[target.key] ?: target.label
             val isFavorite = target.key in favoriteKeys
-            AppMenuDialog(
-                app = target,
-                displayName = displayName,
-                onDismissRequest = { menuForApp = null },
-                items = buildList {
-                    add(
-                        AppMenuItem(
-                            title = stringResource(R.string.pixel_menu_add_to_home),
-                            icon = Icons.Filled.AddToHomeScreen,
-                            onClick = {
-                                menuForApp = null
-                                onAddToHome(target)
-                            },
-                        ),
-                    )
-                    add(
-                        AppMenuItem(
-                            title = stringResource(
-                                if (isFavorite) R.string.applist_remove_favorite else R.string.applist_add_favorite,
-                            ),
-                            icon = Icons.Filled.Star,
-                            onClick = {
-                                menuForApp = null
-                                onToggleFavorite(target)
-                            },
-                        ),
-                    )
-                    if (processesAvailable) {
+            ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                AppMenuDialog(
+                    app = target,
+                    displayName = displayName,
+                    onDismissRequest = { menuForApp = null },
+                    items = buildList {
                         add(
                             AppMenuItem(
-                                title = stringResource(R.string.action_root_inspect_app),
-                                icon = Icons.Filled.BugReport,
+                                title = stringResource(R.string.pixel_menu_add_to_home),
+                                icon = Icons.Filled.AddToHomeScreen,
                                 onClick = {
                                     menuForApp = null
-                                    inspectorTarget = AppInspectionTarget(target, displayName)
+                                    onAddToHome(target)
                                 },
                             ),
                         )
-                    }
-                    add(
-                        AppMenuItem(
-                            title = stringResource(R.string.action_edit_icon_and_name),
-                            icon = Icons.Filled.Edit,
-                            onClick = {
-                                menuForApp = null
-                                editAppTarget = target
-                            },
-                        ),
-                    )
-                    add(
-                        AppMenuItem(
-                            title = stringResource(R.string.applist_hide),
-                            icon = Icons.Filled.VisibilityOff,
-                            onClick = {
-                                menuForApp = null
-                                onHideApp(target)
-                            },
-                            isDestructive = true,
-                        ),
-                    )
-                    add(
-                        AppMenuItem(
-                            title = stringResource(R.string.action_app_info),
-                            icon = Icons.Filled.Info,
-                            onClick = {
-                                menuForApp = null
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", target.packageName, null),
-                                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                }
-                            },
-                        ),
-                    )
-                    add(
-                        AppMenuItem(
-                            title = stringResource(R.string.action_uninstall),
-                            icon = Icons.Filled.Delete,
-                            onClick = {
-                                menuForApp = null
-                                AppUninstallManager.uninstallStandard(context, target.packageName)
-                            },
-                            isDestructive = true,
-                        ),
-                    )
-                },
-            )
+                        add(
+                            AppMenuItem(
+                                title = stringResource(
+                                    if (isFavorite) R.string.applist_remove_favorite else R.string.applist_add_favorite,
+                                ),
+                                icon = Icons.Filled.Star,
+                                onClick = {
+                                    menuForApp = null
+                                    onToggleFavorite(target)
+                                },
+                            ),
+                        )
+                        if (processesAvailable) {
+                            add(
+                                AppMenuItem(
+                                    title = stringResource(R.string.action_root_inspect_app),
+                                    icon = Icons.Filled.BugReport,
+                                    onClick = {
+                                        menuForApp = null
+                                        inspectorTarget = AppInspectionTarget(target, displayName)
+                                    },
+                                ),
+                            )
+                        }
+                        add(
+                            AppMenuItem(
+                                title = stringResource(R.string.action_edit_icon_and_name),
+                                icon = Icons.Filled.Edit,
+                                onClick = {
+                                    menuForApp = null
+                                    editAppTarget = target
+                                },
+                            ),
+                        )
+                        add(
+                            AppMenuItem(
+                                title = stringResource(R.string.applist_hide),
+                                icon = Icons.Filled.VisibilityOff,
+                                onClick = {
+                                    menuForApp = null
+                                    onHideApp(target)
+                                },
+                                isDestructive = true,
+                            ),
+                        )
+                        add(
+                            AppMenuItem(
+                                title = stringResource(R.string.action_app_info),
+                                icon = Icons.Filled.Info,
+                                onClick = {
+                                    menuForApp = null
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.fromParts("package", target.packageName, null),
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                            ),
+                        )
+                        add(
+                            AppMenuItem(
+                                title = stringResource(R.string.action_uninstall),
+                                icon = Icons.Filled.Delete,
+                                onClick = {
+                                    menuForApp = null
+                                    AppUninstallManager.uninstallStandard(context, target.packageName)
+                                },
+                                isDestructive = true,
+                            ),
+                        )
+                    },
+                )
+            }
         }
 
         editAppTarget?.let { target ->
             val currentName = nameOverrides[target.key] ?: target.label
-            EditAppDialog(
-                currentName = currentName,
-                onConfirmName = { newName ->
-                    editAppTarget = null
-                    onRenameApp(target, newName)
-                },
-                onChangeIcon = {
-                    editAppTarget = null
-                    onChangeAppIcon(target)
-                },
-                onDismiss = { editAppTarget = null },
-            )
+            ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                EditAppDialog(
+                    currentName = currentName,
+                    onConfirmName = { newName ->
+                        editAppTarget = null
+                        onRenameApp(target, newName)
+                    },
+                    onChangeIcon = {
+                        editAppTarget = null
+                        onChangeAppIcon(target)
+                    },
+                    onDismiss = { editAppTarget = null },
+                )
+            }
         }
 
         AppRootInspectorOverlay(
@@ -1129,6 +1160,7 @@ fun PixelAppDrawer(
             onDismiss = { inspectorTarget = null },
             onOpenNetworkMonitor = onOpenNetworkMonitor,
         )
+    }
     }
 }
 

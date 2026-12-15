@@ -253,6 +253,7 @@ fun ViagaraNavHost(
     val remoteIconThemeId by app.prefs.remoteIconThemeId.collectAsState(initial = null)
     val iconShape by app.prefs.iconShape.collectAsState(initial = IconShape.MATERIAL_YOU)
     val activeThemeId by app.prefs.activeThemeId.collectAsState(initial = "system_dynamic")
+    val objectThemes by app.prefs.objectThemes.collectAsState(initial = emptyMap())
 
     val dynamicButtonEnabled by app.prefs.dynamicButtonEnabled.collectAsState(initial = true)
     val dynamicButtonClickApp by app.prefs.dynamicButtonClickApp.collectAsState(initial = null)
@@ -613,6 +614,9 @@ fun ViagaraNavHost(
                 onSetIconShape = { scope.launch { app.prefs.setIconShape(it) } },
                 activeThemeId = activeThemeId,
                 onSetActiveThemeId = { scope.launch { app.prefs.setActiveThemeId(it) } },
+                objectThemes = objectThemes,
+                onSetObjectTheme = { objKey, themeId -> scope.launch { app.prefs.setObjectTheme(objKey, themeId) } },
+                onClearObjectThemes = { scope.launch { app.prefs.clearObjectThemes() } },
                 onOpenAccessibilitySettings = {
                     context.startActivity(
                         Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

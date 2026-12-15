@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.sp
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.ThemedIconStyle
 import dev.viagaralauncher.notification.AppNotificationItem
 import dev.viagaralauncher.service.HapticUtil
@@ -109,6 +110,7 @@ import dev.viagaralauncher.ui.common.resolveIconThemeColor
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
@@ -129,7 +131,7 @@ fun PixelFolderIcon(
     isDropTarget: Boolean = false,
     springLoadProgress: Float = 0f,
     modifier: Modifier = Modifier,
-) {
+) = ScopedThemeOverride(LauncherThemeObject.FOLDERS.key) {
     val colorScheme = MaterialTheme.colorScheme
     val scale by animateFloatAsState(
         targetValue = when {
@@ -362,7 +364,7 @@ fun PixelFolderOverlay(
     onMoveAppOutToHome: (Folder, AppInfo) -> Unit,
     onDissolveFolder: (Folder) -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = ScopedThemeOverride(LauncherThemeObject.FOLDERS.key) {
     val context = LocalContext.current
     val view = LocalView.current
     val density = LocalDensity.current

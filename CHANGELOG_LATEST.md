@@ -1,5 +1,5 @@
-### 🚀 Novidades da Versão v0.62.4 (Beta)
+### 🚀 Novidades da Versão v0.62.5 (Beta)
 
-- **Filtro Visual ao Rolar pelo Alfabeto (Modo Convencional):** Durante o arraste na barra alfabética A–Z da gaveta de apps, apenas os ícones da letra ativa ficam visíveis; ao soltar, os demais ícones surgem suavemente com animação de fade e escala.
-- **Vidro Líquido ao Vivo na Barra de Pesquisa:** Barra flutuante da gaveta com refração AGSL em GPU (Android 13+), desfoque ao vivo (Android 12), fallbacks, recorte limpo e bloqueio com Live Wallpaper.
-- **9 Novos Estilos Temáticos de Ícones:** **Vidro Colorido**, **Sticker**, **Dots**, **Outline**, **Outline Chroma**, **Aquarela**, **Mármore**, **Vibrante** e **Estelar**.
+- **Temas Individuais por Objeto:** Nova seção recolhível nas configurações de Aparência para escolher o tema com bolinhas indicadoras por elemento (pastas, pesquisa da home, pesquisa e fundo da gaveta, menus/diálogos e botão dinâmico).
+- **Filtro Visual ao Rolar pelo Alfabeto:** Na barra alfabética A–Z da gaveta de apps, apenas os ícones da letra ativa ficam visíveis durante o arraste, animando o retorno dos demais ao soltar.
+- **Vidro Líquido ao Vivo na Pesquisa & 9 Ícones Temáticos:** Refração AGSL em GPU (Android 13+) na barra de pesquisa da gaveta e 9 novos temas de ícones (**Vidro Colorido**, **Sticker**, **Dots**, **Outline**, **Outline Chroma**, **Aquarela**, **Mármore**, **Vibrante**, **Estelar**).

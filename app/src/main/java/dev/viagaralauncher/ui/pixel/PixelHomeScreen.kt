@@ -137,6 +137,7 @@ import dev.viagaralauncher.R
 import dev.viagaralauncher.ViagaraApp
 import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.Folder
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.PixelGridSize
 import dev.viagaralauncher.data.PixelItemType
@@ -157,6 +158,7 @@ import dev.viagaralauncher.ui.common.LocalIconConfig
 import dev.viagaralauncher.ui.common.toComposeShape
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.LocalOledThemeActive
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
@@ -2159,79 +2161,84 @@ fun PixelHomeScreen(
                 // Bottom Pixel Search Pill
                 if (showSearchBar) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    val searchPillShape = RoundedCornerShape(28.dp)
-                    val searchPillContent: @Composable () -> Unit = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(onClick = onOpenSearch)
-                                .padding(start = 18.dp, end = 6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = stringResource(R.string.pixel_search_bar_hint),
-                                tint = colorScheme.primary,
-                                modifier = Modifier.size(21.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = stringResource(R.string.pixel_search_bar_hint),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(onClick = onOpenAgenda) {
+                    ScopedThemeOverride(LauncherThemeObject.HOME_SEARCH.key) {
+                        val searchColorScheme = MaterialTheme.colorScheme
+                        val searchGlassActive = LocalGlassThemeActive.current
+                        val searchOledActive = LocalOledThemeActive.current
+                        val searchPillShape = RoundedCornerShape(28.dp)
+                        val searchPillContent: @Composable () -> Unit = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clickable(onClick = onOpenSearch)
+                                    .padding(start = 18.dp, end = 6.dp),
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Filled.CalendarToday,
-                                    contentDescription = stringResource(R.string.pixel_agenda_shortcut),
-                                    tint = colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(19.dp),
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = stringResource(R.string.pixel_search_bar_hint),
+                                    tint = searchColorScheme.primary,
+                                    modifier = Modifier.size(21.dp),
                                 )
-                            }
-                            IconButton(onClick = { settleDrawer(true) }) {
-                                Icon(
-                                    imageVector = Icons.Filled.KeyboardArrowUp,
-                                    contentDescription = stringResource(R.string.pixel_open_drawer),
-                                    tint = colorScheme.onSurfaceVariant,
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = stringResource(R.string.pixel_search_bar_hint),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = searchColorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                IconButton(onClick = onOpenAgenda) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CalendarToday,
+                                        contentDescription = stringResource(R.string.pixel_agenda_shortcut),
+                                        tint = searchColorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                                IconButton(onClick = { settleDrawer(true) }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = stringResource(R.string.pixel_open_drawer),
+                                        tint = searchColorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (isGlassActive) {
-                        val isDark = isSystemInDarkTheme()
-                        val pillCornerPx = with(density) { 25.dp.toPx() }
-                        GlassSurface(
-                            cornerPx = pillCornerPx,
-                            style = GlassStyle.DEFAULT,
-                            tintOpacity = if (isDark) 26 else 34,
-                            surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .height(50.dp)
-                                .clip(searchPillShape),
-                        ) {
-                            searchPillContent()
-                        }
-                    } else {
-                        Surface(
-                            shape = searchPillShape,
-                            color = if (isOledActive) Color.Black else colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.18f),
-                            ),
-                            tonalElevation = if (isOledActive) 0.dp else 3.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .height(50.dp),
-                        ) {
-                            searchPillContent()
+                        if (searchGlassActive) {
+                            val isDark = isSystemInDarkTheme()
+                            val pillCornerPx = with(density) { 25.dp.toPx() }
+                            GlassSurface(
+                                cornerPx = pillCornerPx,
+                                style = GlassStyle.DEFAULT,
+                                tintOpacity = if (isDark) 26 else 34,
+                                surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .height(50.dp)
+                                    .clip(searchPillShape),
+                            ) {
+                                searchPillContent()
+                            }
+                        } else {
+                            Surface(
+                                shape = searchPillShape,
+                                color = if (searchOledActive) Color.Black else searchColorScheme.surfaceVariant.copy(alpha = 0.85f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (searchOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.18f),
+                                ),
+                                tonalElevation = if (searchOledActive) 0.dp else 3.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .height(50.dp),
+                            ) {
+                                searchPillContent()
+                            }
                         }
                     }
                 }
@@ -2684,11 +2691,12 @@ fun PixelHomeScreen(
                     if (target != null) {
                         val displayName = nameOverrides[target.key] ?: target.label
                         val isFav = target.key in favoriteKeys
-                        AppMenuDialog(
-                            app = target,
-                            displayName = displayName,
-                            onDismissRequest = { menuForItem = null },
-                            items = buildList {
+                        ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                            AppMenuDialog(
+                                app = target,
+                                displayName = displayName,
+                                onDismissRequest = { menuForItem = null },
+                                items = buildList {
                                 add(
                                     AppMenuItem(
                                         title = stringResource(R.string.pixel_drop_remove),
@@ -2771,7 +2779,8 @@ fun PixelHomeScreen(
                                     ),
                                 )
                             },
-                        )
+                            )
+                        }
                     } else {
                         menuForItem = null
                     }
@@ -2919,18 +2928,20 @@ fun PixelHomeScreen(
 
         editAppTarget?.let { target ->
             val currentName = nameOverrides[target.key] ?: target.label
-            EditAppDialog(
-                currentName = currentName,
-                onConfirmName = { newName ->
-                    editAppTarget = null
-                    onRenameApp(target, newName)
-                },
-                onChangeIcon = {
-                    editAppTarget = null
-                    onChangeAppIcon(target)
-                },
-                onDismiss = { editAppTarget = null },
-            )
+            ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                EditAppDialog(
+                    currentName = currentName,
+                    onConfirmName = { newName ->
+                        editAppTarget = null
+                        onRenameApp(target, newName)
+                    },
+                    onChangeIcon = {
+                        editAppTarget = null
+                        onChangeAppIcon(target)
+                    },
+                    onDismiss = { editAppTarget = null },
+                )
+            }
         }
 
         AppRootInspectorOverlay(

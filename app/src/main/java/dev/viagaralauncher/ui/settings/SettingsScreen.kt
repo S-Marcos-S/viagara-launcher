@@ -45,6 +45,8 @@ import androidx.compose.ui.platform.LocalView
 import dev.viagaralauncher.service.HapticUtil
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -68,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -92,6 +95,7 @@ import dev.viagaralauncher.data.IconPackRepository
 import dev.viagaralauncher.data.IconShape
 import dev.viagaralauncher.data.IconThemeRepository
 import dev.viagaralauncher.data.LauncherMode
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.PixelGridSize
 import dev.viagaralauncher.data.RemoteIconThemeDefinition
 import dev.viagaralauncher.data.TextColorMode
@@ -175,6 +179,9 @@ fun SettingsScreen(
     onSetIconShape: (IconShape) -> Unit = {},
     activeThemeId: String = "system_dynamic",
     onSetActiveThemeId: (String) -> Unit = {},
+    objectThemes: Map<String, String> = emptyMap(),
+    onSetObjectTheme: (String, String?) -> Unit = { _, _ -> },
+    onClearObjectThemes: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit,
     onOpenHiddenApps: () -> Unit,
     onOpenFavorites: () -> Unit,
@@ -358,6 +365,15 @@ fun SettingsScreen(
                         activeThemeId = activeThemeId,
                         hapticsEnabled = hapticsEnabled,
                         onSelectTheme = onSetActiveThemeId,
+                    )
+                    RowDivider()
+                    ObjectThemesAccordionRow(
+                        activeThemeId = activeThemeId,
+                        objectThemes = objectThemes,
+                        isPixelMode = isPixelMode,
+                        hapticsEnabled = hapticsEnabled,
+                        onSetObjectTheme = onSetObjectTheme,
+                        onClearObjectThemes = onClearObjectThemes,
                     )
                     RowDivider()
                     if (isPixelMode) {
@@ -1429,16 +1445,10 @@ private data class ThemeColorDotOption(
 )
 
 @Composable
-private fun ThemeColorPaletteRow(
-    activeThemeId: String,
-    hapticsEnabled: Boolean,
-    onSelectTheme: (String) -> Unit,
-) {
-    val view = LocalView.current
+private fun rememberThemeDotOptions(): List<ThemeColorDotOption> {
     val colorScheme = MaterialTheme.colorScheme
-
     val isDark = isSystemInDarkTheme()
-    val options = remember(colorScheme, isDark) {
+    return remember(colorScheme, isDark) {
         listOf(
             ThemeColorDotOption(
                 id = "system_dynamic",
@@ -1477,6 +1487,229 @@ private fun ThemeColorPaletteRow(
             ),
         )
     }
+}
+
+@Composable
+private fun ObjectThemesAccordionRow(
+    activeThemeId: String,
+    objectThemes: Map<String, String>,
+    isPixelMode: Boolean,
+    hapticsEnabled: Boolean,
+    onSetObjectTheme: (String, String?) -> Unit,
+    onClearObjectThemes: () -> Unit,
+) {
+    val view = LocalView.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val options = rememberThemeDotOptions()
+    val targets = remember(isPixelMode) {
+        buildList {
+            add(LauncherThemeObject.FOLDERS to R.string.object_theme_folders)
+            add(LauncherThemeObject.HOME_SEARCH to R.string.object_theme_home_search)
+            add(LauncherThemeObject.DRAWER_SEARCH to R.string.object_theme_drawer_search)
+            add(LauncherThemeObject.DRAWER_BACKGROUND to R.string.object_theme_drawer_background)
+            add(LauncherThemeObject.MENUS_DIALOGS to R.string.object_theme_menus_dialogs)
+            if (!isPixelMode) {
+                add(LauncherThemeObject.DYNAMIC_BUTTON to R.string.object_theme_dynamic_button)
+            }
+        }
+    }
+    val activeOverridesCount = remember(objectThemes, targets) {
+        targets.count { (obj, _) -> objectThemes.containsKey(obj.key) }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    HapticUtil.tick(view, hapticsEnabled)
+                    expanded = !expanded
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.object_themes_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = if (activeOverridesCount > 0) {
+                        stringResource(R.string.object_themes_detail_count, activeOverridesCount)
+                    } else {
+                        stringResource(R.string.object_themes_detail_global)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (activeOverridesCount > 0) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    },
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
+            ) {
+                targets.forEach { (obj, labelRes) ->
+                    val overrideId = objectThemes[obj.key]
+                    val effectiveId = overrideId ?: activeThemeId
+                    val effectiveOption = options.firstOrNull { it.id == effectiveId } ?: options.first()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (overrideId != null) {
+                                    stringResource(effectiveOption.nameRes)
+                                } else {
+                                    stringResource(R.string.object_theme_global_label)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (overrideId != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            options.forEach { option ->
+                                val isSelected = effectiveId == option.id
+                                val isCustom = overrideId == option.id
+                                CompactObjectThemeDot(
+                                    option = option,
+                                    isSelected = isSelected,
+                                    isCustomOverride = isCustom,
+                                    onClick = {
+                                        HapticUtil.tick(view, hapticsEnabled)
+                                        if (isCustom) {
+                                            onSetObjectTheme(obj.key, null)
+                                        } else {
+                                            onSetObjectTheme(obj.key, option.id)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (activeOverridesCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = {
+                                HapticUtil.tick(view, hapticsEnabled)
+                                onClearObjectThemes()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.object_themes_reset),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactObjectThemeDot(
+    option: ThemeColorDotOption,
+    isSelected: Boolean,
+    isCustomOverride: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .size(27.dp)
+                    .border(
+                        width = if (isCustomOverride) 2.dp else 1.2.dp,
+                        color = if (isCustomOverride) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                        },
+                        shape = CircleShape,
+                    ),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(option.color)
+                .border(1.dp, option.borderColor, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = stringResource(option.nameRes),
+                    tint = option.checkmarkColor,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeColorPaletteRow(
+    activeThemeId: String,
+    hapticsEnabled: Boolean,
+    onSelectTheme: (String) -> Unit,
+) {
+    val view = LocalView.current
+    val options = rememberThemeDotOptions()
 
     val activeOption = options.firstOrNull { it.id == activeThemeId } ?: options.first()
 

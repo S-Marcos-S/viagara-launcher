@@ -129,6 +129,17 @@
     <string name="themes_custom_header">Theme Catalog</string>
     <string name="themes_coming_soon_title">Custom Themes</string>
     <string name="themes_coming_soon_desc">More exclusive themes and color palettes will be available soon</string>
+    <string name="object_themes_title">Theme per object</string>
+    <string name="object_themes_detail_global">Following global theme — tap to customize</string>
+    <string name="object_themes_detail_count">%d customized individually</string>
+    <string name="object_themes_reset">Reset all to global</string>
+    <string name="object_theme_global_label">Global</string>
+    <string name="object_theme_folders">Folders</string>
+    <string name="object_theme_home_search">Home search bar</string>
+    <string name="object_theme_drawer_search">App drawer search</string>
+    <string name="object_theme_drawer_background">App drawer background</string>
+    <string name="object_theme_menus_dialogs">Menus &amp; dialogs</string>
+    <string name="object_theme_dynamic_button">Dynamic action button</string>
     <string name="home_reorder_hint">Hold and drag to reorder</string>
     <string name="home_no_favorites_title">No favorites yet</string>
     <string name="home_no_favorites_body">Touch the screen edge to open the app list, or pick your favorites from the list below.</string>

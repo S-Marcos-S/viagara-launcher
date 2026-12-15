@@ -63,6 +63,15 @@ enum class ClockStyle {
 /** AUTO picks light or dark text from the wallpaper's own colours. */
 enum class TextColorMode { AUTO, LIGHT, DARK }
 
+enum class LauncherThemeObject(val key: String) {
+    FOLDERS("folders"),
+    HOME_SEARCH("home_search"),
+    DRAWER_SEARCH("drawer_search"),
+    DRAWER_BACKGROUND("drawer_background"),
+    MENUS_DIALOGS("menus_dialogs"),
+    DYNAMIC_BUTTON("dynamic_button"),
+}
+
 enum class ThemedIconStyle { MATERIAL_YOU, MINIMALIST, OLED_DARK, GLASS }
 
 enum class IconShape {
@@ -146,6 +155,7 @@ class Prefs(private val context: Context) {
         val SHOW_APP_NOTIFICATIONS = booleanPreferencesKey("show_app_notifications")
         val FOLDER_WINDOW_POPUP = booleanPreferencesKey("folder_window_popup")
         val ACTIVE_THEME = stringPreferencesKey("active_theme_id")
+        val OBJECT_THEMES_JSON = stringPreferencesKey("object_themes_json")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
         val REMOTE_CLOCK_ID = stringPreferencesKey("remote_clock_id")
         val CUSTOM_CLOCK_STYLE = stringPreferencesKey("custom_clock_style_json")
@@ -318,6 +328,20 @@ class Prefs(private val context: Context) {
     val showAppNotifications: Flow<Boolean> = data.map { it[Keys.SHOW_APP_NOTIFICATIONS] ?: true }.distinctUntilChanged()
     val folderWindowPopup: Flow<Boolean> = data.map { it[Keys.FOLDER_WINDOW_POPUP] ?: true }.distinctUntilChanged()
     val activeThemeId: Flow<String> = data.map { it[Keys.ACTIVE_THEME] ?: "system_dynamic" }.distinctUntilChanged()
+    val objectThemes: Flow<Map<String, String>> = data.map { pref ->
+        val raw = pref[Keys.OBJECT_THEMES_JSON] ?: return@map emptyMap()
+        runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val iter = obj.keys()
+                while (iter.hasNext()) {
+                    val k = iter.next()
+                    val v = obj.optString(k)
+                    if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }.distinctUntilChanged()
     val clockStyle: Flow<ClockStyle> = data.map {
         runCatching { ClockStyle.valueOf(it[Keys.CLOCK_STYLE] ?: ClockStyle.CLASSIC.name) }
             .getOrDefault(ClockStyle.CLASSIC)
@@ -657,6 +681,28 @@ class Prefs(private val context: Context) {
 
     suspend fun setActiveThemeId(id: String) {
         context.dataStore.edit { it[Keys.ACTIVE_THEME] = id }
+    }
+
+    suspend fun setObjectTheme(objectKey: String, themeId: String?) {
+        context.dataStore.edit { pref ->
+            val raw = pref[Keys.OBJECT_THEMES_JSON]
+            val json = runCatching { if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw) }
+                .getOrDefault(JSONObject())
+            if (themeId.isNullOrBlank()) {
+                json.remove(objectKey)
+            } else {
+                json.put(objectKey, themeId)
+            }
+            if (json.length() == 0) {
+                pref.remove(Keys.OBJECT_THEMES_JSON)
+            } else {
+                pref[Keys.OBJECT_THEMES_JSON] = json.toString()
+            }
+        }
+    }
+
+    suspend fun clearObjectThemes() {
+        context.dataStore.edit { it.remove(Keys.OBJECT_THEMES_JSON) }
     }
 
     suspend fun setWidgetId(id: Int) {

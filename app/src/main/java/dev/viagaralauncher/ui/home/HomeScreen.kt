@@ -129,6 +129,7 @@ import dev.viagaralauncher.data.AppInfo
 import dev.viagaralauncher.data.ClockStyle
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.HomePaddings
+import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.folderToken
 import dev.viagaralauncher.data.PaddingSlot
 import dev.viagaralauncher.media.NowPlayingWidget
@@ -138,6 +139,7 @@ import dev.viagaralauncher.ui.common.AppIcon
 import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.common.FolderIconImage
 import dev.viagaralauncher.ui.common.recordTouchPosition
+import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.widget.WidgetSlot
 import dev.viagaralauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.launch
@@ -1190,21 +1192,25 @@ fun HomeScreen(
             }
         }
 
-        dev.viagaralauncher.ui.common.AppMenuDialog(
-            app = app,
-            displayName = displayName(app),
-            onDismissRequest = { appMenuFor = null },
-            items = menuItems,
-        )
+        ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+            dev.viagaralauncher.ui.common.AppMenuDialog(
+                app = app,
+                displayName = displayName(app),
+                onDismissRequest = { appMenuFor = null },
+                items = menuItems,
+            )
+        }
     }
 
     renameDialogFor?.let { app ->
-        EditAppDialog(
-            currentName = displayName(app),
-            onConfirmName = { name -> onSetName(app, name); renameDialogFor = null },
-            onChangeIcon = { onChangeIcon(app); renameDialogFor = null },
-            onDismiss = { renameDialogFor = null },
-        )
+        ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+            EditAppDialog(
+                currentName = displayName(app),
+                onConfirmName = { name -> onSetName(app, name); renameDialogFor = null },
+                onChangeIcon = { onChangeIcon(app); renameDialogFor = null },
+                onDismiss = { renameDialogFor = null },
+            )
+        }
     }
 
     activeDialogNotification?.let { (notif, app) ->

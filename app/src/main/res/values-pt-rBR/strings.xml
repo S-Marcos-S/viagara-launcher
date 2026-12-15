@@ -130,6 +130,17 @@
     <string name="themes_custom_header">Catálogo de Temas</string>
     <string name="themes_coming_soon_title">Temas Personalizados</string>
     <string name="themes_coming_soon_desc">Novos temas exclusivos e paletas de cores estarão disponíveis em breve</string>
+    <string name="object_themes_title">Tema individual por objeto</string>
+    <string name="object_themes_detail_global">Seguindo tema global — toque para editar</string>
+    <string name="object_themes_detail_count">%d personalizados manualmente</string>
+    <string name="object_themes_reset">Restaurar tudo para global</string>
+    <string name="object_theme_global_label">Global</string>
+    <string name="object_theme_folders">Pastas</string>
+    <string name="object_theme_home_search">Pesquisa na tela inicial</string>
+    <string name="object_theme_drawer_search">Pesquisa na tela de apps</string>
+    <string name="object_theme_drawer_background">Fundo da tela de apps</string>
+    <string name="object_theme_menus_dialogs">Menus e diálogos</string>
+    <string name="object_theme_dynamic_button">Botão dinâmico</string>
     <string name="home_reorder_hint">Segure e arraste para reordenar</string>
     <string name="home_no_favorites_title">Nenhum favorito ainda</string>
     <string name="home_no_favorites_body">Toque na borda da tela para abrir a lista de apps ou escolha seus favoritos na lista abaixo.</string>

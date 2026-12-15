@@ -152,7 +152,7 @@ dev.viagaralauncher
 │   ├── IconPackRepository.kt             Icon-pack discovery, appfilter.xml parsing, drawable resolution
 │   ├── IconThemeModels.kt                Declarative schemas for remote themed icon styles and effects
 │   ├── IconThemeRepository.kt            GitHub-hosted icon theme catalog sync, cache, and version handling
-│   └── Prefs.kt                          DataStore<Preferences> schema, atomic flows, reactive keys
+│   └── Prefs.kt                          DataStore<Preferences> schema, atomic flows, per-object themes, reactive keys
 ├── history/
 │   └── DailyHistoryModels.kt             Daily telemetry models for hourly network, screen time, and battery history
 ├── media/
@@ -247,7 +247,7 @@ dev.viagaralauncher
 │   │   └── ThemesScreen.kt               Monet dynamic color toggles, OLED dark mode, glass effects
 │   ├── theme/
 │   │   ├── ContentColor.kt               Wallpaper luminance sampling and automatic text contrast
-│   │   ├── Theme.kt                      Material You Monet engine, dynamic surface and border colors
+│   │   ├── Theme.kt                      Material You Monet engine, scoped per-object theme overrides, dynamic surface colors
 │   │   └── glass/
 │   │       ├── GlassShader.kt            AGSL / RuntimeShader frosted glass backdrop effects
 │   │       ├── GlassStyle.kt             Glass opacity, blur radius, and noise intensity models

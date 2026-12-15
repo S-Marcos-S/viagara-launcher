@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
             }
             val iconShape by app.prefs.iconShape.collectAsState(initial = IconShape.MATERIAL_YOU)
             val activeThemeId by app.prefs.activeThemeId.collectAsState(initial = "system_dynamic")
+            val objectThemes by app.prefs.objectThemes.collectAsState(initial = emptyMap())
             val iconConfig = remember(
                 iconPackPackage,
                 iconOverrides,
@@ -139,7 +140,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            ViagaraTheme(font = font, activeThemeId = activeThemeId) {
+            ViagaraTheme(
+                font = font,
+                activeThemeId = activeThemeId,
+                objectThemes = objectThemes,
+            ) {
                 CompositionLocalProvider(LocalIconConfig provides iconConfig) {
                     ViagaraNavHost(
                         app = app,
