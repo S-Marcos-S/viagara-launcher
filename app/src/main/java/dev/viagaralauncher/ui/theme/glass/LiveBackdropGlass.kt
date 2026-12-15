@@ -44,7 +44,7 @@ import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import kotlin.math.roundToInt
 
-private const val BACKDROP_BLUR_DOWNSCALE = 0.25f
+private const val BACKDROP_BLUR_DOWNSCALE = 0.33f
 
 /**
  * AGSL shader inspired by WaThemer's physical liquid-glass pipeline:
@@ -185,14 +185,14 @@ private fun configureLiveLiquidGlassEffect(
     val minSide = minOf(widthPx, heightPx).coerceAtLeast(1f)
     shader.setFloatUniform("size", widthPx, heightPx)
     shader.setFloatUniform("corner", cornerPx)
-    shader.setFloatUniform("bevel", (minSide * 0.42f).coerceAtLeast(2f))
-    shader.setFloatUniform("depth", (minSide * 0.26f).coerceAtLeast(2f))
-    shader.setFloatUniform("ior", 1.48f)
-    shader.setFloatUniform("dispersion", 0.18f)
-    shader.setFloatUniform("magnify", 0.045f)
-    shader.setFloatUniform("maxDisplace", (minSide * 0.34f).coerceAtLeast(4f))
-    shader.setFloatUniform("saturation", if (isDark) 1.22f else 1.15f)
-    shader.setFloatUniform("bloom", if (isDark) 0.10f else 0.06f)
+    shader.setFloatUniform("bevel", (minSide * 0.46f).coerceAtLeast(2f))
+    shader.setFloatUniform("depth", (minSide * 0.78f).coerceAtLeast(2f))
+    shader.setFloatUniform("ior", 1.68f)
+    shader.setFloatUniform("dispersion", 0.30f)
+    shader.setFloatUniform("magnify", 0.11f)
+    shader.setFloatUniform("maxDisplace", (minSide * 0.90f).coerceAtLeast(6f))
+    shader.setFloatUniform("saturation", if (isDark) 1.32f else 1.24f)
+    shader.setFloatUniform("bloom", if (isDark) 0.14f else 0.08f)
     shader.setFloatUniform(
         "tint",
         android.graphics.Color.red(tintArgb) / 255f,
@@ -200,8 +200,8 @@ private fun configureLiveLiquidGlassEffect(
         android.graphics.Color.blue(tintArgb) / 255f,
         android.graphics.Color.alpha(tintArgb) / 255f,
     )
-    shader.setFloatUniform("rimStrength", if (isDark) 0.42f else 0.34f)
-    shader.setFloatUniform("innerShadow", if (isDark) 0.28f else 0.16f)
+    shader.setFloatUniform("rimStrength", if (isDark) 0.52f else 0.42f)
+    shader.setFloatUniform("innerShadow", if (isDark) 0.32f else 0.18f)
 
     return AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
 }
@@ -227,7 +227,7 @@ fun LiveBackdropGlassPill(
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
     val cornerPx = with(density) { cornerDp.toPx() }
-    val blurPx = with(density) { 10.dp.toPx() }.coerceIn(4f, 36f)
+    val blurPx = with(density) { 4.8.dp.toPx() }.coerceIn(3f, 20f)
     val pillShape = remember(cornerDp) { RoundedCornerShape(cornerDp) }
     val colorScheme = MaterialTheme.colorScheme
 
@@ -271,9 +271,9 @@ fun LiveBackdropGlassPill(
 
     val tintColor = remember(isDark, colorScheme.surface) {
         if (isDark) {
-            Color(0xFF141822).copy(alpha = 0.24f)
+            Color(0xFF121620).copy(alpha = 0.18f)
         } else {
-            Color.White.copy(alpha = 0.30f)
+            Color.White.copy(alpha = 0.24f)
         }
     }
     val tintArgb = remember(tintColor) { tintColor.toArgb() }
@@ -356,7 +356,7 @@ fun LiveBackdropGlassPill(
                     val blurRx = (blurPx * downScaleX).coerceAtLeast(1.25f)
                     val blurRy = (blurPx * downScaleY).coerceAtLeast(1.25f)
 
-                    // Blur on a 1/4-scale offscreen layer so GPU bandwidth stays low while scrolling.
+                    // Blur on a 1/3-scale offscreen layer so GPU bandwidth stays low while keeping detail to bend.
                     val blurEffect = if (blurEffectCache.rx == blurRx && blurEffectCache.ry == blurRy && blurEffectCache.effect != null) {
                         blurEffectCache.effect!!
                     } else {
