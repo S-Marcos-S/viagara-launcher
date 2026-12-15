@@ -27,7 +27,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -40,6 +42,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
+import kotlin.math.roundToInt
+
+private const val BACKDROP_BLUR_DOWNSCALE = 0.25f
 
 /**
  * AGSL shader inspired by WaThemer's physical liquid-glass pipeline:
@@ -174,7 +179,6 @@ private fun configureLiveLiquidGlassEffect(
     widthPx: Float,
     heightPx: Float,
     cornerPx: Float,
-    blurRadiusPx: Float,
     tintArgb: Int,
     isDark: Boolean,
 ): AndroidRenderEffect {
@@ -199,20 +203,14 @@ private fun configureLiveLiquidGlassEffect(
     shader.setFloatUniform("rimStrength", if (isDark) 0.42f else 0.34f)
     shader.setFloatUniform("innerShadow", if (isDark) 0.28f else 0.16f)
 
-    val blur = AndroidRenderEffect.createBlurEffect(
-        blurRadiusPx,
-        blurRadiusPx,
-        Shader.TileMode.CLAMP,
-    )
-    val refract = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
-    return AndroidRenderEffect.createChainEffect(refract, blur)
+    return AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
 }
 
 /**
  * Floating pill container that renders a real-time refractive liquid-glass lens over live scrolling
  * Compose content recorded into [backdropLayer]:
- * - Android 13+ (API 33+): GPU `GraphicsLayer` + `RenderEffect` blur chained into AGSL liquid refraction
- * - Android 12 (API 31-32): GPU `GraphicsLayer` + `RenderEffect` live blur fallback
+ * - Android 13+ (API 33+): 1/4-resolution offscreen blur stage upscaled into a native-res AGSL lens
+ * - Android 12 (API 31-32): 1/4-resolution GPU `GraphicsLayer` + `RenderEffect` live blur fallback
  * - Android 8-11 (API 26-30): Static [GlassSurface] or frosted translucent surface fallback
  */
 @Composable
@@ -260,6 +258,7 @@ fun LiveBackdropGlassPill(
         return
     }
 
+    val downscaledBlurLayer = rememberGraphicsLayer()
     val pillBackdropLayer = rememberGraphicsLayer()
     var pillSizePx by remember { mutableStateOf(IntSize.Zero) }
     val liquidShader = remember {
@@ -279,6 +278,32 @@ fun LiveBackdropGlassPill(
     }
     val tintArgb = remember(tintColor) { tintColor.toArgb() }
 
+    val refractEffect = remember(pillSizePx, cornerPx, tintArgb, isDark, liquidShader) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            liquidShader != null &&
+            pillSizePx.width > 0 &&
+            pillSizePx.height > 0
+        ) {
+            configureLiveLiquidGlassEffect(
+                shader = liquidShader,
+                widthPx = pillSizePx.width.toFloat(),
+                heightPx = pillSizePx.height.toFloat(),
+                cornerPx = cornerPx,
+                tintArgb = tintArgb,
+                isDark = isDark,
+            ).asComposeRenderEffect()
+        } else {
+            null
+        }
+    }
+    val blurEffectCache = remember {
+        object {
+            var rx: Float = -1f
+            var ry: Float = -1f
+            var effect: ComposeRenderEffect? = null
+        }
+    }
     val rimBrush = remember(isDark) {
         Brush.linearGradient(
             colors = if (isDark) {
@@ -316,34 +341,63 @@ fun LiveBackdropGlassPill(
                 val ph = pillSizePx.height
                 if (pw > 0 && ph > 0 && backdropSizePx.width > 0 && backdropSizePx.height > 0) {
                     val pos = pillPositionInBackdrop()
-                    pillBackdropLayer.clip = true
-                    pillBackdropLayer.renderEffect = if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        liquidShader != null
-                    ) {
-                        configureLiveLiquidGlassEffect(
-                            shader = liquidShader,
-                            widthPx = pw.toFloat(),
-                            heightPx = ph.toFloat(),
-                            cornerPx = cornerPx,
-                            blurRadiusPx = blurPx,
-                            tintArgb = tintArgb,
-                            isDark = isDark,
-                        ).asComposeRenderEffect()
+                    val padLeft = pos.x.coerceIn(0f, blurPx)
+                    val padTop = pos.y.coerceIn(0f, blurPx)
+                    val padRight = (backdropSizePx.width - (pos.x + pw)).coerceIn(0f, blurPx)
+                    val padBottom = (backdropSizePx.height - (pos.y + ph)).coerceIn(0f, blurPx)
+                    val srcX = pos.x - padLeft
+                    val srcY = pos.y - padTop
+                    val srcW = (pw + padLeft + padRight).coerceAtLeast(1f)
+                    val srcH = (ph + padTop + padBottom).coerceAtLeast(1f)
+                    val dw = (srcW * BACKDROP_BLUR_DOWNSCALE).roundToInt().coerceAtLeast(1)
+                    val dh = (srcH * BACKDROP_BLUR_DOWNSCALE).roundToInt().coerceAtLeast(1)
+                    val downScaleX = dw.toFloat() / srcW
+                    val downScaleY = dh.toFloat() / srcH
+                    val blurRx = (blurPx * downScaleX).coerceAtLeast(1.25f)
+                    val blurRy = (blurPx * downScaleY).coerceAtLeast(1.25f)
+
+                    // Blur on a 1/4-scale offscreen layer so GPU bandwidth stays low while scrolling.
+                    val blurEffect = if (blurEffectCache.rx == blurRx && blurEffectCache.ry == blurRy && blurEffectCache.effect != null) {
+                        blurEffectCache.effect!!
                     } else {
                         AndroidRenderEffect.createBlurEffect(
-                            blurPx,
-                            blurPx,
+                            blurRx,
+                            blurRy,
                             Shader.TileMode.CLAMP,
-                        ).asComposeRenderEffect()
-                    }
-                    pillBackdropLayer.record(size = IntSize(pw, ph)) {
-                        translate(left = -pos.x, top = -pos.y) {
-                            drawLayer(backdropLayer)
+                        ).asComposeRenderEffect().also {
+                            blurEffectCache.rx = blurRx
+                            blurEffectCache.ry = blurRy
+                            blurEffectCache.effect = it
                         }
                     }
-                    drawLayer(pillBackdropLayer)
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    downscaledBlurLayer.clip = true
+                    downscaledBlurLayer.renderEffect = blurEffect
+                    downscaledBlurLayer.record(size = IntSize(dw, dh)) {
+                        scale(scaleX = downScaleX, scaleY = downScaleY, pivot = Offset.Zero) {
+                            translate(left = -srcX, top = -srcY) {
+                                drawLayer(backdropLayer)
+                            }
+                        }
+                    }
+
+                    if (refractEffect != null) {
+                        // Upscale the blurred backdrop into a native-res lens for crisp SDF edges & rim lighting.
+                        pillBackdropLayer.clip = true
+                        pillBackdropLayer.renderEffect = refractEffect
+                        pillBackdropLayer.record(size = IntSize(pw, ph)) {
+                            translate(left = -padLeft, top = -padTop) {
+                                scale(scaleX = 1f / downScaleX, scaleY = 1f / downScaleY, pivot = Offset.Zero) {
+                                    drawLayer(downscaledBlurLayer)
+                                }
+                            }
+                        }
+                        drawLayer(pillBackdropLayer)
+                    } else {
+                        translate(left = -padLeft, top = -padTop) {
+                            scale(scaleX = 1f / downScaleX, scaleY = 1f / downScaleY, pivot = Offset.Zero) {
+                                drawLayer(downscaledBlurLayer)
+                            }
+                        }
                         drawRect(color = tintColor)
                     }
                 } else {
