@@ -22,7 +22,7 @@ Add a new JSON object to the `themes` array in `icon_themes/catalog.json` (or pu
 | `background.alpha` | Opacity `0.0..1.0` |
 | `border.widthDp` | Border thickness in dp (`0.0..6.0`) |
 | `border.color` / `border.alpha` | Border color (hex or token) and opacity |
-| `glyph.source` | `"monochrome"` (default), `"color"` (sticker), `"edge_mono"` (wireframe), `"edge_chroma"` (colored wireframe), or `"dots"` (dot-matrix) |
+| `glyph.source` | `"monochrome"` (default), `"original"` (full original colored icon), `"color"` (sticker foreground), `"edge_mono"` (wireframe), `"edge_chroma"` (colored wireframe), or `"dots"` (dot-matrix) |
 | `glyph.outlineWidthDp` / `outlineColor` | Optional die-cut silhouette contour width and color (for `sticker`) |
 | `glyph.shadowRadiusDp` / `shadowAlpha` | Optional soft drop shadow behind die-cut glyphs |
 | `glyph.dotGridSize` | Dot-matrix grid density (`8..24`, default `13`) when `glyph.source == "dots"` |

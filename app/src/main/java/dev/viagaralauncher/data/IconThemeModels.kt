@@ -53,7 +53,7 @@ data class RemoteIconThemeDefinition(
     val folderBorderColor: String? = null,
     val folderBorderAlpha: Float = 0.32f,
     // Procedural Niagara-inspired glyph & background effects
-    val glyphSource: String = "monochrome", // "monochrome", "color", "edge_mono", "edge_chroma", "dots"
+    val glyphSource: String = "monochrome", // "monochrome", "original", "color", "edge_mono", "edge_chroma", "dots"
     val glyphOutlineWidthDp: Float = 0f,
     val glyphOutlineColor: String? = null,
     val glyphShadowRadiusDp: Float = 0f,

@@ -20,6 +20,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
 import dev.viagaralauncher.data.RemoteIconThemeDefinition
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -79,6 +80,7 @@ internal fun generateThemedGlyphForRemoteTheme(
     density: Float,
     seedKey: String,
 ): Bitmap = when (theme.glyphSource) {
+    "original" -> drawable.toBitmap(px, px)
     "color" -> generateStickerBitmap(drawable, px, label, theme, density)
     "edge_mono" -> generateOutlineBitmap(drawable, px, label, chroma = false, seedKey = seedKey)
     "edge_chroma" -> generateOutlineBitmap(drawable, px, label, chroma = true, seedKey = seedKey)

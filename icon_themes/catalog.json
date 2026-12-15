@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "themes": [
     {
       "id": "neon_cyber",
@@ -282,6 +282,31 @@
         "backgroundAlpha": 0.92,
         "borderColor": "#8DA2FB",
         "borderAlpha": 0.45
+      }
+    },
+    {
+      "id": "colored_glass",
+      "name": "Colored Glass",
+      "namePt": "Vidro Colorido",
+      "author": "Viagara Team",
+      "description": "Refractive frosted glass tiles keeping each app's full original icon colors inside.",
+      "renderMode": "glass",
+      "glyph": {
+        "source": "original",
+        "color": "#FFFFFF",
+        "alpha": 1.0,
+        "scaleCircle": 0.66,
+        "scaleDefault": 0.72
+      },
+      "glass": {
+        "refraction": 0.85,
+        "depth": 0.85,
+        "dispersion": 0.7,
+        "vibrancy": 0.0,
+        "rim": 0.85,
+        "tintOpacity": 20,
+        "outlineWidth": 0.75,
+        "outlineOpacity": 0.18
       }
     }
   ]

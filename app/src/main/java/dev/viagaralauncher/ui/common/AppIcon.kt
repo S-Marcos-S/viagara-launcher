@@ -523,10 +523,14 @@ fun GlassIconContainer(
     style: GlassStyle = GlassStyle.ICON,
     shape: IconShape = LocalIconConfig.current.iconShape,
     tintOpacity: Int = 20,
+    preserveColors: Boolean = false,
+    glyphAlpha: Float = 1f,
+    glyphScaleOverride: Float? = null,
 ) {
     val isDark = isSystemInDarkTheme()
     val defaultGlyphColor = if (isDark) Color(0xFFF2F2F2) else MaterialTheme.colorScheme.primary
     val effectiveGlyphTint = tintColor ?: defaultGlyphColor
+    val composeShape = remember(shape) { shape.toComposeShape() }
 
     GlassSurface(
         modifier = modifier.size(sizeDp.dp),
@@ -535,13 +539,24 @@ fun GlassIconContainer(
         tintOpacity = tintOpacity,
     ) {
         if (bitmap != null) {
-            val glyphScale = if (shape == IconShape.CIRCLE) 0.66f else 0.72f
-            Image(
-                bitmap = bitmap,
-                contentDescription = contentDescription,
-                colorFilter = ColorFilter.tint(effectiveGlyphTint, BlendMode.SrcIn),
-                modifier = Modifier.size((sizeDp * glyphScale).dp),
-            )
+            val glyphScale = glyphScaleOverride ?: if (shape == IconShape.CIRCLE) 0.66f else 0.72f
+            if (preserveColors) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    alpha = glyphAlpha,
+                    modifier = Modifier
+                        .size((sizeDp * glyphScale).dp)
+                        .clip(composeShape),
+                )
+            } else {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = contentDescription,
+                    colorFilter = ColorFilter.tint(effectiveGlyphTint, BlendMode.SrcIn),
+                    modifier = Modifier.size((sizeDp * glyphScale).dp),
+                )
+            }
         }
     }
 }
@@ -630,6 +645,10 @@ fun RemoteThemedIconContainer(
         null
     }
 
+    val preserveColors = theme.glyphSource == "color" ||
+        theme.glyphSource == "original" ||
+        theme.glyphSource == "edge_chroma"
+
     if (theme.renderMode == "glass") {
         val customGlassStyle = remember(theme) {
             GlassStyle.ICON.copy(
@@ -642,6 +661,7 @@ fun RemoteThemedIconContainer(
                 outlineOpacity = theme.glassOutlineOpacity,
             )
         }
+        val glassGlyphScale = if (shape == IconShape.CIRCLE) theme.glyphScaleCircle else theme.glyphScaleDefault
         GlassIconContainer(
             sizeDp = sizeDp,
             bitmap = bitmap,
@@ -651,6 +671,9 @@ fun RemoteThemedIconContainer(
             style = customGlassStyle,
             shape = shape,
             tintOpacity = theme.glassTintOpacity,
+            preserveColors = preserveColors,
+            glyphAlpha = theme.glyphAlpha,
+            glyphScaleOverride = glassGlyphScale,
         )
         return
     }
@@ -768,7 +791,6 @@ fun RemoteThemedIconContainer(
         }
         if (bitmap != null) {
             val glyphSize = (sizeDp * glyphScale).dp
-            val preserveColors = theme.glyphSource == "color" || theme.glyphSource == "edge_chroma"
             if (preserveColors) {
                 Image(
                     bitmap = bitmap,

@@ -127,6 +127,14 @@ class IconThemeRepositoryTest {
                   "renderMode": "container",
                   "background": { "type": "gradient", "colorSource": "app_vibrant", "color": "primary" },
                   "glyph": { "source": "monochrome", "color": "#FFFFFF" }
+                },
+                {
+                  "id": "colored_glass",
+                  "name": "Colored Glass",
+                  "namePt": "Vidro Colorido",
+                  "renderMode": "glass",
+                  "glyph": { "source": "original", "scaleCircle": 0.66, "scaleDefault": 0.72 },
+                  "glass": { "tintOpacity": 20, "refraction": 0.85 }
                 }
               ]
             }
@@ -134,7 +142,7 @@ class IconThemeRepositoryTest {
 
         assertEquals(2, IconThemeRepository.catalogVersion(niagaraCatalog))
         val parsed = IconThemeRepository.parseCatalogJsonForTest(niagaraCatalog)
-        assertEquals(3, parsed.size)
+        assertEquals(4, parsed.size)
 
         val sticker = parsed[0]
         assertEquals("color", sticker.glyphSource)
@@ -150,5 +158,10 @@ class IconThemeRepositoryTest {
         val bright = parsed[2]
         assertEquals("app_vibrant", bright.backgroundColorSource)
         assertEquals("Vibrante", bright.localizedName(isPortuguese = true))
+
+        val coloredGlass = parsed[3]
+        assertEquals("glass", coloredGlass.renderMode)
+        assertEquals("original", coloredGlass.glyphSource)
+        assertEquals("Vidro Colorido", coloredGlass.localizedName(isPortuguese = true))
     }
 }
