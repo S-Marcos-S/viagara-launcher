@@ -199,6 +199,7 @@ class Prefs(private val context: Context) {
         val PIXEL_SHOW_DOCK_LABELS = booleanPreferencesKey("pixel_show_dock_labels")
         val PIXEL_SHOW_SUGGESTED_APPS = booleanPreferencesKey("pixel_show_suggested_apps")
         val PIXEL_SWIPE_DOWN_SHADE = booleanPreferencesKey("pixel_swipe_down_shade")
+        val PIXEL_DRAWER_LIQUID_GLASS = booleanPreferencesKey("pixel_drawer_liquid_glass")
     }
 
     private val data get() = context.dataStore.data
@@ -409,6 +410,9 @@ class Prefs(private val context: Context) {
     }.distinctUntilChanged()
     val pixelSwipeDownShade: Flow<Boolean> = data.map {
         it[Keys.PIXEL_SWIPE_DOWN_SHADE] ?: true
+    }.distinctUntilChanged()
+    val pixelDrawerLiquidGlass: Flow<Boolean> = data.map {
+        it[Keys.PIXEL_DRAWER_LIQUID_GLASS] ?: false
     }.distinctUntilChanged()
 
     suspend fun setHidden(componentKey: String, hidden: Boolean) {
@@ -1066,6 +1070,10 @@ class Prefs(private val context: Context) {
 
     suspend fun setPixelSwipeDownShade(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PIXEL_SWIPE_DOWN_SHADE] = enabled }
+    }
+
+    suspend fun setPixelDrawerLiquidGlass(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_DRAWER_LIQUID_GLASS] = enabled }
     }
 
     suspend fun addPixelApp(appKey: String, preferredPage: Int = 0) {

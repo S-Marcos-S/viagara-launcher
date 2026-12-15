@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.ui.pixel
 
+import android.app.WallpaperManager
 import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
@@ -41,7 +42,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -95,10 +96,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -125,6 +133,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -149,6 +158,8 @@ import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
+import dev.viagaralauncher.ui.theme.glass.LiveBackdropGlassPill
+import dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider
 import dev.viagaralauncher.util.AppUninstallManager
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -175,6 +186,7 @@ fun PixelAppDrawer(
     showAppNotifications: Boolean,
     hapticsEnabled: Boolean,
     appInspectorEnabled: Boolean,
+    drawerLiquidGlass: Boolean = false,
     dimWallpaperAlpha: Float,
     closedFractionProvider: () -> Float,
     onDragFractionDeltaPx: (Float) -> Unit,
@@ -364,6 +376,11 @@ fun PixelAppDrawer(
     var isScrubbingAlphabet by remember { mutableStateOf(false) }
 
     val isDark = isSystemInDarkTheme()
+    val wallpaperTick by WallpaperGlassProvider.wallpaperTick.collectAsState()
+    val isLiveWallpaper = remember(context, visible, wallpaperTick) {
+        runCatching { WallpaperManager.getInstance(context).wallpaperInfo != null }.getOrDefault(false)
+    }
+    val useLiveLiquidGlass = !isLiveWallpaper && (drawerLiquidGlass || isGlassActive)
     val surfaceBg = if (isOledActive) {
         Color.Black
     } else {
@@ -385,9 +402,9 @@ fun PixelAppDrawer(
                 alpha = if (openFraction <= 0f) 0f else (0.35f + 0.65f * openFraction).coerceIn(0f, 1f)
                 translationY = cf * viewportHeightPx
             }
-            .then(if (isGlassActive) Modifier else Modifier.background(surfaceBg)),
+            .then(if (isGlassActive || useLiveLiquidGlass) Modifier else Modifier.background(surfaceBg)),
     ) {
-        if (isGlassActive) {
+        if (isGlassActive && !useLiveLiquidGlass) {
             GlassSurface(
                 modifier = Modifier.matchParentSize(),
                 topCornerPx = 0f,
@@ -401,230 +418,80 @@ fun PixelAppDrawer(
             ) {}
         }
         val appsPageContent: @Composable () -> Unit = {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding(),
+            val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val handleTopDp = statusBarTopDp + 8.dp
+            val pillTopDp = statusBarTopDp + 24.dp
+            val pillHeightDp = 50.dp
+            val gridTopPaddingDp = statusBarTopDp + 82.dp
+            val drawerBackdropLayer = rememberGraphicsLayer()
+            var backdropSizePx by remember { mutableStateOf(IntSize.Zero) }
+            var searchPillPosInBackdrop by remember { mutableStateOf(Offset.Zero) }
+            var gridBoxHeightPx by remember { mutableIntStateOf(1) }
+
+            Box(
+                modifier = Modifier.fillMaxSize(),
             ) {
-                    // Subtle Pixel drag handle (also supports dragging down to dismiss with velocity)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pointerInput(viewportHeightPx) {
-                                awaitEachGesture {
-                                    val down = awaitFirstDown()
-                                    val velocityTracker = VelocityTracker().apply {
-                                        addPointerInputChange(down)
-                                    }
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                        if (!change.pressed) {
-                                            val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
-                                            val vy = velocityTracker.calculateVelocity().y
-                                            val velFrac = vy / vh
-                                            val shouldClose = when {
-                                                vy > 550f -> true
-                                                vy < -550f -> false
-                                                else -> currentClosedFractionProvider() > 0.22f
-                                            }
-                                            onSettleDrawer(!shouldClose, velFrac)
-                                            break
-                                        }
-                                        velocityTracker.addPointerInputChange(change)
-                                        val deltaY = change.position.y - change.previousPosition.y
-                                        change.consume()
-                                        onDragFractionDeltaPx(deltaY)
-                                    }
-                                }
+                // Layer recorded for live liquid-glass sampling: drawer backdrop + clipped scrolling grid.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .onSizeChanged { backdropSizePx = it }
+                        .drawWithContent {
+                            drawerBackdropLayer.record {
+                                this@drawWithContent.drawContent()
                             }
-                            .padding(top = 8.dp, bottom = 6.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.onSurface.copy(alpha = 0.25f)),
-                        )
-                    }
-
-                    // Top Pixel Search Bar Pill
-                    var searchPillPosInDrawer by remember { mutableStateOf(Offset.Zero) }
-                    val searchPillShape = RoundedCornerShape(28.dp)
-                    val searchPillContent: @Composable () -> Unit = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(start = 16.dp, end = 4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
+                            drawLayer(drawerBackdropLayer)
+                        },
+                ) {
+                    if (useLiveLiquidGlass) {
+                        if (isGlassActive) {
+                            GlassSurface(
+                                modifier = Modifier.matchParentSize(),
+                                topCornerPx = 0f,
+                                bottomCornerPx = 0f,
+                                style = drawerGlassStyle,
+                                tintOpacity = if (isDark) 50 else 60,
+                                surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
+                                positionInWindowOverride = {
+                                    Offset(0f, currentClosedFractionProvider() * viewportHeightPx)
+                                },
+                            ) {}
+                        } else {
                             Box(
-                                contentAlignment = Alignment.CenterStart,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.pixel_drawer_search_hint),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = colorScheme.onSurface,
-                                    ),
-                                    cursorBrush = SolidColor(colorScheme.primary),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(
-                                        onSearch = {
-                                            val first = filteredApps.firstOrNull()
-                                            if (first != null) {
-                                                onLaunch(first, null)
-                                            } else {
-                                                focusManager.clearFocus()
-                                            }
-                                        },
-                                    ),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Clear,
-                                        contentDescription = stringResource(R.string.pixel_clear_search),
-                                        tint = colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
-                            Box {
-                                IconButton(onClick = { overflowMenuOpen = true }) {
-                                    Icon(
-                                        imageVector = Icons.Filled.MoreVert,
-                                        contentDescription = stringResource(R.string.app_list_menu_more),
-                                        tint = colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = overflowMenuOpen,
-                                    onDismissRequest = { overflowMenuOpen = false },
-                                ) {
-                                    if (processesAvailable) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.app_list_menu_processes)) },
-                                            leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
-                                            onClick = {
-                                                overflowMenuOpen = false
-                                                scope.launch { pagerState.animateScrollToPage(1) }
-                                            },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.app_list_menu_search)) },
-                                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuOpen = false
-                                            onOpenSearch()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.app_list_menu_network)) },
-                                        leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuOpen = false
-                                            onOpenNetworkMonitor()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.home_option_wallpaper)) },
-                                        leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuOpen = false
-                                            onOpenWallpapers()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.app_list_menu_settings)) },
-                                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                                        onClick = {
-                                            overflowMenuOpen = false
-                                            onOpenSettings()
-                                        },
-                                    )
-                                }
-                            }
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(surfaceBg),
+                            )
                         }
                     }
 
-                    if (isGlassActive) {
-                        val pillCornerPx = with(density) { 25.dp.toPx() }
-                        GlassSurface(
-                            cornerPx = pillCornerPx,
-                            style = GlassStyle.DEFAULT,
-                            tintOpacity = if (isDark) 24 else 32,
-                            surfaceColor = colorScheme.secondaryContainer.toArgb(),
-                            positionInWindowOverride = {
-                                Offset(
-                                    searchPillPosInDrawer.x,
-                                    searchPillPosInDrawer.y + currentClosedFractionProvider() * viewportHeightPx,
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .onPlaced { searchPillPosInDrawer = it.positionInParent() }
-                                .height(50.dp)
-                                .clip(searchPillShape),
-                        ) {
-                            searchPillContent()
-                        }
-                    } else {
-                        Surface(
-                            shape = searchPillShape,
-                            color = if (isOledActive) Color.Black else colorScheme.surfaceVariant.copy(alpha = 0.78f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.16f),
-                            ),
-                            tonalElevation = 0.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .height(50.dp),
-                        ) {
-                            searchPillContent()
-                        }
-                    }
-
-                    // Main Grid + Fast Scrubber
-                    var gridBoxHeightPx by remember { mutableIntStateOf(1) }
+                    // Apps are strictly clipped at pillTopDp (with a 14dp top fade inside the upper
+                    // section of the search pill) so nothing ever renders above the floating search bar.
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .onSizeChanged { gridBoxHeightPx = it.height.coerceAtLeast(1) },
+                            .fillMaxSize()
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                val clipTop = with(density) { pillTopDp.toPx() }
+                                val fadeEnd = with(density) { (pillTopDp + 14.dp).toPx() }
+                                clipRect(top = clipTop) {
+                                    this@drawWithContent.drawContent()
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, Color.Black),
+                                            startY = clipTop,
+                                            endY = fadeEnd,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                            },
                     ) {
                         if (filteredApps.isEmpty() && searchQuery.isNotBlank()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(32.dp),
+                                    .padding(top = gridTopPaddingDp, start = 32.dp, end = 32.dp, bottom = 32.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
@@ -672,11 +539,11 @@ fun PixelAppDrawer(
                             }
                         } else {
                             val navPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                            val gridContentPadding = remember(navPadding) {
+                            val gridContentPadding = remember(navPadding, gridTopPaddingDp) {
                                 PaddingValues(
                                     start = 12.dp,
                                     end = 28.dp,
-                                    top = 8.dp,
+                                    top = gridTopPaddingDp,
                                     bottom = navPadding + 24.dp,
                                 )
                             }
@@ -799,22 +666,236 @@ fun PixelAppDrawer(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
 
-                            // Isolated A-Z Fast Scrubber + Floating Bubble (updates never recompose LazyVerticalGrid)
-                            if (scrubberLetters.size > 1 && searchQuery.isBlank()) {
-                                PixelAlphabetScrubberOverlay(
-                                    scrubberLetters = scrubberLetters,
-                                    letterIndexMap = letterIndexMap,
-                                    gridState = gridState,
-                                    gridBoxHeightPx = gridBoxHeightPx,
-                                    hapticsEnabled = hapticsEnabled,
-                                    isGlassActive = isGlassActive,
-                                    onScrubbingChanged = { isScrubbingAlphabet = it },
+                // Isolated A-Z Fast Scrubber below the floating search bar
+                if (!(filteredApps.isEmpty() && searchQuery.isNotBlank())) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = gridTopPaddingDp)
+                            .onSizeChanged { gridBoxHeightPx = it.height.coerceAtLeast(1) },
+                    ) {
+                        if (scrubberLetters.size > 1 && searchQuery.isBlank()) {
+                            PixelAlphabetScrubberOverlay(
+                                scrubberLetters = scrubberLetters,
+                                letterIndexMap = letterIndexMap,
+                                gridState = gridState,
+                                gridBoxHeightPx = gridBoxHeightPx,
+                                hapticsEnabled = hapticsEnabled,
+                                isGlassActive = isGlassActive,
+                                onScrubbingChanged = { isScrubbingAlphabet = it },
+                            )
+                        }
+                    }
+                }
+
+                // Subtle Pixel drag handle above the floating search bar (zero apps behind it)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .pointerInput(viewportHeightPx) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                val velocityTracker = VelocityTracker().apply {
+                                    addPointerInputChange(down)
+                                }
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                                        val vy = velocityTracker.calculateVelocity().y
+                                        val velFrac = vy / vh
+                                        val shouldClose = when {
+                                            vy > 550f -> true
+                                            vy < -550f -> false
+                                            else -> currentClosedFractionProvider() > 0.22f
+                                        }
+                                        onSettleDrawer(!shouldClose, velFrac)
+                                        break
+                                    }
+                                    velocityTracker.addPointerInputChange(change)
+                                    val deltaY = change.position.y - change.previousPosition.y
+                                    change.consume()
+                                    onDragFractionDeltaPx(deltaY)
+                                }
+                            }
+                        }
+                        .padding(top = handleTopDp, bottom = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.onSurface.copy(alpha = 0.25f)),
+                    )
+                }
+
+                // Floating Top Pixel Search Bar Pill
+                val searchPillShape = RoundedCornerShape(25.dp)
+                val searchPillContent: @Composable () -> Unit = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 16.dp, end = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.pixel_drawer_search_hint),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        val first = filteredApps.firstOrNull()
+                                        if (first != null) {
+                                            onLaunch(first, null)
+                                        } else {
+                                            focusManager.clearFocus()
+                                        }
+                                    },
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = stringResource(R.string.pixel_clear_search),
+                                    tint = colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        Box {
+                            IconButton(onClick = { overflowMenuOpen = true }) {
+                                Icon(
+                                    imageVector = Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.app_list_menu_more),
+                                    tint = colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = overflowMenuOpen,
+                                onDismissRequest = { overflowMenuOpen = false },
+                            ) {
+                                if (processesAvailable) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.app_list_menu_processes)) },
+                                        leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null) },
+                                        onClick = {
+                                            overflowMenuOpen = false
+                                            scope.launch { pagerState.animateScrollToPage(1) }
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.app_list_menu_search)) },
+                                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        onOpenSearch()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.app_list_menu_network)) },
+                                    leadingIcon = { Icon(Icons.Filled.Wifi, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        onOpenNetworkMonitor()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.home_option_wallpaper)) },
+                                    leadingIcon = { Icon(Icons.Filled.Image, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        onOpenWallpapers()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.app_list_menu_settings)) },
+                                    leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        onOpenSettings()
+                                    },
                                 )
                             }
                         }
                     }
                 }
+
+                val pillBaseModifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = pillTopDp)
+                    .onPlaced { searchPillPosInBackdrop = it.positionInParent() }
+                    .height(pillHeightDp)
+
+                if (useLiveLiquidGlass) {
+                    LiveBackdropGlassPill(
+                        backdropLayer = drawerBackdropLayer,
+                        backdropSizePx = backdropSizePx,
+                        pillPositionInBackdrop = { searchPillPosInBackdrop },
+                        scrollInvalidationProvider = {
+                            gridState.firstVisibleItemIndex * 100_000 +
+                                gridState.firstVisibleItemScrollOffset +
+                                filteredApps.size * 7
+                        },
+                        cornerDp = 25.dp,
+                        isGlassThemeActive = isGlassActive,
+                        modifier = pillBaseModifier,
+                    ) {
+                        searchPillContent()
+                    }
+                } else {
+                    Surface(
+                        shape = searchPillShape,
+                        color = if (isOledActive) Color.Black else colorScheme.surfaceVariant.copy(alpha = 0.84f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isOledActive) Color(0xFF262626) else dynamicBorderColor(alpha = 0.16f),
+                        ),
+                        tonalElevation = 0.dp,
+                        modifier = pillBaseModifier,
+                    ) {
+                        searchPillContent()
+                    }
+                }
+            }
         }
 
         if (processesAvailable) {
@@ -826,22 +907,44 @@ fun PixelAppDrawer(
                 if (page == 0) {
                     appsPageContent()
                 } else {
-                    ProcessesPageContent(
-                        allApps = visibleApps,
-                        dimAlpha = dimWallpaperAlpha,
-                        isActivePage = visible && pagerState.currentPage == 1,
-                        onNavigateBackToApps = {
-                            scope.launch { pagerState.animateScrollToPage(0) }
-                        },
-                        onInspectApp = { appInfo, label, bounds ->
-                            inspectorTarget = AppInspectionTarget(
-                                app = appInfo,
-                                displayName = label,
-                                anchorBounds = bounds,
-                            )
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (useLiveLiquidGlass && !isGlassActive) Modifier.background(surfaceBg)
+                                else Modifier,
+                            ),
+                    ) {
+                        if (isGlassActive && useLiveLiquidGlass) {
+                            GlassSurface(
+                                modifier = Modifier.matchParentSize(),
+                                topCornerPx = 0f,
+                                bottomCornerPx = 0f,
+                                style = drawerGlassStyle,
+                                tintOpacity = if (isDark) 50 else 60,
+                                surfaceColor = dynamicSurfaceColor(alpha = 1f).toArgb(),
+                                positionInWindowOverride = {
+                                    Offset(0f, currentClosedFractionProvider() * viewportHeightPx)
+                                },
+                            ) {}
+                        }
+                        ProcessesPageContent(
+                            allApps = visibleApps,
+                            dimAlpha = dimWallpaperAlpha,
+                            isActivePage = visible && pagerState.currentPage == 1,
+                            onNavigateBackToApps = {
+                                scope.launch { pagerState.animateScrollToPage(0) }
+                            },
+                            onInspectApp = { appInfo, label, bounds ->
+                                inspectorTarget = AppInspectionTarget(
+                                    app = appInfo,
+                                    displayName = label,
+                                    anchorBounds = bounds,
+                                )
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         } else {

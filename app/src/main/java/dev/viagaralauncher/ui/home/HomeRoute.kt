@@ -145,6 +145,7 @@ fun HomeRoute(
     pixelShowDockLabels: Boolean = false,
     pixelShowSuggestedApps: Boolean = true,
     pixelSwipeDownShade: Boolean = true,
+    pixelDrawerLiquidGlass: Boolean = false,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -461,6 +462,7 @@ fun HomeRoute(
                 showDockLabels = pixelShowDockLabels,
                 showSuggestedApps = pixelShowSuggestedApps,
                 swipeDownShade = pixelSwipeDownShade,
+                drawerLiquidGlass = pixelDrawerLiquidGlass,
                 nowPlayingEnabled = settings.nowPlayingEnabled,
                 showAppNotifications = settings.showAppNotifications,
                 doubleTapToLock = settings.doubleTapToLock,

@@ -1405,6 +1405,9 @@
     <string name="pixel_settings_at_a_glance_detail">Show date, upcoming Agenda events, and active music at the top of the first page</string>
     <string name="pixel_settings_search_bar">Bottom search bar</string>
     <string name="pixel_settings_search_bar_detail">Show the floating search pill with quick Agenda access below the dock</string>
+    <string name="pixel_settings_drawer_liquid_glass">Liquid glass search bar</string>
+    <string name="pixel_settings_drawer_liquid_glass_detail">Refract and blur scrolling apps behind the top drawer search pill</string>
+    <string name="pixel_settings_drawer_liquid_glass_live_blocked">Unavailable while a Live Wallpaper is active in the background</string>
     <string name="pixel_settings_section_icons">Icons &amp; labels</string>
     <string name="pixel_settings_home_labels">Show home icon labels</string>
     <string name="pixel_settings_home_labels_detail">Display app and folder names beneath grid icons</string>

@@ -252,6 +252,7 @@ dev.viagaralauncher
 │   │       ├── GlassShader.kt            AGSL / RuntimeShader frosted glass backdrop effects
 │   │       ├── GlassStyle.kt             Glass opacity, blur radius, and noise intensity models
 │   │       ├── GlassSurface.kt           Composable glass container with border specular highlights
+│   │       ├── LiveBackdropGlass.kt      Live GPU GraphicsLayer + RenderEffect liquid glass search pill
 │   │       └── WallpaperGlassProvider.kt Screen-space coordinate sampler for wallpaper blur
 │   ├── transition/
 │   │   └── AppLaunchTransitionManager.kt Coordinated shared-axis scale and alpha launch animations

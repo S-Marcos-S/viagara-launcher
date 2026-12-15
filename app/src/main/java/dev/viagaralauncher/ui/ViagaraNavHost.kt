@@ -284,6 +284,7 @@ fun ViagaraNavHost(
     val pixelShowDockLabels by app.prefs.pixelShowDockLabels.collectAsState(initial = false)
     val pixelShowSuggestedApps by app.prefs.pixelShowSuggestedApps.collectAsState(initial = true)
     val pixelSwipeDownShade by app.prefs.pixelSwipeDownShade.collectAsState(initial = true)
+    val pixelDrawerLiquidGlass by app.prefs.pixelDrawerLiquidGlass.collectAsState(initial = false)
 
     val searchConfig = remember(
         searchButtonEnabled,
@@ -542,6 +543,7 @@ fun ViagaraNavHost(
                 pixelShowDockLabels = pixelShowDockLabels,
                 pixelShowSuggestedApps = pixelShowSuggestedApps,
                 pixelSwipeDownShade = pixelSwipeDownShade,
+                pixelDrawerLiquidGlass = pixelDrawerLiquidGlass,
             )
         }
 
@@ -648,6 +650,8 @@ fun ViagaraNavHost(
                 onSetPixelShowSuggestedApps = { scope.launch { app.prefs.setPixelShowSuggestedApps(it) } },
                 pixelSwipeDownShade = pixelSwipeDownShade,
                 onSetPixelSwipeDownShade = { scope.launch { app.prefs.setPixelSwipeDownShade(it) } },
+                pixelDrawerLiquidGlass = pixelDrawerLiquidGlass,
+                onSetPixelDrawerLiquidGlass = { scope.launch { app.prefs.setPixelDrawerLiquidGlass(it) } },
                 onResetPixelLayout = {
                     scope.launch {
                         app.prefs.resetPixelLayout()

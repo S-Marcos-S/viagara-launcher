@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.ui.settings
 
+import android.app.WallpaperManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -110,6 +111,7 @@ import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
+import dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -199,6 +201,8 @@ fun SettingsScreen(
     onSetPixelShowSuggestedApps: (Boolean) -> Unit = {},
     pixelSwipeDownShade: Boolean = true,
     onSetPixelSwipeDownShade: (Boolean) -> Unit = {},
+    pixelDrawerLiquidGlass: Boolean = false,
+    onSetPixelDrawerLiquidGlass: (Boolean) -> Unit = {},
     onResetPixelLayout: () -> Unit = {},
     isBetaTester: Boolean = false,
     onSetIsBetaTester: (Boolean) -> Unit = {},
@@ -229,6 +233,10 @@ fun SettingsScreen(
     }
 
     val isPixelMode = launcherMode == LauncherMode.PIXEL
+    val wallpaperTick by WallpaperGlassProvider.wallpaperTick.collectAsState()
+    val isLiveWallpaper = remember(settingsContext, wallpaperTick) {
+        runCatching { WallpaperManager.getInstance(settingsContext).wallpaperInfo != null }.getOrDefault(false)
+    }
     var confirmResetPixelLayout by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -327,6 +335,19 @@ fun SettingsScreen(
                             detail = stringResource(R.string.pixel_settings_search_bar_detail),
                             checked = pixelShowSearchBar,
                             onCheckedChange = onSetPixelShowSearchBar,
+                        )
+                        RowDivider()
+                        SwitchRowWithDetail(
+                            label = stringResource(R.string.pixel_settings_drawer_liquid_glass),
+                            detail = stringResource(
+                                if (isLiveWallpaper) R.string.pixel_settings_drawer_liquid_glass_live_blocked
+                                else R.string.pixel_settings_drawer_liquid_glass_detail,
+                            ),
+                            checked = !isLiveWallpaper && pixelDrawerLiquidGlass,
+                            enabled = !isLiveWallpaper,
+                            onCheckedChange = { enabled ->
+                                if (!isLiveWallpaper) onSetPixelDrawerLiquidGlass(enabled)
+                            },
                         )
                     }
                 }
@@ -1100,26 +1121,32 @@ private fun SwitchRowWithDetail(
     label: String,
     detail: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.48f),
+            )
             Text(
                 detail,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.6f else 0.45f),
             )
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            enabled = enabled,
+            onCheckedChange = if (enabled) onCheckedChange else null,
             colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
         )
     }

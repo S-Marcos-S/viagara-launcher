@@ -1368,6 +1368,9 @@
     <string name="pixel_settings_at_a_glance_detail">Mostrar data, próximos eventos da Agenda e música ativa no topo da primeira página</string>
     <string name="pixel_settings_search_bar">Barra de pesquisa inferior</string>
     <string name="pixel_settings_search_bar_detail">Exibir a barra flutuante de pesquisa com atalho rápido da Agenda abaixo da dock</string>
+    <string name="pixel_settings_drawer_liquid_glass">Vidro líquido na barra de pesquisa</string>
+    <string name="pixel_settings_drawer_liquid_glass_detail">Aplica refração e desfoque nos aplicativos rolando atrás da barra de pesquisa da gaveta</string>
+    <string name="pixel_settings_drawer_liquid_glass_live_blocked">Indisponível enquanto houver um Live Wallpaper ativo no fundo</string>
     <string name="pixel_settings_section_icons">Ícones e rótulos</string>
     <string name="pixel_settings_home_labels">Mostrar nomes na tela inicial</string>
     <string name="pixel_settings_home_labels_detail">Exibir nomes de apps e pastas abaixo dos ícones na grade</string>
