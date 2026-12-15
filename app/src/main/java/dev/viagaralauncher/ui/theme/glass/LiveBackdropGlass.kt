@@ -185,14 +185,14 @@ private fun configureLiveLiquidGlassEffect(
     val minSide = minOf(widthPx, heightPx).coerceAtLeast(1f)
     shader.setFloatUniform("size", widthPx, heightPx)
     shader.setFloatUniform("corner", cornerPx)
-    shader.setFloatUniform("bevel", (minSide * 0.46f).coerceAtLeast(2f))
-    shader.setFloatUniform("depth", (minSide * 0.78f).coerceAtLeast(2f))
-    shader.setFloatUniform("ior", 1.68f)
-    shader.setFloatUniform("dispersion", 0.30f)
-    shader.setFloatUniform("magnify", 0.11f)
-    shader.setFloatUniform("maxDisplace", (minSide * 0.90f).coerceAtLeast(6f))
-    shader.setFloatUniform("saturation", if (isDark) 1.32f else 1.24f)
-    shader.setFloatUniform("bloom", if (isDark) 0.14f else 0.08f)
+    shader.setFloatUniform("bevel", (minSide * 0.40f).coerceAtLeast(2f))
+    shader.setFloatUniform("depth", (minSide * 0.48f).coerceAtLeast(2f))
+    shader.setFloatUniform("ior", 1.54f)
+    shader.setFloatUniform("dispersion", 0.18f)
+    shader.setFloatUniform("magnify", 0.065f)
+    shader.setFloatUniform("maxDisplace", (minSide * 0.54f).coerceAtLeast(4f))
+    shader.setFloatUniform("saturation", if (isDark) 1.25f else 1.18f)
+    shader.setFloatUniform("bloom", if (isDark) 0.11f else 0.07f)
     shader.setFloatUniform(
         "tint",
         android.graphics.Color.red(tintArgb) / 255f,
@@ -200,8 +200,8 @@ private fun configureLiveLiquidGlassEffect(
         android.graphics.Color.blue(tintArgb) / 255f,
         android.graphics.Color.alpha(tintArgb) / 255f,
     )
-    shader.setFloatUniform("rimStrength", if (isDark) 0.52f else 0.42f)
-    shader.setFloatUniform("innerShadow", if (isDark) 0.32f else 0.18f)
+    shader.setFloatUniform("rimStrength", if (isDark) 0.45f else 0.36f)
+    shader.setFloatUniform("innerShadow", if (isDark) 0.28f else 0.16f)
 
     return AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
 }
@@ -227,7 +227,7 @@ fun LiveBackdropGlassPill(
     val isDark = isSystemInDarkTheme()
     val density = LocalDensity.current
     val cornerPx = with(density) { cornerDp.toPx() }
-    val blurPx = with(density) { 4.8.dp.toPx() }.coerceIn(3f, 20f)
+    val blurPx = with(density) { 6.2.dp.toPx() }.coerceIn(3.5f, 24f)
     val pillShape = remember(cornerDp) { RoundedCornerShape(cornerDp) }
     val colorScheme = MaterialTheme.colorScheme
 
@@ -271,9 +271,9 @@ fun LiveBackdropGlassPill(
 
     val tintColor = remember(isDark, colorScheme.surface) {
         if (isDark) {
-            Color(0xFF121620).copy(alpha = 0.18f)
+            Color(0xFF131721).copy(alpha = 0.20f)
         } else {
-            Color.White.copy(alpha = 0.24f)
+            Color.White.copy(alpha = 0.26f)
         }
     }
     val tintArgb = remember(tintColor) { tintColor.toArgb() }
