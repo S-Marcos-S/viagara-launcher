@@ -8,8 +8,10 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -245,6 +247,8 @@ fun PixelAppDrawer(
             editAppTarget = null
             inspectorTarget = null
             pullingDrawerDown = false
+            isScrubbingAlphabet = false
+            activeScrubLetter = null
         }
     }
 
@@ -374,6 +378,16 @@ fun PixelAppDrawer(
     }
     val scrubberLetters = remember(letterIndexMap) { letterIndexMap.keys.toList() }
     var isScrubbingAlphabet by remember { mutableStateOf(false) }
+    var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
+    val scrubOthersAlpha by animateFloatAsState(
+        targetValue = if (activeScrubLetter == null) 1f else 0f,
+        animationSpec = if (activeScrubLetter != null) {
+            snap()
+        } else {
+            tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        },
+        label = "drawerScrubOthersAlpha",
+    )
 
     val isDark = isSystemInDarkTheme()
     val wallpaperTick by WallpaperGlassProvider.wallpaperTick.collectAsState()
@@ -604,7 +618,16 @@ fun PixelAppDrawer(
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colorScheme.primary,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier
+                                                .graphicsLayer {
+                                                    val focused = activeScrubLetter == null
+                                                    val a = if (focused) 1f else scrubOthersAlpha
+                                                    alpha = a
+                                                    val s = if (focused) 1f else (0.90f + 0.10f * a)
+                                                    scaleX = s
+                                                    scaleY = s
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
                                         )
                                     }
                                     items(
@@ -612,26 +635,46 @@ fun PixelAppDrawer(
                                         key = { "suggested_${it.key}" },
                                         contentType = { "app_tile" },
                                     ) { app ->
-                                        PixelDrawerAppTile(
-                                            app = app,
-                                            displayName = nameOverrides[app.key] ?: app.label,
-                                            labelStyle = tileLabelStyle,
-                                            iconSizeDp = iconSizeDp,
-                                            hasNotification = showAppNotifications &&
-                                                !notificationsByPackage[app.packageName].isNullOrEmpty(),
-                                            hapticsEnabled = hapticsEnabled,
-                                            isScrollingProvider = isScrollingOrBusy,
-                                            onClickApp = handleTileClick,
-                                            onLongClickApp = handleTileLongClick,
-                                            onDragStartAppToHome = handleTileDragToHome,
-                                        )
+                                        Box(
+                                            modifier = Modifier.graphicsLayer {
+                                                val focused = activeScrubLetter == null
+                                                val a = if (focused) 1f else scrubOthersAlpha
+                                                alpha = a
+                                                val s = if (focused) 1f else (0.88f + 0.12f * a)
+                                                scaleX = s
+                                                scaleY = s
+                                            },
+                                        ) {
+                                            PixelDrawerAppTile(
+                                                app = app,
+                                                displayName = nameOverrides[app.key] ?: app.label,
+                                                labelStyle = tileLabelStyle,
+                                                iconSizeDp = iconSizeDp,
+                                                hasNotification = showAppNotifications &&
+                                                    !notificationsByPackage[app.packageName].isNullOrEmpty(),
+                                                hapticsEnabled = hapticsEnabled,
+                                                isScrollingProvider = isScrollingOrBusy,
+                                                onClickApp = handleTileClick,
+                                                onLongClickApp = handleTileLongClick,
+                                                onDragStartAppToHome = handleTileDragToHome,
+                                            )
+                                        }
                                     }
                                     item(
                                         span = { GridItemSpan(maxLineSpan) },
                                         key = "suggested_divider",
                                         contentType = "divider",
                                     ) {
-                                        Column {
+                                        Column(
+                                            modifier = Modifier.graphicsLayer {
+                                                val focused = activeScrubLetter == null
+                                                val a = if (focused) 1f else scrubOthersAlpha
+                                                alpha = a
+                                                val s = if (focused) 1f else (0.90f + 0.10f * a)
+                                                scaleX = s
+                                                scaleY = s
+                                            },
+                                        ) {
                                             HorizontalDivider(
                                                 color = colorScheme.onSurface.copy(alpha = 0.1f),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -651,19 +694,34 @@ fun PixelAppDrawer(
                                     key = { "app_${it.key}" },
                                     contentType = { "app_tile" },
                                 ) { app ->
-                                    PixelDrawerAppTile(
-                                        app = app,
-                                        displayName = nameOverrides[app.key] ?: app.label,
-                                        labelStyle = tileLabelStyle,
-                                        iconSizeDp = iconSizeDp,
-                                        hasNotification = showAppNotifications &&
-                                            !notificationsByPackage[app.packageName].isNullOrEmpty(),
-                                        hapticsEnabled = hapticsEnabled,
-                                        isScrollingProvider = isScrollingOrBusy,
-                                        onClickApp = handleTileClick,
-                                        onLongClickApp = handleTileLongClick,
-                                        onDragStartAppToHome = handleTileDragToHome,
-                                    )
+                                    val displayLabel = nameOverrides[app.key] ?: app.label
+                                    val firstChar = displayLabel.firstOrNull()?.uppercaseChar() ?: '#'
+                                    val appLetter = if (firstChar.isLetter()) firstChar else '#'
+                                    Box(
+                                        modifier = Modifier.graphicsLayer {
+                                            val target = activeScrubLetter
+                                            val focused = target == null || appLetter == target
+                                            val a = if (focused) 1f else scrubOthersAlpha
+                                            alpha = a
+                                            val s = if (focused) 1f else (0.88f + 0.12f * a)
+                                            scaleX = s
+                                            scaleY = s
+                                        },
+                                    ) {
+                                        PixelDrawerAppTile(
+                                            app = app,
+                                            displayName = displayLabel,
+                                            labelStyle = tileLabelStyle,
+                                            iconSizeDp = iconSizeDp,
+                                            hasNotification = showAppNotifications &&
+                                                !notificationsByPackage[app.packageName].isNullOrEmpty(),
+                                            hapticsEnabled = hapticsEnabled,
+                                            isScrollingProvider = isScrollingOrBusy,
+                                            onClickApp = handleTileClick,
+                                            onLongClickApp = handleTileLongClick,
+                                            onDragStartAppToHome = handleTileDragToHome,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -687,6 +745,7 @@ fun PixelAppDrawer(
                                 hapticsEnabled = hapticsEnabled,
                                 isGlassActive = isGlassActive,
                                 onScrubbingChanged = { isScrubbingAlphabet = it },
+                                onActiveLetterChanged = { activeScrubLetter = it },
                             )
                         }
                     }
@@ -873,7 +932,9 @@ fun PixelAppDrawer(
                         scrollInvalidationProvider = {
                             gridState.firstVisibleItemIndex * 100_000 +
                                 gridState.firstVisibleItemScrollOffset +
-                                filteredApps.size * 7
+                                filteredApps.size * 7 +
+                                (scrubOthersAlpha * 1000f).toInt() +
+                                (activeScrubLetter?.code ?: 0) * 13
                         },
                         cornerDp = 25.dp,
                         isGlassThemeActive = isGlassActive,
@@ -1085,6 +1146,7 @@ private fun BoxScope.PixelAlphabetScrubberOverlay(
     hapticsEnabled: Boolean,
     isGlassActive: Boolean,
     onScrubbingChanged: (Boolean) -> Unit,
+    onActiveLetterChanged: (Char?) -> Unit,
 ) {
     val view = LocalView.current
     val density = LocalDensity.current
@@ -1092,6 +1154,7 @@ private fun BoxScope.PixelAlphabetScrubberOverlay(
     val colorScheme = MaterialTheme.colorScheme
     val currentHaptics by rememberUpdatedState(hapticsEnabled)
     val currentOnScrubbingChanged by rememberUpdatedState(onScrubbingChanged)
+    val currentOnActiveLetterChanged by rememberUpdatedState(onActiveLetterChanged)
 
     var activeScrubLetter by remember { mutableStateOf<Char?>(null) }
     var activeScrubCenterYPx by remember { mutableFloatStateOf(0f) }
@@ -1111,6 +1174,7 @@ private fun BoxScope.PixelAlphabetScrubberOverlay(
         activeScrubCenterYPx = railTopInBoxPx + letterCenterLocal
         if (activeScrubLetter != ch) {
             activeScrubLetter = ch
+            currentOnActiveLetterChanged(ch)
             HapticUtil.tick(view, currentHaptics)
             letterIndexMap[ch]?.let { targetIdx ->
                 scrollJob?.cancel()
@@ -1144,6 +1208,7 @@ private fun BoxScope.PixelAlphabetScrubberOverlay(
                         }
                     } finally {
                         activeScrubLetter = null
+                        currentOnActiveLetterChanged(null)
                         currentOnScrubbingChanged(false)
                     }
                 }
