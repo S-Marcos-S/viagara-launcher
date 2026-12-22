@@ -20,6 +20,9 @@ import dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider
 import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -67,10 +70,36 @@ data class WallpaperItem(
     val searchTerms: List<String> = emptyList(),
 )
 
+data class RemoteWallpaperSource(
+    val id: String,
+    val rawBaseUrl: String,
+    val catalogUrl: String,
+    val notificationUrl: String,
+    val useLegacyFallback: Boolean = false,
+)
+
 object WallpaperRepository {
 
-    private const val REMOTE_CATALOG_URL =
-        "https://raw.githubusercontent.com/S-Marcos-S/wallpapers-foss/main/wallpapers/catalog.json"
+    /**
+     * Ordered remote wallpaper repositories merged seamlessly into a single unified catalog.
+     * Newer overflow repository is listed first so newly published wallpapers appear at the top.
+     */
+    val REMOTE_SOURCES: List<RemoteWallpaperSource> = listOf(
+        RemoteWallpaperSource(
+            id = "wallpapers_overflow",
+            rawBaseUrl = "https://raw.githubusercontent.com/S-Marcos-S/Wallpapers-/main/",
+            catalogUrl = "https://raw.githubusercontent.com/S-Marcos-S/Wallpapers-/main/wallpapers/catalog.json",
+            notificationUrl = "https://raw.githubusercontent.com/S-Marcos-S/Wallpapers-/main/wallpapers/notification.json",
+            useLegacyFallback = false,
+        ),
+        RemoteWallpaperSource(
+            id = "wallpapers_foss",
+            rawBaseUrl = "https://raw.githubusercontent.com/S-Marcos-S/wallpapers-foss/main/",
+            catalogUrl = "https://raw.githubusercontent.com/S-Marcos-S/wallpapers-foss/main/wallpapers/catalog.json",
+            notificationUrl = "https://raw.githubusercontent.com/S-Marcos-S/wallpapers-foss/main/wallpapers/notification.json",
+            useLegacyFallback = true,
+        ),
+    )
 
     private val _wallpaperUpdateTick = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val wallpaperUpdateTick: kotlinx.coroutines.flow.StateFlow<Long> = _wallpaperUpdateTick
@@ -237,38 +266,137 @@ object WallpaperRepository {
     }
 
     suspend fun loadCatalog(context: Context): WallpaperCatalog = withContext(Dispatchers.IO) {
-        val catalogFile = File(cacheDir(context), "catalog.json")
+        val loadedCatalogs = coroutineScope {
+            REMOTE_SOURCES.map { source ->
+                async { loadSourceCatalog(context, source) }
+            }.awaitAll().filterNotNull()
+        }
 
-        // Try downloading remote catalog
-        val remoteJson = runCatching {
-            val urlWithBuster = "$REMOTE_CATALOG_URL?t=${System.currentTimeMillis()}"
-            val conn = (URL(urlWithBuster).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                requestMethod = "GET"
-                setRequestProperty("Cache-Control", "no-cache")
-                setRequestProperty("Pragma", "no-cache")
+        val merged = if (loadedCatalogs.isEmpty()) {
+            val assetJson = runCatching {
+                context.assets.open("wallpapers/catalog.json").bufferedReader().use { it.readText() }
+            }.getOrNull()
+            if (!assetJson.isNullOrBlank()) {
+                parseCatalogJson(assetJson)
+            } else {
+                WallpaperCatalog(DEFAULT_CATEGORIES, emptyList())
             }
-            if (conn.responseCode == 200) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else null
-        }.getOrNull()
+        } else {
+            mergeCatalogs(loadedCatalogs)
+        }
 
-        if (!remoteJson.isNullOrBlank()) {
-            runCatching { catalogFile.writeText(remoteJson) }
+        WallpaperNotificationManager.checkAndNotifyNewWallpapers(context, merged)
+        merged
+    }
+
+    private fun loadSourceCatalog(context: Context, source: RemoteWallpaperSource): WallpaperCatalog? {
+        val cacheFile = File(cacheDir(context), "catalog_${source.id}.json")
+        val legacyCacheFile = File(cacheDir(context), "catalog.json")
+
+        val remoteJson = runCatching {
+            val urlWithBuster = "${source.catalogUrl}?t=${System.currentTimeMillis()}"
+            val conn = SecurityValidators.openHttpsWithRedirects(
+                urlString = urlWithBuster,
+                connectTimeoutMs = 6000,
+                readTimeoutMs = 6000,
+                headers = mapOf(
+                    "Cache-Control" to "no-cache",
+                    "Pragma" to "no-cache",
+                    "User-Agent" to "ViagaraLauncher",
+                ),
+            )
+            try {
+                if (conn.responseCode == 200) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    null
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+
+        if (remoteJson != null) {
+            runCatching { cacheFile.writeText(remoteJson) }
         }
 
         val jsonText = when {
-            !remoteJson.isNullOrBlank() -> remoteJson
-            catalogFile.exists() -> runCatching { catalogFile.readText() }.getOrNull()
-            else -> runCatching {
+            remoteJson != null -> remoteJson
+            cacheFile.exists() -> runCatching { cacheFile.readText() }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+            source.useLegacyFallback && legacyCacheFile.exists() ->
+                runCatching { legacyCacheFile.readText() }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+            source.useLegacyFallback -> runCatching {
                 context.assets.open("wallpapers/catalog.json").bufferedReader().use { it.readText() }
-            }.getOrNull()
-        } ?: return@withContext WallpaperCatalog(DEFAULT_CATEGORIES, emptyList())
+            }.getOrNull()?.takeIf { isValidCatalogJson(it) }
+            else -> null
+        } ?: return null
 
-        val catalog = parseCatalogJson(jsonText)
-        WallpaperNotificationManager.checkAndNotifyNewWallpapers(context, catalog)
-        catalog
+        return parseCatalogJson(jsonText, rawBaseUrl = source.rawBaseUrl)
+    }
+
+    internal fun isValidCatalogJson(jsonText: String): Boolean {
+        val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return false
+        return root.optJSONArray("wallpapers") != null
+    }
+
+    internal fun selectLatestNotification(notifications: List<WallpaperNotificationInfo>): WallpaperNotificationInfo? {
+        return notifications
+            .filter { it.id.isNotBlank() }
+            .maxByOrNull { it.timestamp }
+    }
+
+    internal fun mergeCatalogs(catalogs: List<WallpaperCatalog>): WallpaperCatalog {
+        if (catalogs.isEmpty()) return WallpaperCatalog(DEFAULT_CATEGORIES, emptyList())
+
+        val categories = mutableListOf<WallpaperCategory>()
+        val seenCategoryIds = mutableSetOf<String>()
+        catalogs.forEach { cat ->
+            cat.categories.forEach { category ->
+                val normalized = category.id.trim().lowercase()
+                if (normalized.isNotEmpty() && seenCategoryIds.add(normalized)) {
+                    categories.add(category)
+                }
+            }
+        }
+        if (categories.isEmpty() || categories.none { it.id.equals("all", ignoreCase = true) }) {
+            categories.add(0, WallpaperCategory("all", "Todos"))
+        }
+        if (categories.none { it.id.equals("favorites", ignoreCase = true) }) {
+            val allIdx = categories.indexOfFirst { it.id.equals("all", ignoreCase = true) }
+            categories.add(if (allIdx != -1) allIdx + 1 else 0, WallpaperCategory("favorites", "Favoritos"))
+        }
+
+        val wallpapers = mutableListOf<WallpaperItem>()
+        val seenIds = mutableSetOf<String>()
+        val seenLiveTitles = mutableSetOf<String>()
+        catalogs.forEach { cat ->
+            cat.wallpapers.forEach { item ->
+                if (!seenIds.add(item.id)) return@forEach
+                if (item.isLive || item.type == "video") {
+                    val normalizedTitle = item.name.trim().lowercase()
+                    if (normalizedTitle.isNotBlank() && !seenLiveTitles.add(normalizedTitle)) {
+                        return@forEach
+                    }
+                }
+                wallpapers.add(item)
+            }
+        }
+
+        val latestNotification = selectLatestNotification(catalogs.mapNotNull { it.latestNotification })
+        return WallpaperCatalog(
+            categories = categories,
+            wallpapers = wallpapers,
+            latestNotification = latestNotification,
+        )
+    }
+
+    private fun resolveAssetUrl(rawUrl: String, rawBaseUrl: String?): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            return trimmed
+        }
+        if (rawBaseUrl.isNullOrBlank()) return trimmed
+        return rawBaseUrl.trimEnd('/') + "/" + trimmed.trimStart('/')
     }
 
     private var lastWallpaperCheckTimeMs = 0L
@@ -285,7 +413,7 @@ object WallpaperRepository {
         }
     }
 
-    private fun parseCatalogJson(jsonText: String): WallpaperCatalog {
+    internal fun parseCatalogJson(jsonText: String, rawBaseUrl: String? = null): WallpaperCatalog {
         return runCatching {
             val root = JSONObject(jsonText)
 
@@ -354,8 +482,8 @@ object WallpaperRepository {
                         name = name,
                         author = obj.optString("author", "Wallpaper HD/4K (Amanda)"),
                         authorUrl = obj.optString("author_url", "https://t.me/amandinhawallpaper").takeIf { it.isNotBlank() },
-                        thumbnailUrl = obj.getString("thumbnail_url"),
-                        fullUrl = obj.getString("full_url"),
+                        thumbnailUrl = resolveAssetUrl(obj.getString("thumbnail_url"), rawBaseUrl),
+                        fullUrl = resolveAssetUrl(obj.getString("full_url"), rawBaseUrl),
                         primaryColorHex = obj.optString("primary_color", "#1E1E1E"),
                         category = obj.optString("category", if (isLive) "live" else "images"),
                         type = itemType,

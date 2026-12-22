@@ -290,7 +290,7 @@ dev.viagaralauncher
 │   ├── WallpaperDownloadManager.kt       Single and batch wallpaper downloader with MediaStore & notifications
 │   ├── WallpaperEvents.kt                Wallpaper browser and picker interaction events
 │   ├── WallpaperNotificationManager.kt   Daily wallpaper and download progress notification alerts
-│   ├── WallpaperRepository.kt            Remote wallpaper catalog client with caching and resilient fallbacks
+│   ├── WallpaperRepository.kt            Multi-repository Wallpaper Foss client (`Wallpapers-` + `wallpapers-foss`) with per-source cache and catalog merging
 │   └── WallpaperSyncWorker.kt            WorkManager background worker pre-fetching and syncing wallpapers
 └── widget/
     ├── AgendaListRemoteViewsFactory.kt   RemoteViews adapter rendering agenda items inside the app widget

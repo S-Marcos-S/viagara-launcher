@@ -1,5 +1,5 @@
-### 🚀 Novidades da Versão v0.62.10 (Beta)
+### 🚀 Novidades da Versão v0.62.11 (Beta)
 
-- **Estilos do At a Glance via GitHub:** Novo catálogo remoto (`at_a_glance/`) com 8 estilos minimalistas (Pixel Classic, Editorial Serif, Swiss Line, Centered Minimal, Day & Meta, Frosted Capsule, Mono Studio e Hairline Frame), sincronizáveis sem precisar atualizar o app.
-- **Seletor Minimalista com Prévia Interativa:** Nova tela de estilos acessível pelas configurações do modo Pixel ou pelo menu de toque longo no próprio At a Glance, com prévia deslizável ao vivo.
-- **At a Glance Móvel, Redimensionável e Sem Piscar:** Rolagem horizontal entre Agenda e música ativa, posicionamento livre na grade e correção do piscar periódico.
+- **Novo Repositório Complementar de Wallpapers (`Wallpapers-`):** Integração multi-repositório no catálogo do Wallpaper Foss (`S-Marcos-S/Wallpapers-` + `S-Marcos-S/wallpapers-foss`) com busca paralela, cache independente por fonte e sincronização unificada de notificações.
+- **Estilos do At a Glance via GitHub:** Catálogo remoto (`at_a_glance/`) com 8 estilos minimalistas e seletor interativo ao vivo.
+- **At a Glance Móvel, Deslizável e Sem Piscar:** Rolagem horizontal entre Agenda e música ativa, posicionamento livre na grade e correção do piscar periódico.

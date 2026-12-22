@@ -65,8 +65,15 @@ class WallpaperSyncWorker(
     }
 
     private fun fetchRemoteNotification(): WallpaperNotificationInfo? {
+        val candidates = WallpaperRepository.REMOTE_SOURCES.mapNotNull { source ->
+            fetchSingleNotification(source.notificationUrl)
+        }
+        return WallpaperRepository.selectLatestNotification(candidates)
+    }
+
+    private fun fetchSingleNotification(notificationUrl: String): WallpaperNotificationInfo? {
         return runCatching {
-            val urlWithBuster = "$REMOTE_NOTIFICATION_URL?t=${System.currentTimeMillis()}"
+            val urlWithBuster = "$notificationUrl?t=${System.currentTimeMillis()}"
             val conn = SecurityValidators.openHttpsWithRedirects(
                 urlString = urlWithBuster,
                 connectTimeoutMs = 6000,
@@ -74,6 +81,7 @@ class WallpaperSyncWorker(
                 headers = mapOf(
                     "Cache-Control" to "no-cache",
                     "Pragma" to "no-cache",
+                    "User-Agent" to "ViagaraLauncher",
                 ),
             )
             try {
@@ -92,8 +100,6 @@ class WallpaperSyncWorker(
     companion object {
         private const val TAG = "WallpaperSyncWorker"
         const val WORK_NAME = "dev.viagaralauncher.wallpaper.sync_worker"
-        private const val REMOTE_NOTIFICATION_URL =
-            "https://raw.githubusercontent.com/S-Marcos-S/wallpapers-foss/main/wallpapers/notification.json"
 
         /**
          * Enqueues periodic sync with battery and network friendly constraints.
