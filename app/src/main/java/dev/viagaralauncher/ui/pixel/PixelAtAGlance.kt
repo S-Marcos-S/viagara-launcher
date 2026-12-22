@@ -33,7 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -840,12 +840,12 @@ private fun AtAGlanceSubtitlePager(
                 ) {
                     if (style.showSubtitleIcon) {
                         Icon(
-                            imageVector = if (page.isPlaying) Icons.Rounded.MusicNote else Icons.Rounded.Pause,
+                            imageVector = if (page.isPlaying) Icons.Rounded.MusicNote else Icons.Rounded.PlayArrow,
                             contentDescription = null,
                             tint = contentColor.copy(
                                 alpha = if (page.isPlaying) style.subtitleOpacity else (style.subtitleOpacity * 0.78f),
                             ),
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(if (page.isPlaying) 14.dp else 15.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
