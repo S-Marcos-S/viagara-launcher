@@ -3,11 +3,13 @@ package dev.viagaralauncher.ui.common
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
@@ -121,8 +123,49 @@ private object IconCache {
 
 fun clearIconCache() = IconCache.clear()
 
-private fun iconCacheKey(app: AppInfo, iconPack: String?, override: String?, px: Int) =
-    "${app.key}|$iconPack|$override|$px"
+private fun iconCacheKey(
+    app: AppInfo,
+    iconPack: String?,
+    override: String?,
+    px: Int,
+    shape: IconShape = IconShape.MATERIAL_YOU,
+) = "${app.key}|$iconPack|$override|$px|${shape.name}"
+
+/**
+ * Pre-clips an unthemed app icon into the configured [IconShape] off the main thread so
+ * scrolling lists draw a plain axis-aligned bitmap quad with zero per-frame GPU clip paths.
+ */
+private fun rasterizeShapedBitmap(drawable: Drawable, px: Int, shape: IconShape): Bitmap {
+    val raw = drawable.toBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        shader = BitmapShader(raw, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    }
+    val sizeF = px.toFloat()
+    when (shape) {
+        IconShape.CIRCLE -> {
+            val r = sizeF * 0.5f
+            canvas.drawCircle(r, r, r, paint)
+        }
+        IconShape.SQUIRCLE_IOS -> {
+            val r = sizeF * 0.22f
+            canvas.drawRoundRect(0f, 0f, sizeF, sizeF, r, r, paint)
+        }
+        IconShape.MATERIAL_YOU -> {
+            val r = sizeF * 0.28f
+            canvas.drawRoundRect(0f, 0f, sizeF, sizeF, r, r, paint)
+        }
+        IconShape.SQUARE -> {
+            val r = sizeF * 0.04f
+            canvas.drawRoundRect(0f, 0f, sizeF, sizeF, r, r, paint)
+        }
+    }
+    if (raw !== out) {
+        raw.recycle()
+    }
+    return out
+}
 
 private fun themedIconCacheKey(
     app: AppInfo,
@@ -162,6 +205,7 @@ suspend fun warmIconCache(
     themedIcons: Boolean = false,
     remoteIconTheme: RemoteIconThemeDefinition? = null,
     density: Float = 3f,
+    iconShape: IconShape = IconShape.MATERIAL_YOU,
 ) {
     if (px <= 0 || apps.isEmpty()) return
     val viagaraApp = context.applicationContext as ViagaraApp
@@ -174,7 +218,7 @@ suspend fun warmIconCache(
         val key = if (themedIcons) {
             themedIconCacheKey(app, iconPack, overrideVal, px, variantTag)
         } else {
-            iconCacheKey(app, iconPack, overrideVal, px)
+            iconCacheKey(app, iconPack, overrideVal, px, iconShape)
         }
         var cachedDrawable: Drawable? = null
         fun ensureDrawable(): Drawable =
@@ -199,7 +243,7 @@ suspend fun warmIconCache(
                         generateMonochromeBitmap(drawable, px, app.label).asImageBitmap()
                     }
                 } else {
-                    drawable.toBitmap(px, px).asImageBitmap()
+                    rasterizeShapedBitmap(drawable, px, iconShape).asImageBitmap()
                 }
                 IconCache.put(key, imageBitmap)
             }
@@ -292,7 +336,8 @@ fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier) {
         val overrideValue = config.overrides[app.key]
         val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }.coerceAtLeast(1)
 
-        val cacheKey = iconCacheKey(app, iconPackPackage, overrideValue, px)
+        val iconShape = config.iconShape
+        val cacheKey = iconCacheKey(app, iconPackPackage, overrideValue, px, iconShape)
         var bitmap by remember(cacheKey) { mutableStateOf(IconCache.get(cacheKey)) }
 
         if (bitmap == null) {
@@ -300,7 +345,7 @@ fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier) {
                 val loaded = withContext(Dispatchers.Default) {
                     IconCache.get(cacheKey) ?: runCatching {
                         val drawable = resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue)
-                        drawable.toBitmap(px, px).asImageBitmap().also { IconCache.put(cacheKey, it) }
+                        rasterizeShapedBitmap(drawable, px, iconShape).asImageBitmap().also { IconCache.put(cacheKey, it) }
                     }.getOrNull()
                 }
                 if (loaded != null) {
@@ -310,14 +355,11 @@ fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier) {
         }
 
         val currentBitmap = bitmap
-        val composeShape = remember(config.iconShape) { config.iconShape.toComposeShape() }
         if (currentBitmap != null) {
             Image(
                 bitmap = currentBitmap,
                 contentDescription = app.label,
-                modifier = modifier
-                    .size(sizeDp.dp)
-                    .clip(composeShape),
+                modifier = modifier.size(sizeDp.dp),
             )
         } else {
             Box(modifier = modifier.size(sizeDp.dp))

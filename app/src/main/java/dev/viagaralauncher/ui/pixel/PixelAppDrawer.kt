@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.provider.Settings
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -46,11 +47,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -117,6 +117,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -167,6 +168,7 @@ import dev.viagaralauncher.ui.theme.glass.LiveBackdropGlassPill
 import dev.viagaralauncher.ui.theme.glass.WallpaperGlassProvider
 import dev.viagaralauncher.util.AppUninstallManager
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -230,7 +232,7 @@ fun PixelAppDrawer(
     var inspectorTarget by remember { mutableStateOf<AppInspectionTarget?>(null) }
     var overflowMenuOpen by remember { mutableStateOf(false) }
 
-    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     var viewportHeightPx by remember { mutableIntStateOf(1) }
     var pullingDrawerDown by remember { mutableStateOf(false) }
     var gestureStartedAtTop by remember { mutableStateOf(false) }
@@ -239,6 +241,16 @@ fun PixelAppDrawer(
     val currentClosedFractionProvider by rememberUpdatedState(closedFractionProvider)
     val isDrawerClosed by remember {
         derivedStateOf { currentClosedFractionProvider() >= 0.999f }
+    }
+    // Warm-mount the drawer off-screen shortly after launcher startup and keep it alive
+    // between open/close cycles (zero cold recomposition lag, zero draw/touch cost while hidden).
+    var hasMountedDrawer by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(350L)
+        hasMountedDrawer = true
+    }
+    if (visible || !isDrawerClosed) {
+        hasMountedDrawer = true
     }
 
     val pagerState = rememberPagerState(pageCount = { if (processesAvailable) 2 else 1 })
@@ -258,8 +270,10 @@ fun PixelAppDrawer(
     }
 
     LaunchedEffect(isDrawerClosed, visible) {
-        if (isDrawerClosed && !visible) {
-            gridState.scrollToItem(0)
+        if (isDrawerClosed && !visible && listState.firstVisibleItemIndex != 0 ||
+            (isDrawerClosed && !visible && listState.firstVisibleItemScrollOffset != 0)
+        ) {
+            listState.scrollToItem(0)
         }
     }
 
@@ -299,8 +313,8 @@ fun PixelAppDrawer(
                 if (gestureStartedAtTop &&
                     available.y > 0f &&
                     source == NestedScrollSource.UserInput &&
-                    gridState.firstVisibleItemIndex == 0 &&
-                    gridState.firstVisibleItemScrollOffset == 0
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
                 ) {
                     pullingDrawerDown = true
                     onDragFractionDeltaPx(available.y)
@@ -332,7 +346,7 @@ fun PixelAppDrawer(
         }
     }
 
-    if (!visible && isDrawerClosed) return
+    if (!hasMountedDrawer && !visible && isDrawerClosed) return
 
     BackHandler(enabled = visible) {
         when {
@@ -368,6 +382,7 @@ fun PixelAppDrawer(
         }
     }
 
+    val clampedCols = cols.coerceIn(4, 6)
     val drawerAppEntries = remember(filteredApps, nameOverrides) {
         filteredApps.map { app ->
             val displayLabel = nameOverrides[app.key] ?: app.label
@@ -380,14 +395,35 @@ fun PixelAppDrawer(
             )
         }
     }
+    val suggestedEntries = remember(suggestedApps, nameOverrides) {
+        suggestedApps.map { app ->
+            DrawerAppEntry(
+                app = app,
+                displayName = nameOverrides[app.key] ?: app.label,
+                letter = '#',
+            )
+        }
+    }
+    // Group apps into fixed column rows (Kvaesitso pattern): 1 LazyColumn subcomposition per row
+    // instead of 4-6 separate LazyVerticalGrid subcompositions, multiplying prefetch throughput.
+    val drawerAppRows = remember(drawerAppEntries, clampedCols) {
+        drawerAppEntries.chunked(clampedCols).mapIndexed { rowIdx, rowEntries ->
+            DrawerAppRow(
+                key = "row_${rowIdx}_${rowEntries.first().app.key}",
+                entries = rowEntries,
+            )
+        }
+    }
 
-    // Build letter index for the fast right-edge A-Z scrubber inside LazyVerticalGrid.
-    val letterIndexMap = remember(drawerAppEntries, suggestedApps) {
+    // Build letter-to-row index for the fast right-edge A-Z scrubber inside LazyColumn.
+    val letterIndexMap = remember(drawerAppRows, suggestedEntries) {
         val map = LinkedHashMap<Char, Int>()
-        val baseOffset = if (suggestedApps.isNotEmpty()) 1 + suggestedApps.size + 1 else 0
-        drawerAppEntries.forEachIndexed { idx, entry ->
-            if (!map.containsKey(entry.letter)) {
-                map[entry.letter] = baseOffset + idx
+        val baseOffset = if (suggestedEntries.isNotEmpty()) 3 else 0
+        drawerAppRows.forEachIndexed { rowIdx, row ->
+            row.entries.forEach { entry ->
+                if (!map.containsKey(entry.letter)) {
+                    map[entry.letter] = baseOffset + rowIdx
+                }
             }
         }
         map
@@ -440,9 +476,18 @@ fun PixelAppDrawer(
             baseBodySmall.copy(fontSize = 12.sp, lineHeight = 14.sp)
         }
 
+    val isDrawerRendered = visible || !isDrawerClosed
     Box(
         modifier = modifier
             .fillMaxSize()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    if (isDrawerRendered) {
+                        placeable.place(0, 0)
+                    }
+                }
+            }
             .onSizeChanged { viewportHeightPx = it.height.coerceAtLeast(1) }
             .graphicsLayer {
                 val cf = currentClosedFractionProvider()
@@ -606,9 +651,15 @@ fun PixelAppDrawer(
                             val handleTileDragToHome = remember {
                                 { targetApp: AppInfo, rootPt: Offset -> currentOnDragStartToHome(targetApp, rootPt) }
                             }
-                            val isScrollingOrBusy = remember(gridState, pagerState, processesAvailable) {
+                            val viewConfig = LocalViewConfiguration.current
+                            val clampedIconSize = iconSizeDp.coerceIn(36, 96)
+                            val tileDragThresholdPx = with(density) { 14.dp.toPx() }
+                            val tileLabelColor = drawerColorScheme.onSurface
+                            val tileBadgeColor = drawerColorScheme.primary
+                            val tileBadgeBorderColor = drawerColorScheme.surface
+                            val isScrollingOrBusy = remember(listState, pagerState, processesAvailable) {
                                 {
-                                    gridState.isScrollInProgress ||
+                                    listState.isScrollInProgress ||
                                         (processesAvailable && pagerState.isScrollInProgress) ||
                                         pullingDrawerDown ||
                                         isScrubbingAlphabet ||
@@ -616,31 +667,28 @@ fun PixelAppDrawer(
                                 }
                             }
 
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(cols.coerceIn(4, 6)),
-                                state = gridState,
+                            LazyColumn(
+                                state = listState,
                                 contentPadding = gridContentPadding,
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pointerInput(gridState) {
+                                    .pointerInput(listState) {
                                         awaitEachGesture {
                                             awaitFirstDown(
                                                 requireUnconsumed = false,
                                                 pass = PointerEventPass.Initial,
                                             )
                                             gestureStartedAtTop =
-                                                gridState.firstVisibleItemIndex == 0 &&
-                                                gridState.firstVisibleItemScrollOffset == 0
+                                                listState.firstVisibleItemIndex == 0 &&
+                                                listState.firstVisibleItemScrollOffset == 0
                                             pullingDrawerDown = false
                                         }
                                     }
                                     .nestedScroll(nestedScrollConnection),
                             ) {
-                                if (suggestedApps.isNotEmpty()) {
+                                if (suggestedEntries.isNotEmpty()) {
                                     item(
-                                        span = { GridItemSpan(maxLineSpan) },
                                         key = "suggested_header",
                                         contentType = "header",
                                     ) {
@@ -667,40 +715,59 @@ fun PixelAppDrawer(
                                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                                         )
                                     }
-                                    items(
-                                        items = suggestedApps,
-                                        key = { "suggested_${it.key}" },
-                                        contentType = { "app_tile" },
-                                    ) { app ->
-                                        val scrubMod = if (isScrubFading) {
-                                            Modifier.graphicsLayer {
-                                                val focused = activeScrubLetter == null
-                                                val a = if (focused) 1f else scrubOthersAlphaState.value
-                                                alpha = a
-                                                val s = if (focused) 1f else (0.88f + 0.12f * a)
-                                                scaleX = s
-                                                scaleY = s
+                                    item(
+                                        key = "suggested_row",
+                                        contentType = "app_row",
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            for (colIdx in 0 until clampedCols) {
+                                                val entry = suggestedEntries.getOrNull(colIdx)
+                                                if (entry != null) {
+                                                    val scrubMod = if (isScrubFading) {
+                                                        Modifier.graphicsLayer {
+                                                            val focused = activeScrubLetter == null
+                                                            val a = if (focused) 1f else scrubOthersAlphaState.value
+                                                            alpha = a
+                                                            val s = if (focused) 1f else (0.88f + 0.12f * a)
+                                                            scaleX = s
+                                                            scaleY = s
+                                                        }
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                    PixelDrawerAppTile(
+                                                        app = entry.app,
+                                                        displayName = entry.displayName,
+                                                        labelStyle = tileLabelStyle,
+                                                        labelColor = tileLabelColor,
+                                                        badgeColor = tileBadgeColor,
+                                                        badgeBorderColor = tileBadgeBorderColor,
+                                                        clampedIconSize = clampedIconSize,
+                                                        dragThresholdPx = tileDragThresholdPx,
+                                                        longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                                                        touchSlop = viewConfig.touchSlop,
+                                                        view = view,
+                                                        hasNotification = showAppNotifications &&
+                                                            !notificationsByPackage[entry.app.packageName].isNullOrEmpty(),
+                                                        hapticsEnabled = hapticsEnabled,
+                                                        isScrollingProvider = isScrollingOrBusy,
+                                                        onClickApp = handleTileClick,
+                                                        onLongClickApp = handleTileLongClick,
+                                                        onDragStartAppToHome = handleTileDragToHome,
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .then(scrubMod),
+                                                    )
+                                                } else {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
                                             }
-                                        } else {
-                                            Modifier
                                         }
-                                        PixelDrawerAppTile(
-                                            app = app,
-                                            displayName = nameOverrides[app.key] ?: app.label,
-                                            labelStyle = tileLabelStyle,
-                                            iconSizeDp = iconSizeDp,
-                                            hasNotification = showAppNotifications &&
-                                                !notificationsByPackage[app.packageName].isNullOrEmpty(),
-                                            hapticsEnabled = hapticsEnabled,
-                                            isScrollingProvider = isScrollingOrBusy,
-                                            onClickApp = handleTileClick,
-                                            onLongClickApp = handleTileLongClick,
-                                            onDragStartAppToHome = handleTileDragToHome,
-                                            modifier = scrubMod,
-                                        )
                                     }
                                     item(
-                                        span = { GridItemSpan(maxLineSpan) },
                                         key = "suggested_divider",
                                         contentType = "divider",
                                     ) {
@@ -733,37 +800,58 @@ fun PixelAppDrawer(
                                 }
 
                                 items(
-                                    items = drawerAppEntries,
-                                    key = { "app_${it.app.key}" },
-                                    contentType = { "app_tile" },
-                                ) { entry ->
-                                    val scrubMod = if (isScrubFading) {
-                                        Modifier.graphicsLayer {
-                                            val target = activeScrubLetter
-                                            val focused = target == null || entry.letter == target
-                                            val a = if (focused) 1f else scrubOthersAlphaState.value
-                                            alpha = a
-                                            val s = if (focused) 1f else (0.88f + 0.12f * a)
-                                            scaleX = s
-                                            scaleY = s
+                                    items = drawerAppRows,
+                                    key = { it.key },
+                                    contentType = { "app_row" },
+                                ) { row ->
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        for (colIdx in 0 until clampedCols) {
+                                            val entry = row.entries.getOrNull(colIdx)
+                                            if (entry != null) {
+                                                val scrubMod = if (isScrubFading) {
+                                                    Modifier.graphicsLayer {
+                                                        val target = activeScrubLetter
+                                                        val focused = target == null || entry.letter == target
+                                                        val a = if (focused) 1f else scrubOthersAlphaState.value
+                                                        alpha = a
+                                                        val s = if (focused) 1f else (0.88f + 0.12f * a)
+                                                        scaleX = s
+                                                        scaleY = s
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                                PixelDrawerAppTile(
+                                                    app = entry.app,
+                                                    displayName = entry.displayName,
+                                                    labelStyle = tileLabelStyle,
+                                                    labelColor = tileLabelColor,
+                                                    badgeColor = tileBadgeColor,
+                                                    badgeBorderColor = tileBadgeBorderColor,
+                                                    clampedIconSize = clampedIconSize,
+                                                    dragThresholdPx = tileDragThresholdPx,
+                                                    longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
+                                                    touchSlop = viewConfig.touchSlop,
+                                                    view = view,
+                                                    hasNotification = showAppNotifications &&
+                                                        !notificationsByPackage[entry.app.packageName].isNullOrEmpty(),
+                                                    hapticsEnabled = hapticsEnabled,
+                                                    isScrollingProvider = isScrollingOrBusy,
+                                                    onClickApp = handleTileClick,
+                                                    onLongClickApp = handleTileLongClick,
+                                                    onDragStartAppToHome = handleTileDragToHome,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .then(scrubMod),
+                                                )
+                                            } else {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
                                         }
-                                    } else {
-                                        Modifier
                                     }
-                                    PixelDrawerAppTile(
-                                        app = entry.app,
-                                        displayName = entry.displayName,
-                                        labelStyle = tileLabelStyle,
-                                        iconSizeDp = iconSizeDp,
-                                        hasNotification = showAppNotifications &&
-                                            !notificationsByPackage[entry.app.packageName].isNullOrEmpty(),
-                                        hapticsEnabled = hapticsEnabled,
-                                        isScrollingProvider = isScrollingOrBusy,
-                                        onClickApp = handleTileClick,
-                                        onLongClickApp = handleTileLongClick,
-                                        onDragStartAppToHome = handleTileDragToHome,
-                                        modifier = scrubMod,
-                                    )
                                 }
                             }
                         }
@@ -782,7 +870,7 @@ fun PixelAppDrawer(
                             PixelAlphabetScrubberOverlay(
                                 scrubberLetters = scrubberLetters,
                                 letterIndexMap = letterIndexMap,
-                                gridState = gridState,
+                                listState = listState,
                                 gridBoxHeightPx = gridBoxHeightPx,
                                 hapticsEnabled = hapticsEnabled,
                                 isGlassActive = isDrawerGlassActive,
@@ -976,8 +1064,8 @@ fun PixelAppDrawer(
                             backdropSizePx = backdropSizePx,
                             pillPositionInBackdrop = { searchPillPosInBackdrop },
                             scrollInvalidationProvider = {
-                                gridState.firstVisibleItemIndex * 100_000 +
-                                    gridState.firstVisibleItemScrollOffset +
+                                listState.firstVisibleItemIndex * 100_000 +
+                                    listState.firstVisibleItemScrollOffset +
                                     filteredApps.size * 7 +
                                     (scrubOthersAlphaState.value * 1000f).toInt() +
                                     (activeScrubLetter?.code ?: 0) * 13
@@ -1193,7 +1281,7 @@ fun PixelAppDrawer(
 private fun BoxScope.PixelAlphabetScrubberOverlay(
     scrubberLetters: List<Char>,
     letterIndexMap: Map<Char, Int>,
-    gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    listState: LazyListState,
     gridBoxHeightPx: Int,
     hapticsEnabled: Boolean,
     isGlassActive: Boolean,
@@ -1230,7 +1318,7 @@ private fun BoxScope.PixelAlphabetScrubberOverlay(
             HapticUtil.tick(view, currentHaptics)
             letterIndexMap[ch]?.let { targetIdx ->
                 scrollJob?.cancel()
-                scrollJob = scope.launch { gridState.scrollToItem(targetIdx) }
+                scrollJob = scope.launch { listState.scrollToItem(targetIdx) }
             }
         }
     }
@@ -1373,12 +1461,35 @@ private data class DrawerAppEntry(
     val letter: Char,
 )
 
+@Immutable
+private data class DrawerAppRow(
+    val key: String,
+    val entries: List<DrawerAppEntry>,
+)
+
+private class DrawerTileHolder(
+    var app: AppInfo,
+    var isScrolling: () -> Boolean,
+    var onClick: (AppInfo, Rect?) -> Unit,
+    var onLongClick: (AppInfo) -> Unit,
+    var onDragStartToHome: (AppInfo, Offset) -> Unit,
+    var hapticsEnabled: Boolean,
+    var coords: LayoutCoordinates? = null,
+)
+
 @Composable
 private fun PixelDrawerAppTile(
     app: AppInfo,
     displayName: String,
     labelStyle: TextStyle,
-    iconSizeDp: Int,
+    labelColor: Color,
+    badgeColor: Color,
+    badgeBorderColor: Color,
+    clampedIconSize: Int,
+    dragThresholdPx: Float,
+    longPressTimeoutMillis: Long,
+    touchSlop: Float,
+    view: View,
     hasNotification: Boolean,
     hapticsEnabled: Boolean,
     isScrollingProvider: () -> Boolean,
@@ -1387,29 +1498,28 @@ private fun PixelDrawerAppTile(
     onDragStartAppToHome: (AppInfo, Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val view = LocalView.current
-    val viewConfig = LocalViewConfiguration.current
-    val density = LocalDensity.current
-    val colorScheme = MaterialTheme.colorScheme
-    val coordsHolder = remember {
-        object {
-            var coords: LayoutCoordinates? = null
-        }
+    val holder = remember {
+        DrawerTileHolder(
+            app = app,
+            isScrolling = isScrollingProvider,
+            onClick = onClickApp,
+            onLongClick = onLongClickApp,
+            onDragStartToHome = onDragStartAppToHome,
+            hapticsEnabled = hapticsEnabled,
+        )
     }
-    var isHolding by remember { mutableStateOf(false) }
-    val clampedIconSize = iconSizeDp.coerceIn(36, 96)
-    val dragThresholdPx = with(density) { 14.dp.toPx() }
+    holder.app = app
+    holder.isScrolling = isScrollingProvider
+    holder.onClick = onClickApp
+    holder.onLongClick = onLongClickApp
+    holder.onDragStartToHome = onDragStartAppToHome
+    holder.hapticsEnabled = hapticsEnabled
 
-    val currentApp by rememberUpdatedState(app)
-    val currentIsScrolling by rememberUpdatedState(isScrollingProvider)
-    val currentOnClick by rememberUpdatedState(onClickApp)
-    val currentOnLongClick by rememberUpdatedState(onLongClickApp)
-    val currentOnDragStartToHome by rememberUpdatedState(onDragStartAppToHome)
+    var isHolding by remember { mutableStateOf(false) }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .fillMaxWidth()
             .then(
                 if (isHolding) {
                     Modifier.graphicsLayer {
@@ -1420,29 +1530,29 @@ private fun PixelDrawerAppTile(
                     Modifier
                 },
             )
-            .onPlaced { coordsHolder.coords = it }
+            .onPlaced { holder.coords = it }
             .pointerInput(app.key) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (down.isConsumed || currentIsScrolling()) {
+                    if (down.isConsumed || holder.isScrolling()) {
                         return@awaitEachGesture
                     }
                     val outcome = awaitLongPressOutcome(
                         down = down,
-                        longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
-                        touchSlop = viewConfig.touchSlop,
+                        longPressTimeoutMillis = longPressTimeoutMillis,
+                        touchSlop = touchSlop,
                         pass = PointerEventPass.Main,
-                        shouldCancel = currentIsScrolling,
+                        shouldCancel = { holder.isScrolling() },
                     )
 
                     when (outcome) {
                         TileGestureOutcome.TAP -> {
-                            if (!currentIsScrolling()) {
-                                val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                            if (!holder.isScrolling()) {
+                                val win = holder.coords?.takeIf { it.isAttached }?.boundsInWindow()
                                 val rect = win?.let {
                                     Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
                                 }
-                                currentOnClick(currentApp, rect)
+                                holder.onClick(holder.app, rect)
                             }
                             return@awaitEachGesture
                         }
@@ -1450,27 +1560,27 @@ private fun PixelDrawerAppTile(
                         TileGestureOutcome.LONG_PRESS -> Unit
                     }
 
-                    HapticUtil.tick(view, hapticsEnabled)
+                    HapticUtil.tick(view, holder.hapticsEnabled)
                     isHolding = true
                     try {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                currentOnLongClick(currentApp)
+                                holder.onLongClick(holder.app)
                                 break
                             }
                             change.consume()
                             val dist = (change.position - down.position).getDistance()
                             if (dist >= dragThresholdPx) {
                                 isHolding = false
-                                val win = coordsHolder.coords?.takeIf { it.isAttached }?.boundsInWindow()
+                                val win = holder.coords?.takeIf { it.isAttached }?.boundsInWindow()
                                 val currentRoot = if (win != null) {
                                     Offset(win.left + change.position.x, win.top + change.position.y)
                                 } else {
                                     change.position
                                 }
-                                currentOnDragStartToHome(currentApp, currentRoot)
+                                holder.onDragStartToHome(holder.app, currentRoot)
                                 break
                             }
                         }
@@ -1481,28 +1591,33 @@ private fun PixelDrawerAppTile(
             }
             .padding(vertical = 6.dp, horizontal = 4.dp),
     ) {
-        Box {
-            AppIcon(
-                app = app,
-                sizeDp = clampedIconSize,
-            )
-            if (hasNotification) {
+        if (hasNotification) {
+            Box {
+                AppIcon(
+                    app = app,
+                    sizeDp = clampedIconSize,
+                )
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = 2.dp, y = (-2).dp)
                         .size(11.dp)
                         .clip(CircleShape)
-                        .background(colorScheme.primary)
-                        .border(1.5.dp, colorScheme.surface, CircleShape),
+                        .background(badgeColor)
+                        .border(1.5.dp, badgeBorderColor, CircleShape),
                 )
             }
+        } else {
+            AppIcon(
+                app = app,
+                sizeDp = clampedIconSize,
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = displayName,
             style = labelStyle,
-            color = colorScheme.onSurface,
+            color = labelColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

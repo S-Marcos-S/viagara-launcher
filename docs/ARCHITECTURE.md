@@ -202,7 +202,7 @@ dev.viagaralauncher
 │   │   ├── BatteryCyclesScreen.kt        Charge/discharge cycle history, temperature, and speed charts
 │   │   └── BatteryStatsScreen.kt         Diagnostic battery screen (consumption charts, wakelocks, temps)
 │   ├── common/
-│   │   ├── AppIcon.kt                    Off-main-thread icon rasterization and byte-bounded LruCache
+│   │   ├── AppIcon.kt                    Off-main-thread icon rasterization, pre-clipped shapes, and byte-bounded LruCache
 │   │   ├── AppMenuDialog.kt              Contextual long-press actions menu (options, info, uninstall)
 │   │   ├── ConfirmUninstallDialog.kt     Confirmation prompt for app uninstallation
 │   │   ├── EditAppDialog.kt              Custom app name and icon picker modal
@@ -233,7 +233,7 @@ dev.viagaralauncher
 │   ├── notification/
 │   │   └── NotificationDetailDialog.kt   Frosted-glass notification dialog with conversation thread history
 │   ├── pixel/
-│   │   ├── PixelAppDrawer.kt             Categorized & alphabetical app drawer with liquid-glass search pill
+│   │   ├── PixelAppDrawer.kt             Row-batched LazyColumn app drawer (warm off-screen, flattened tiles, A-Z scrubber, liquid-glass search pill)
 │   │   ├── PixelAtAGlance.kt             Movable, resizable At a Glance widget with horizontal swipeable Agenda & Media cards
 │   │   ├── PixelFlexibleFolder.kt        Resizable multi-cell home screen folders with live corner drag handles
 │   │   ├── PixelFolderDialog.kt          Expanded Pixel folder popup with drag-out & reorder interactions

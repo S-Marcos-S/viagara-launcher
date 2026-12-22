@@ -337,12 +337,13 @@ fun ViagaraNavHost(
     val listIconPx = with(LocalDensity.current) { iconSizeDp.coerceIn(36, 96).dp.roundToPx() }
     val listIconDensity = LocalDensity.current.density
     val activeRemoteIconTheme = LocalIconConfig.current.remoteIconTheme
+    val activeIconShape = LocalIconConfig.current.iconShape
     val priorityKeys = remember(favoriteKeys, folders, pixelHomeLayout) {
         favoriteKeys.toSet() +
             folders.flatMap { it.apps } +
             pixelHomeLayout.mapNotNull { it.appKey }
     }
-    LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons, activeRemoteIconTheme) {
+    LaunchedEffect(allApps, iconPackPackage, iconOverrides, listIconPx, priorityKeys, themedIcons, activeRemoteIconTheme, activeIconShape) {
         warmIconCache(
             context = context,
             apps = allApps,
@@ -353,6 +354,7 @@ fun ViagaraNavHost(
             themedIcons = themedIcons,
             remoteIconTheme = activeRemoteIconTheme,
             density = listIconDensity,
+            iconShape = activeIconShape,
         )
     }
 
