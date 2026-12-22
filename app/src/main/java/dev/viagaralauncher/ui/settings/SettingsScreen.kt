@@ -198,6 +198,8 @@ fun SettingsScreen(
     onSetPixelGridSize: (PixelGridSize) -> Unit = {},
     pixelShowAtAGlance: Boolean = true,
     onSetPixelShowAtAGlance: (Boolean) -> Unit = {},
+    pixelAtAGlanceStyleName: String = "Pixel Classic",
+    onOpenPixelAtAGlanceStyle: () -> Unit = {},
     pixelShowSearchBar: Boolean = true,
     onSetPixelShowSearchBar: (Boolean) -> Unit = {},
     pixelShowHomeLabels: Boolean = true,
@@ -336,6 +338,14 @@ fun SettingsScreen(
                             checked = pixelShowAtAGlance,
                             onCheckedChange = onSetPixelShowAtAGlance,
                         )
+                        if (pixelShowAtAGlance) {
+                            RowDivider()
+                            NavigationRow(
+                                label = stringResource(R.string.pixel_settings_at_a_glance_style),
+                                detail = pixelAtAGlanceStyleName,
+                                onClick = onOpenPixelAtAGlanceStyle,
+                            )
+                        }
                         RowDivider()
                         SwitchRowWithDetail(
                             label = stringResource(R.string.pixel_settings_search_bar),

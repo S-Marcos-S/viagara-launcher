@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "styles": [
+    {
+      "id": "pixel_classic",
+      "name": "Pixel Classic",
+      "author": "Viagara Team",
+      "description": "Clean sans-serif date with contextual agenda and music below",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/pixel_classic.json",
+      "tags": ["minimal", "classic", "pixel"]
+    },
+    {
+      "id": "editorial_serif",
+      "name": "Editorial Serif",
+      "author": "Viagara Team",
+      "description": "Refined italic serif typography separated by a subtle hairline rule",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/editorial_serif.json",
+      "tags": ["editorial", "serif", "minimal"]
+    },
+    {
+      "id": "swiss_accent",
+      "name": "Swiss Line",
+      "author": "Viagara Team",
+      "description": "Structured minimalist alignment anchored by a vertical accent hairline",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/swiss_accent.json",
+      "tags": ["swiss", "minimal", "accent"]
+    },
+    {
+      "id": "centered_minimal",
+      "name": "Centered Minimal",
+      "author": "Viagara Team",
+      "description": "Balanced centered composition with light uppercase tracking",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/centered_minimal.json",
+      "tags": ["centered", "minimal", "clean"]
+    },
+    {
+      "id": "calendar_split",
+      "name": "Day & Meta",
+      "author": "Viagara Team",
+      "description": "Architectural large day numeral paired with weekday and live info",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/calendar_split.json",
+      "tags": ["split", "architectural", "minimal"]
+    },
+    {
+      "id": "frosted_capsule",
+      "name": "Frosted Capsule",
+      "author": "Viagara Team",
+      "description": "Soft translucent container with delicate border for high legibility",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/frosted_capsule.json",
+      "tags": ["capsule", "glass", "card"]
+    },
+    {
+      "id": "mono_studio",
+      "name": "Mono Studio",
+      "author": "Viagara Team",
+      "description": "Precision monospace date with tracked uppercase letters and line indicator",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/mono_studio.json",
+      "tags": ["monospace", "minimal", "tech"]
+    },
+    {
+      "id": "hairline_frame",
+      "name": "Hairline Frame",
+      "author": "Viagara Team",
+      "description": "Transparent outline card framing date and live updates cleanly",
+      "styleJsonUrl": "https://raw.githubusercontent.com/S-Marcos-S/viagara-launcher/main/at_a_glance/styles/hairline_frame.json",
+      "tags": ["outline", "minimal", "frame"]
+    }
+  ]
+}

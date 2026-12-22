@@ -1,5 +1,5 @@
-### 🚀 Novidades da Versão v0.62.9 (Beta)
+### 🚀 Novidades da Versão v0.62.10 (Beta)
 
-- **At a Glance sem piscar:** Corrigido o piscar periódico durante reprodução de mídia e atualizações de notificações, isolando o estado visual exibido.
-- **At a Glance deslizável:** Deslize para a esquerda ou direita no At a Glance para alternar entre compromissos de hoje da Agenda e a música ativa, com indicadores de página.
-- **At a Glance móvel e redimensionável:** Pressione e arraste (ou use o menu de toque longo) para mover e redimensionar o At a Glance livremente por qualquer célula ou página da tela inicial Pixel.
+- **Estilos do At a Glance via GitHub:** Novo catálogo remoto (`at_a_glance/`) com 8 estilos minimalistas (Pixel Classic, Editorial Serif, Swiss Line, Centered Minimal, Day & Meta, Frosted Capsule, Mono Studio e Hairline Frame), sincronizáveis sem precisar atualizar o app.
+- **Seletor Minimalista com Prévia Interativa:** Nova tela de estilos acessível pelas configurações do modo Pixel ou pelo menu de toque longo no próprio At a Glance, com prévia deslizável ao vivo.
+- **At a Glance Móvel, Redimensionável e Sem Piscar:** Rolagem horizontal entre Agenda e música ativa, posicionamento livre na grade e correção do piscar periódico.

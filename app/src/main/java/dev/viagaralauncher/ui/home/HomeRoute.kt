@@ -58,6 +58,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.viagaralauncher.ViagaraApp
 import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.data.AtAGlanceStyleDefinition
+import dev.viagaralauncher.data.AtAGlanceStyleRepository
 import dev.viagaralauncher.data.ClockStyle
 import dev.viagaralauncher.data.CustomClockStyle
 import dev.viagaralauncher.data.EdgeSide
@@ -142,6 +144,7 @@ fun HomeRoute(
     pixelHomeLayout: List<PixelGridItem> = emptyList(),
     pixelLayoutInitialized: Boolean = false,
     pixelShowAtAGlance: Boolean = true,
+    pixelAtAGlanceStyle: AtAGlanceStyleDefinition = AtAGlanceStyleDefinition.Default,
     pixelShowSearchBar: Boolean = true,
     pixelShowHomeLabels: Boolean = true,
     pixelShowDockLabels: Boolean = false,
@@ -223,6 +226,7 @@ fun HomeRoute(
         }
         dev.viagaralauncher.wallpaper.WallpaperRepository.checkForNewWallpapers(context, this)
         dev.viagaralauncher.clock.ClockRepository.checkForNewClocks(context, this)
+        launch { AtAGlanceStyleRepository.refreshCatalog(context, force = false) }
         dev.viagaralauncher.wallpaper.DailyWallpaperManager.checkAndAdvanceIfNewDay(context, this)
     }
 
@@ -481,6 +485,7 @@ fun HomeRoute(
                 nameOverrides = nameOverrides,
                 notificationsByPackage = notificationsByPackage,
                 showAtAGlance = pixelShowAtAGlance,
+                atAGlanceStyle = pixelAtAGlanceStyle,
                 showSearchBar = pixelShowSearchBar,
                 showHomeLabels = pixelShowHomeLabels,
                 showDockLabels = pixelShowDockLabels,
@@ -515,6 +520,7 @@ fun HomeRoute(
                 },
                 onRemoveWidget = { wid -> widgetActions.onRemoveWidget(wid) },
                 onDisableAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(false) } },
+                onOpenAtAGlanceStyle = { onNavigate("settings/at_a_glance_style") },
                 onOpenAgenda = { showAgendaSheet = !showAgendaSheet },
                 onOpenSearch = { onNavigate("search") },
                 onOpenSettings = { onNavigate("settings") },

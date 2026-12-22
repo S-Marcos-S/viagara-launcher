@@ -136,6 +136,7 @@ import androidx.compose.ui.zIndex
 import dev.viagaralauncher.R
 import dev.viagaralauncher.ViagaraApp
 import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.data.AtAGlanceStyleDefinition
 import dev.viagaralauncher.data.Folder
 import dev.viagaralauncher.data.LauncherThemeObject
 import dev.viagaralauncher.data.PixelGridItem
@@ -275,6 +276,7 @@ fun PixelHomeScreen(
     nameOverrides: Map<String, String>,
     notificationsByPackage: Map<String, List<AppNotificationItem>>,
     showAtAGlance: Boolean,
+    atAGlanceStyle: AtAGlanceStyleDefinition = AtAGlanceStyleDefinition.Default,
     showSearchBar: Boolean,
     showHomeLabels: Boolean,
     showDockLabels: Boolean,
@@ -311,6 +313,7 @@ fun PixelHomeScreen(
     },
     onRemoveWidget: (Int) -> Unit,
     onDisableAtAGlance: () -> Unit = {},
+    onOpenAtAGlanceStyle: () -> Unit = {},
     onOpenAgenda: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1557,6 +1560,7 @@ fun PixelHomeScreen(
                                         contentColor = contentColor,
                                         nowPlayingEnabled = nowPlayingEnabled,
                                         onOpenAgenda = onOpenAgenda,
+                                        style = atAGlanceStyle,
                                         hapticsEnabled = hapticsEnabled,
                                     )
                                 }
@@ -1863,6 +1867,7 @@ fun PixelHomeScreen(
                                                             contentColor = contentColor,
                                                             nowPlayingEnabled = nowPlayingEnabled,
                                                             onOpenAgenda = onOpenAgenda,
+                                                            style = atAGlanceStyle,
                                                             hapticsEnabled = hapticsEnabled,
                                                             isResizing = isBeingResized,
                                                             onHoldingChanged = { isHoldingAnyTile = it },
@@ -2770,6 +2775,7 @@ fun PixelHomeScreen(
                                 contentColor = contentColor,
                                 nowPlayingEnabled = nowPlayingEnabled,
                                 onOpenAgenda = {},
+                                style = atAGlanceStyle,
                                 hapticsEnabled = false,
                                 isPreviewGhost = true,
                             )
@@ -2921,6 +2927,10 @@ fun PixelHomeScreen(
                 PixelItemType.AT_A_GLANCE -> {
                     ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
                         PixelAtAGlanceMenuDialog(
+                            onOpenStyle = {
+                                menuForItem = null
+                                onOpenAtAGlanceStyle()
+                            },
                             onResize = {
                                 menuForItem = null
                                 resizingWidgetId = item.id
@@ -3517,6 +3527,7 @@ private fun PixelWidgetMenuDialog(
 
 @Composable
 private fun PixelAtAGlanceMenuDialog(
+    onOpenStyle: () -> Unit,
     onResize: () -> Unit,
     onMove: () -> Unit,
     onOpenAgenda: () -> Unit,
@@ -3529,6 +3540,11 @@ private fun PixelAtAGlanceMenuDialog(
         title = { Text(stringResource(R.string.pixel_at_a_glance_options)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButtonRow(
+                    icon = Icons.Filled.Tune,
+                    label = stringResource(R.string.pixel_at_a_glance_style),
+                    onClick = onOpenStyle,
+                )
                 TextButtonRow(
                     icon = Icons.Filled.OpenInFull,
                     label = stringResource(R.string.pixel_at_a_glance_resize),

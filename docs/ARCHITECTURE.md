@@ -145,6 +145,8 @@ dev.viagaralauncher
 ├── data/
 │   ├── AppInfo.kt                        Component name + label; flattened key representation
 │   ├── AppRepository.kt                  PackageManager querying, launch intents, package change receivers
+│   ├── AtAGlanceStyleModels.kt           Declarative schemas for GitHub-hosted minimalist At a Glance styles
+│   ├── AtAGlanceStyleRepository.kt       GitHub-hosted At a Glance catalog sync, offline mirror, and cache management
 │   ├── CustomClockStyle.kt               Custom user clock styling data structures
 │   ├── DailyQuoteManager.kt              Daily inspirational quote loader and local caching
 │   ├── Folder.kt                         Folder data model + JSON persistence + tokenized favorites
@@ -243,6 +245,7 @@ dev.viagaralauncher
 │   │   ├── SearchRepository.kt           Multi-source async search provider
 │   │   └── SearchScreen.kt               Universal search interface with instantaneous indexing
 │   ├── settings/
+│   │   ├── AtAGlanceStylePickerScreen.kt Minimalist interactive live picker for GitHub-hosted At a Glance styles
 │   │   ├── BackupSettingsScreen.kt       Export/import backup file management
 │   │   ├── ClockStyleEditorScreen.kt     Live interactive clock customizer
 │   │   ├── ClockStylePickerScreen.kt     Visual picker for clock presets

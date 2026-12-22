@@ -204,6 +204,7 @@ class Prefs(private val context: Context) {
         val PIXEL_HOME_LAYOUT = stringPreferencesKey("pixel_home_layout")
         val PIXEL_LAYOUT_INITIALIZED = booleanPreferencesKey("pixel_layout_initialized")
         val PIXEL_SHOW_AT_A_GLANCE = booleanPreferencesKey("pixel_show_at_a_glance")
+        val PIXEL_AT_A_GLANCE_STYLE_ID = stringPreferencesKey("pixel_at_a_glance_style_id")
         val PIXEL_SHOW_SEARCH_BAR = booleanPreferencesKey("pixel_show_search_bar")
         val PIXEL_SHOW_HOME_LABELS = booleanPreferencesKey("pixel_show_home_labels")
         val PIXEL_SHOW_DOCK_LABELS = booleanPreferencesKey("pixel_show_dock_labels")
@@ -419,6 +420,9 @@ class Prefs(private val context: Context) {
     }.distinctUntilChanged()
     val pixelShowAtAGlance: Flow<Boolean> = data.map {
         it[Keys.PIXEL_SHOW_AT_A_GLANCE] ?: true
+    }.distinctUntilChanged()
+    val pixelAtAGlanceStyleId: Flow<String?> = data.map {
+        it[Keys.PIXEL_AT_A_GLANCE_STYLE_ID]?.takeIf { s -> s.isNotBlank() }
     }.distinctUntilChanged()
     val pixelShowSearchBar: Flow<Boolean> = data.map {
         it[Keys.PIXEL_SHOW_SEARCH_BAR] ?: true
@@ -1095,6 +1099,16 @@ class Prefs(private val context: Context) {
                 val withGlance = PixelLayoutEngine.ensureAtAGlanceItem(current, grid.cols, grid.rows, enabled)
                 val reconciled = PixelLayoutEngine.reconcileLayout(withGlance, grid.cols, grid.rows, enabled)
                 pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(reconciled)
+            }
+        }
+    }
+
+    suspend fun setPixelAtAGlanceStyleId(styleId: String?) {
+        context.dataStore.edit { pref ->
+            if (styleId.isNullOrBlank()) {
+                pref.remove(Keys.PIXEL_AT_A_GLANCE_STYLE_ID)
+            } else {
+                pref[Keys.PIXEL_AT_A_GLANCE_STYLE_ID] = styleId.trim()
             }
         }
     }

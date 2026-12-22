@@ -45,6 +45,7 @@ import dev.viagaralauncher.ui.search.SearchScreen
 import dev.viagaralauncher.ui.settings.SearchSettingsScreen
 import dev.viagaralauncher.data.AppFont
 import dev.viagaralauncher.data.AppInfo
+import dev.viagaralauncher.data.AtAGlanceStyleRepository
 import dev.viagaralauncher.data.ClockStyle
 import dev.viagaralauncher.data.EdgeSide
 import dev.viagaralauncher.data.Folder
@@ -71,6 +72,7 @@ import dev.viagaralauncher.backup.BackupManager
 import dev.viagaralauncher.ui.home.FavoriteEntry
 import dev.viagaralauncher.ui.home.HomeRoute
 import dev.viagaralauncher.ui.home.HomeSettings
+import dev.viagaralauncher.ui.settings.AtAGlanceStylePickerScreen
 import dev.viagaralauncher.ui.settings.BackupSettingsScreen
 import dev.viagaralauncher.ui.settings.ClockStylePickerScreen
 import dev.viagaralauncher.ui.settings.DynamicButtonSettingsScreen
@@ -280,6 +282,12 @@ fun ViagaraNavHost(
     val pixelGridSize by app.prefs.pixelGridSize.collectAsState(initial = PixelGridSize.GRID_4X5)
     val pixelLayoutInitialized by app.prefs.pixelLayoutInitialized.collectAsState(initial = false)
     val pixelShowAtAGlance by app.prefs.pixelShowAtAGlance.collectAsState(initial = true)
+    val pixelAtAGlanceStyleId by app.prefs.pixelAtAGlanceStyleId.collectAsState(initial = null)
+    remember { AtAGlanceStyleRepository.ensureLocalLoaded(context); true }
+    val atAGlanceStyles by AtAGlanceStyleRepository.styles.collectAsState()
+    val activeAtAGlanceStyle = remember(pixelAtAGlanceStyleId, atAGlanceStyles) {
+        AtAGlanceStyleRepository.resolveStyle(pixelAtAGlanceStyleId, atAGlanceStyles)
+    }
     val pixelShowSearchBar by app.prefs.pixelShowSearchBar.collectAsState(initial = true)
     val pixelShowHomeLabels by app.prefs.pixelShowHomeLabels.collectAsState(initial = true)
     val pixelShowDockLabels by app.prefs.pixelShowDockLabels.collectAsState(initial = false)
@@ -539,6 +547,7 @@ fun ViagaraNavHost(
                 pixelHomeLayout = pixelHomeLayout,
                 pixelLayoutInitialized = pixelLayoutInitialized,
                 pixelShowAtAGlance = pixelShowAtAGlance,
+                pixelAtAGlanceStyle = activeAtAGlanceStyle,
                 pixelShowSearchBar = pixelShowSearchBar,
                 pixelShowHomeLabels = pixelShowHomeLabels,
                 pixelShowDockLabels = pixelShowDockLabels,
@@ -654,6 +663,8 @@ fun ViagaraNavHost(
                 onSetPixelShowSuggestedApps = { scope.launch { app.prefs.setPixelShowSuggestedApps(it) } },
                 pixelSwipeDownShade = pixelSwipeDownShade,
                 onSetPixelSwipeDownShade = { scope.launch { app.prefs.setPixelSwipeDownShade(it) } },
+                pixelAtAGlanceStyleName = activeAtAGlanceStyle.name,
+                onOpenPixelAtAGlanceStyle = { navController.navigate("settings/at_a_glance_style") },
                 pixelDrawerLiquidGlass = pixelDrawerLiquidGlass,
                 onSetPixelDrawerLiquidGlass = { scope.launch { app.prefs.setPixelDrawerLiquidGlass(it) } },
                 onResetPixelLayout = {
@@ -749,6 +760,17 @@ fun ViagaraNavHost(
                         app.prefs.removeFavorite(appInfo.key)
                         app.prefs.addFavorite(folderToken(folder.id))
                     }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/at_a_glance_style") {
+            AtAGlanceStylePickerScreen(
+                selectedStyleId = pixelAtAGlanceStyleId,
+                hapticsEnabled = hapticsEnabled,
+                onSelectStyle = { styleId ->
+                    scope.launch { app.prefs.setPixelAtAGlanceStyleId(styleId) }
                 },
                 onBack = { navController.popBackStack() },
             )

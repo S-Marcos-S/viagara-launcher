@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.viagaralauncher.ui.pixel
 
+import android.graphics.Color as AndroidColor
 import android.text.format.DateFormat
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -8,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -24,8 +26,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.MusicNote
@@ -62,7 +66,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +77,7 @@ import dev.viagaralauncher.R
 import dev.viagaralauncher.agenda.AgendaActivity
 import dev.viagaralauncher.agenda.AgendaRecurrenceService
 import dev.viagaralauncher.agenda.AgendaRepository
+import dev.viagaralauncher.data.AtAGlanceStyleDefinition
 import dev.viagaralauncher.media.NowPlayingBus
 import dev.viagaralauncher.media.openNowPlayingApp
 import dev.viagaralauncher.service.HapticUtil
@@ -168,10 +176,57 @@ internal fun buildAtAGlancePages(
     }
 }
 
+private fun resolveFontWeight(name: String): FontWeight = when (name.lowercase()) {
+    "thin" -> FontWeight.Thin
+    "light" -> FontWeight.Light
+    "normal" -> FontWeight.Normal
+    "medium" -> FontWeight.Medium
+    "semibold" -> FontWeight.SemiBold
+    "bold" -> FontWeight.Bold
+    else -> FontWeight.Medium
+}
+
+private fun resolveFontFamily(name: String): FontFamily = when (name.lowercase()) {
+    "serif" -> FontFamily.Serif
+    "sans_serif" -> FontFamily.SansSerif
+    "monospace" -> FontFamily.Monospace
+    else -> FontFamily.Default
+}
+
+private fun resolveFontStyle(name: String): FontStyle = when (name.lowercase()) {
+    "italic" -> FontStyle.Italic
+    else -> FontStyle.Normal
+}
+
+private fun parseOptionalColor(hex: String?): Color? {
+    if (hex.isNullOrBlank()) return null
+    return runCatching { Color(AndroidColor.parseColor(hex)) }.getOrNull()
+}
+
+private fun formatAtAGlanceDate(
+    currentDate: LocalDate,
+    patternSkeleton: String,
+    uppercase: Boolean,
+    locale: Locale,
+): String {
+    val pattern = runCatching {
+        DateFormat.getBestDateTimePattern(locale, patternSkeleton)
+    }.getOrDefault("EEE, MMM d")
+    val date = Date.from(currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant())
+    val formatted = DateFormat.format(pattern, date).toString().trim()
+    return if (uppercase) {
+        formatted.uppercase(locale)
+    } else {
+        formatted.replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(locale) else it.toString()
+        }
+    }
+}
+
 /**
  * Pixel-style movable "At a Glance" widget displaying the localized date and a horizontally
  * swipeable strip of available contextual info (upcoming Viagara Agenda events and active
- * Now Playing media).
+ * Now Playing media), styled via GitHub-hosted [AtAGlanceStyleDefinition] descriptors.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -180,6 +235,7 @@ fun PixelAtAGlance(
     nowPlayingEnabled: Boolean,
     onOpenAgenda: () -> Unit,
     modifier: Modifier = Modifier,
+    style: AtAGlanceStyleDefinition = AtAGlanceStyleDefinition.Default,
     hapticsEnabled: Boolean = true,
     isResizing: Boolean = false,
     isPreviewGhost: Boolean = false,
@@ -207,15 +263,6 @@ fun PixelAtAGlance(
             currentDate = LocalDate.now()
             currentTime = LocalTime.now()
             delay(30_000L)
-        }
-    }
-
-    val locale = remember { Locale.getDefault() }
-    val formattedDate = remember(currentDate, locale) {
-        val pattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
-        val date = Date.from(currentDate.atStartOfDay(ZoneId.systemDefault()).toInstant())
-        DateFormat.format(pattern, date).toString().replaceFirstChar {
-            if (it.isLowerCase()) it.titlecase(locale) else it.toString()
         }
     }
 
@@ -267,15 +314,6 @@ fun PixelAtAGlance(
                 HapticUtil.tick(view, hapticsEnabled)
             }
         }
-    }
-
-    val textShadow = remember(contentColor) {
-        val darkText = (contentColor.red * 0.299f + contentColor.green * 0.587f + contentColor.blue * 0.114f) < 0.5f
-        Shadow(
-            color = if (darkText) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
-            offset = Offset(0f, 1.5f),
-            blurRadius = 4f,
-        )
     }
 
     var rootBounds by remember { mutableStateOf(Rect.Zero) }
@@ -392,168 +430,529 @@ fun PixelAtAGlance(
             .graphicsLayer {
                 scaleX = holdScale
                 scaleY = holdScale
-            }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        contentAlignment = Alignment.CenterStart,
+            },
+        contentAlignment = when (style.alignment) {
+            "center" -> Alignment.Center
+            "end" -> Alignment.CenterEnd
+            else -> Alignment.CenterStart
+        },
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = formattedDate,
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = (-0.3).sp,
-                    shadow = textShadow,
-                ),
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.onGloballyPositioned { coords ->
-                    dateBottomInWindow = coords.boundsInWindow().bottom
-                },
+        AtAGlanceStyledBody(
+            style = style,
+            currentDate = currentDate,
+            pages = pages,
+            pagerState = pagerState,
+            contentColor = contentColor,
+            userScrollEnabled = !isPreviewGhost && !isResizing && !isHolding && pages.size > 1,
+            interactiveIndicators = !isPreviewGhost && !isResizing,
+            onDateBottomPositioned = { dateBottomInWindow = it },
+            onAdvancePage = {
+                val nextPage = (pagerState.currentPage + 1) % pages.size
+                scope.launch { pagerState.animateScrollToPage(nextPage) }
+            },
+        )
+    }
+}
+
+/**
+ * Reusable live preview renderer for [AtAGlanceStyleDefinition] inside the Style Picker screen,
+ * rendering sample localized date, Agenda event, and Now Playing cards with full interactive swipe.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun PixelAtAGlanceStylePreview(
+    style: AtAGlanceStyleDefinition,
+    contentColor: Color,
+    sampleEventTitle: String,
+    sampleMediaTitle: String,
+    sampleMediaArtist: String,
+    interactive: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val today = remember { LocalDate.now() }
+    val samplePages = remember(sampleEventTitle, sampleMediaTitle, sampleMediaArtist) {
+        listOf(
+            AtAGlancePage.Event(
+                id = "preview_event",
+                title = sampleEventTitle,
+                timeText = "14:00",
+                isAllDay = false,
+            ),
+            AtAGlancePage.Media(
+                title = sampleMediaTitle,
+                artist = sampleMediaArtist,
+                isPlaying = true,
+            ),
+        )
+    }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { samplePages.size })
+
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = when (style.alignment) {
+            "center" -> Alignment.Center
+            "end" -> Alignment.CenterEnd
+            else -> Alignment.CenterStart
+        },
+    ) {
+        AtAGlanceStyledBody(
+            style = style,
+            currentDate = today,
+            pages = samplePages,
+            pagerState = pagerState,
+            contentColor = contentColor,
+            userScrollEnabled = interactive,
+            interactiveIndicators = interactive,
+            onDateBottomPositioned = {},
+            onAdvancePage = {
+                if (interactive) {
+                    val nextPage = (pagerState.currentPage + 1) % samplePages.size
+                    scope.launch { pagerState.animateScrollToPage(nextPage) }
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AtAGlanceStyledBody(
+    style: AtAGlanceStyleDefinition,
+    currentDate: LocalDate,
+    pages: List<AtAGlancePage>,
+    pagerState: PagerState,
+    contentColor: Color,
+    userScrollEnabled: Boolean,
+    interactiveIndicators: Boolean,
+    onDateBottomPositioned: (Float) -> Unit,
+    onAdvancePage: () -> Unit,
+) {
+    val locale = remember { Locale.getDefault() }
+    val formattedDate = remember(currentDate, style.datePattern, style.dateUppercase, locale) {
+        formatAtAGlanceDate(
+            currentDate = currentDate,
+            patternSkeleton = style.datePattern,
+            uppercase = style.dateUppercase,
+            locale = locale,
+        )
+    }
+
+    val resolvedDateColor = remember(style.dateColorHex, contentColor) {
+        parseOptionalColor(style.dateColorHex) ?: contentColor
+    }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val resolvedAccentColor = remember(style.accentColorHex, contentColor, primaryColor) {
+        parseOptionalColor(style.accentColorHex) ?: contentColor.copy(alpha = 0.85f)
+    }
+
+    val darkText = remember(contentColor) {
+        (contentColor.red * 0.299f + contentColor.green * 0.587f + contentColor.blue * 0.114f) < 0.5f
+    }
+    val hasContainer = style.containerSurface != "none"
+    val textShadow = remember(contentColor, darkText, hasContainer) {
+        if (hasContainer) {
+            null
+        } else {
+            Shadow(
+                color = if (darkText) Color.White.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.45f),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 4f,
             )
+        }
+    }
 
-            Spacer(modifier = Modifier.height(4.dp))
+    val dateWeight = remember(style.dateFontWeight) { resolveFontWeight(style.dateFontWeight) }
+    val dateFamily = remember(style.dateFontFamily) { resolveFontFamily(style.dateFontFamily) }
+    val dateFontStyle = remember(style.dateFontStyle) { resolveFontStyle(style.dateFontStyle) }
+    val subtitleWeight = remember(style.subtitleFontWeight) { resolveFontWeight(style.subtitleFontWeight) }
+    val subtitleFamily = remember(style.subtitleFontFamily) { resolveFontFamily(style.subtitleFontFamily) }
 
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                userScrollEnabled = !isPreviewGhost && !isResizing && !isHolding && pages.size > 1,
-                key = { idx -> pages.getOrNull(idx)?.key ?: idx },
+    val horizontalAlign = when (style.alignment) {
+        "center" -> Alignment.CenterHorizontally
+        "end" -> Alignment.End
+        else -> Alignment.Start
+    }
+    val rowArrangement = when (style.alignment) {
+        "center" -> Arrangement.Center
+        "end" -> Arrangement.End
+        else -> Arrangement.Start
+    }
+    val textAlign = when (style.alignment) {
+        "center" -> TextAlign.Center
+        "end" -> TextAlign.End
+        else -> TextAlign.Start
+    }
+
+    val containerShape = RoundedCornerShape(style.containerCornerDp.dp)
+    val surfaceModifier = when (style.containerSurface) {
+        "frosted_pill", "minimal_tint" -> {
+            val bgBase = if (darkText) Color.White else Color.Black
+            Modifier
+                .clip(containerShape)
+                .background(bgBase.copy(alpha = style.containerAlpha))
+                .border(0.8.dp, contentColor.copy(alpha = style.containerBorderAlpha), containerShape)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        }
+
+        "outline_card" -> {
+            val bgBase = if (darkText) Color.White else Color.Black
+            Modifier
+                .clip(containerShape)
+                .background(bgBase.copy(alpha = style.containerAlpha))
+                .border(1.dp, contentColor.copy(alpha = style.containerBorderAlpha), containerShape)
+                .padding(horizontal = 14.dp, vertical = 9.dp)
+        }
+
+        else -> Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+    }
+
+    val contentBlock: @Composable () -> Unit = {
+        if (style.layout == "split_date") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
-            ) { pageIdx ->
-                when (val page = pages.getOrNull(pageIdx) ?: AtAGlancePage.Idle) {
-                    is AtAGlancePage.Event -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarToday,
-                                contentDescription = null,
-                                tint = contentColor.copy(alpha = 0.85f),
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            val label = buildString {
-                                if (page.timeText != null) {
-                                    append(page.timeText)
-                                    append(" • ")
-                                }
-                                append(page.title)
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    shadow = textShadow,
-                                ),
-                                color = contentColor.copy(alpha = 0.9f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    is AtAGlancePage.Media -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = if (page.isPlaying) Icons.Rounded.MusicNote else Icons.Rounded.Pause,
-                                contentDescription = null,
-                                tint = contentColor.copy(alpha = if (page.isPlaying) 0.88f else 0.72f),
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            val trackLabel = when {
-                                page.title.isNotEmpty() && page.artist.isNotEmpty() -> "${page.title} • ${page.artist}"
-                                page.title.isNotEmpty() -> page.title
-                                else -> page.artist
-                            }
-                            Text(
-                                text = trackLabel,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    shadow = textShadow,
-                                ),
-                                color = contentColor.copy(alpha = if (page.isPlaying) 0.92f else 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    AtAGlancePage.Idle -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarToday,
-                                contentDescription = null,
-                                tint = contentColor.copy(alpha = 0.65f),
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.pixel_at_a_glance_empty),
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 13.sp,
-                                    shadow = textShadow,
-                                ),
-                                color = contentColor.copy(alpha = 0.72f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+            ) {
+                Text(
+                    text = "%02d".format(currentDate.dayOfMonth),
+                    style = MaterialTheme.typography.headlineLarge.copy(
+                        fontSize = style.dateFontSizeSp.sp,
+                        fontWeight = dateWeight,
+                        fontFamily = dateFamily,
+                        fontStyle = dateFontStyle,
+                        letterSpacing = style.dateLetterSpacingSp.sp,
+                        shadow = textShadow,
+                    ),
+                    color = resolvedDateColor,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(32.dp)
+                        .background(resolvedAccentColor.copy(alpha = 0.35f)),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = formattedDate,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = dateFamily,
+                            letterSpacing = 1.0.sp,
+                            shadow = textShadow,
+                        ),
+                        color = resolvedDateColor.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            onDateBottomPositioned(coords.boundsInWindow().bottom)
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(style.spacingDp.dp))
+                    AtAGlanceSubtitlePager(
+                        pages = pages,
+                        pagerState = pagerState,
+                        style = style,
+                        contentColor = contentColor,
+                        subtitleWeight = subtitleWeight,
+                        subtitleFamily = subtitleFamily,
+                        textShadow = textShadow,
+                        rowArrangement = Arrangement.Start,
+                        textAlign = TextAlign.Start,
+                        userScrollEnabled = userScrollEnabled,
+                    )
+                    if (pages.size > 1) {
+                        Spacer(modifier = Modifier.height(5.dp))
+                        AtAGlancePageIndicators(
+                            count = pages.size,
+                            currentPage = pagerState.currentPage,
+                            indicatorStyle = style.indicatorStyle,
+                            color = resolvedAccentColor,
+                            interactive = interactiveIndicators,
+                            onAdvancePage = onAdvancePage,
+                        )
                     }
                 }
             }
-
-            if (pages.size > 1) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = !isPreviewGhost && !isResizing,
-                        onClick = {
-                            val nextPage = (pagerState.currentPage + 1) % pages.size
-                            scope.launch { pagerState.animateScrollToPage(nextPage) }
-                        },
-                    ),
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (style.showAccentBar) {
+                    Box(
+                        modifier = Modifier
+                            .width(style.accentBarWidthDp.dp)
+                            .height(40.dp)
+                            .clip(CircleShape)
+                            .background(resolvedAccentColor),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = horizontalAlign,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    repeat(pages.size) { idx ->
-                        val isActive = pagerState.currentPage == idx
-                        val pillWidth by animateDpAsState(
-                            targetValue = if (isActive) 14.dp else 5.dp,
-                            animationSpec = spring(
-                                dampingRatio = 0.78f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            label = "atAGlanceDotWidth",
-                        )
+                    Text(
+                        text = formattedDate,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = style.dateFontSizeSp.sp,
+                            fontWeight = dateWeight,
+                            fontFamily = dateFamily,
+                            fontStyle = dateFontStyle,
+                            letterSpacing = style.dateLetterSpacingSp.sp,
+                            shadow = textShadow,
+                        ),
+                        color = resolvedDateColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = textAlign,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                onDateBottomPositioned(coords.boundsInWindow().bottom)
+                            },
+                    )
+
+                    if (style.showDivider) {
+                        Spacer(modifier = Modifier.height(style.spacingDp.dp))
                         Box(
                             modifier = Modifier
-                                .width(pillWidth)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    contentColor.copy(alpha = if (isActive) 0.9f else 0.35f),
-                                ),
+                                .fillMaxWidth(0.28f)
+                                .height(1.dp)
+                                .background(resolvedAccentColor.copy(alpha = 0.42f)),
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(style.spacingDp.dp))
+
+                    AtAGlanceSubtitlePager(
+                        pages = pages,
+                        pagerState = pagerState,
+                        style = style,
+                        contentColor = contentColor,
+                        subtitleWeight = subtitleWeight,
+                        subtitleFamily = subtitleFamily,
+                        textShadow = textShadow,
+                        rowArrangement = rowArrangement,
+                        textAlign = textAlign,
+                        userScrollEnabled = userScrollEnabled,
+                    )
+
+                    if (pages.size > 1) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        AtAGlancePageIndicators(
+                            count = pages.size,
+                            currentPage = pagerState.currentPage,
+                            indicatorStyle = style.indicatorStyle,
+                            color = resolvedAccentColor,
+                            interactive = interactiveIndicators,
+                            onAdvancePage = onAdvancePage,
                         )
                     }
                 }
             }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(surfaceModifier),
+    ) {
+        contentBlock()
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AtAGlanceSubtitlePager(
+    pages: List<AtAGlancePage>,
+    pagerState: PagerState,
+    style: AtAGlanceStyleDefinition,
+    contentColor: Color,
+    subtitleWeight: FontWeight,
+    subtitleFamily: FontFamily,
+    textShadow: Shadow?,
+    rowArrangement: Arrangement.Horizontal,
+    textAlign: TextAlign,
+    userScrollEnabled: Boolean,
+) {
+    HorizontalPager(
+        state = pagerState,
+        beyondViewportPageCount = 1,
+        userScrollEnabled = userScrollEnabled,
+        key = { idx -> pages.getOrNull(idx)?.key ?: idx },
+        modifier = Modifier.fillMaxWidth(),
+    ) { pageIdx ->
+        when (val page = pages.getOrNull(pageIdx) ?: AtAGlancePage.Idle) {
+            is AtAGlancePage.Event -> {
+                Row(
+                    horizontalArrangement = rowArrangement,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (style.showSubtitleIcon) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = (style.subtitleOpacity - 0.05f).coerceIn(0.4f, 1f)),
+                            modifier = Modifier.size(13.5.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    val label = buildString {
+                        if (page.timeText != null) {
+                            append(page.timeText)
+                            append(" • ")
+                        }
+                        append(page.title)
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = style.subtitleFontSizeSp.sp,
+                            fontWeight = subtitleWeight,
+                            fontFamily = subtitleFamily,
+                            letterSpacing = style.subtitleLetterSpacingSp.sp,
+                            shadow = textShadow,
+                        ),
+                        color = contentColor.copy(alpha = style.subtitleOpacity),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = textAlign,
+                    )
+                }
+            }
+
+            is AtAGlancePage.Media -> {
+                Row(
+                    horizontalArrangement = rowArrangement,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (style.showSubtitleIcon) {
+                        Icon(
+                            imageVector = if (page.isPlaying) Icons.Rounded.MusicNote else Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = contentColor.copy(
+                                alpha = if (page.isPlaying) style.subtitleOpacity else (style.subtitleOpacity * 0.78f),
+                            ),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    val trackLabel = when {
+                        page.title.isNotEmpty() && page.artist.isNotEmpty() -> "${page.title} • ${page.artist}"
+                        page.title.isNotEmpty() -> page.title
+                        else -> page.artist
+                    }
+                    Text(
+                        text = trackLabel,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = style.subtitleFontSizeSp.sp,
+                            fontWeight = subtitleWeight,
+                            fontFamily = subtitleFamily,
+                            letterSpacing = style.subtitleLetterSpacingSp.sp,
+                            shadow = textShadow,
+                        ),
+                        color = contentColor.copy(
+                            alpha = if (page.isPlaying) style.subtitleOpacity else (style.subtitleOpacity * 0.82f),
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = textAlign,
+                    )
+                }
+            }
+
+            AtAGlancePage.Idle -> {
+                Row(
+                    horizontalArrangement = rowArrangement,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (style.showSubtitleIcon) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = 0.65f),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = stringResource(R.string.pixel_at_a_glance_empty),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = (style.subtitleFontSizeSp - 0.5f).coerceAtLeast(11.5f).sp,
+                            fontFamily = subtitleFamily,
+                            letterSpacing = style.subtitleLetterSpacingSp.sp,
+                            shadow = textShadow,
+                        ),
+                        color = contentColor.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = textAlign,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AtAGlancePageIndicators(
+    count: Int,
+    currentPage: Int,
+    indicatorStyle: String,
+    color: Color,
+    interactive: Boolean,
+    onAdvancePage: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(if (indicatorStyle == "line") 4.dp else 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            enabled = interactive,
+            onClick = onAdvancePage,
+        ),
+    ) {
+        repeat(count) { idx ->
+            val isActive = currentPage == idx
+            val targetWidth = when (indicatorStyle) {
+                "dots" -> if (isActive) 5.dp else 4.dp
+                "line" -> if (isActive) 16.dp else 8.dp
+                else -> if (isActive) 14.dp else 5.dp
+            }
+            val height = when (indicatorStyle) {
+                "dots" -> if (isActive) 5.dp else 4.dp
+                "line" -> 2.dp
+                else -> 4.dp
+            }
+            val animWidth by animateDpAsState(
+                targetValue = targetWidth,
+                animationSpec = spring(
+                    dampingRatio = 0.78f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "atAGlanceIndicatorWidth",
+            )
+            Box(
+                modifier = Modifier
+                    .width(animWidth)
+                    .height(height)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = if (isActive) 0.92f else 0.32f)),
+            )
         }
     }
 }
