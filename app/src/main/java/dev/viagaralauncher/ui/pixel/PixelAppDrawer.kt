@@ -55,6 +55,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -280,22 +281,33 @@ fun PixelAppDrawer(
     val nestedScrollConnection = remember(viewportHeightPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && pullingDrawerDown) {
-                    if (available.y < 0f) {
-                        val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
-                        val maxUpPx = currentClosedFractionProvider() * vh
-                        if (maxUpPx <= 0.5f) {
-                            pullingDrawerDown = false
-                            return Offset.Zero
-                        }
-                        if (-available.y >= maxUpPx) {
-                            onDragFractionDeltaPx(-maxUpPx)
-                            pullingDrawerDown = false
-                            return Offset(0f, -maxUpPx)
-                        }
+                if (source == NestedScrollSource.UserInput) {
+                    // Intercept downward pull at the top BEFORE Android 12+ stretch OverscrollEffect
+                    // absorbs it, so closing the drawer from the top always works on the very first pull.
+                    if (!pullingDrawerDown &&
+                        gestureStartedAtTop &&
+                        available.y > 0f &&
+                        !listState.canScrollBackward
+                    ) {
+                        pullingDrawerDown = true
                     }
-                    onDragFractionDeltaPx(available.y)
-                    return Offset(0f, available.y)
+                    if (pullingDrawerDown) {
+                        if (available.y < 0f) {
+                            val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
+                            val maxUpPx = currentClosedFractionProvider() * vh
+                            if (maxUpPx <= 0.5f) {
+                                pullingDrawerDown = false
+                                return Offset.Zero
+                            }
+                            if (-available.y >= maxUpPx) {
+                                onDragFractionDeltaPx(-maxUpPx)
+                                pullingDrawerDown = false
+                                return Offset(0f, -maxUpPx)
+                            }
+                        }
+                        onDragFractionDeltaPx(available.y)
+                        return Offset(0f, available.y)
+                    }
                 }
                 return Offset.Zero
             }
@@ -305,16 +317,15 @@ fun PixelAppDrawer(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                // Once the list itself scrolls during this gesture, require lifting and starting
-                // a second swipe at the top before closing the drawer.
-                if (consumed.y != 0f) {
+                // Only disable top-close for this gesture when user intentionally scrolled down
+                // into the app list (ignore minor 1-2px thumb wobble).
+                if (consumed.y < -8f) {
                     gestureStartedAtTop = false
                 }
                 if (gestureStartedAtTop &&
                     available.y > 0f &&
                     source == NestedScrollSource.UserInput &&
-                    listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset == 0
+                    !listState.canScrollBackward
                 ) {
                     pullingDrawerDown = true
                     onDragFractionDeltaPx(available.y)
@@ -327,15 +338,15 @@ fun PixelAppDrawer(
                 gestureStartedAtTop = false
                 val cf = currentClosedFractionProvider()
                 // Only hijack fling when actively pulling the drawer closed; never swallow a
-                // normal grid scroll fling right after opening while the open spring settles.
+                // normal list scroll fling right after opening while the open spring settles.
                 if (pullingDrawerDown || (cf > 0.04f && available.y > 0f)) {
                     pullingDrawerDown = false
                     val vh = viewportHeightPx.toFloat().coerceAtLeast(1f)
                     val velFrac = available.y / vh
                     val shouldClose = when {
-                        available.y > 550f -> true
-                        available.y < -550f -> false
-                        else -> cf > 0.22f
+                        available.y > 350f -> true
+                        available.y < -350f -> false
+                        else -> cf > 0.14f
                     }
                     onSettleDrawer(!shouldClose, velFrac)
                     return available
@@ -655,6 +666,12 @@ fun PixelAppDrawer(
                             val clampedIconSize = iconSizeDp.coerceIn(36, 96)
                             val tileDragThresholdPx = with(density) { 14.dp.toPx() }
                             val tileLabelColor = drawerColorScheme.onSurface
+                            val tileMergedLabelStyle = remember(tileLabelStyle, tileLabelColor) {
+                                tileLabelStyle.copy(
+                                    color = tileLabelColor,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
                             val tileBadgeColor = drawerColorScheme.primary
                             val tileBadgeBorderColor = drawerColorScheme.surface
                             val isScrollingOrBusy = remember(listState, pagerState, processesAvailable) {
@@ -680,8 +697,9 @@ fun PixelAppDrawer(
                                                 pass = PointerEventPass.Initial,
                                             )
                                             gestureStartedAtTop =
-                                                listState.firstVisibleItemIndex == 0 &&
-                                                listState.firstVisibleItemScrollOffset == 0
+                                                !listState.canScrollBackward ||
+                                                (listState.firstVisibleItemIndex == 0 &&
+                                                    listState.firstVisibleItemScrollOffset <= 12)
                                             pullingDrawerDown = false
                                         }
                                     }
@@ -719,9 +737,12 @@ fun PixelAppDrawer(
                                         key = "suggested_row",
                                         contentType = "app_row",
                                     ) {
+                                        val rowCoordsHolder = remember { DrawerRowCoordsHolder() }
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onPlaced { rowCoordsHolder.coords = it },
                                         ) {
                                             for (colIdx in 0 until clampedCols) {
                                                 val entry = suggestedEntries.getOrNull(colIdx)
@@ -741,8 +762,7 @@ fun PixelAppDrawer(
                                                     PixelDrawerAppTile(
                                                         app = entry.app,
                                                         displayName = entry.displayName,
-                                                        labelStyle = tileLabelStyle,
-                                                        labelColor = tileLabelColor,
+                                                        mergedLabelStyle = tileMergedLabelStyle,
                                                         badgeColor = tileBadgeColor,
                                                         badgeBorderColor = tileBadgeBorderColor,
                                                         clampedIconSize = clampedIconSize,
@@ -750,6 +770,9 @@ fun PixelAppDrawer(
                                                         longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
                                                         touchSlop = viewConfig.touchSlop,
                                                         view = view,
+                                                        rowCoordsHolder = rowCoordsHolder,
+                                                        colIndex = colIdx,
+                                                        colCount = clampedCols,
                                                         hasNotification = showAppNotifications &&
                                                             !notificationsByPackage[entry.app.packageName].isNullOrEmpty(),
                                                         hapticsEnabled = hapticsEnabled,
@@ -804,9 +827,12 @@ fun PixelAppDrawer(
                                     key = { it.key },
                                     contentType = { "app_row" },
                                 ) { row ->
+                                    val rowCoordsHolder = remember { DrawerRowCoordsHolder() }
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onPlaced { rowCoordsHolder.coords = it },
                                     ) {
                                         for (colIdx in 0 until clampedCols) {
                                             val entry = row.entries.getOrNull(colIdx)
@@ -827,8 +853,7 @@ fun PixelAppDrawer(
                                                 PixelDrawerAppTile(
                                                     app = entry.app,
                                                     displayName = entry.displayName,
-                                                    labelStyle = tileLabelStyle,
-                                                    labelColor = tileLabelColor,
+                                                    mergedLabelStyle = tileMergedLabelStyle,
                                                     badgeColor = tileBadgeColor,
                                                     badgeBorderColor = tileBadgeBorderColor,
                                                     clampedIconSize = clampedIconSize,
@@ -836,6 +861,9 @@ fun PixelAppDrawer(
                                                     longPressTimeoutMillis = viewConfig.longPressTimeoutMillis,
                                                     touchSlop = viewConfig.touchSlop,
                                                     view = view,
+                                                    rowCoordsHolder = rowCoordsHolder,
+                                                    colIndex = colIdx,
+                                                    colCount = clampedCols,
                                                     hasNotification = showAppNotifications &&
                                                         !notificationsByPackage[entry.app.packageName].isNullOrEmpty(),
                                                     hapticsEnabled = hapticsEnabled,
@@ -1467,6 +1495,18 @@ private data class DrawerAppRow(
     val entries: List<DrawerAppEntry>,
 )
 
+private class DrawerRowCoordsHolder {
+    var coords: LayoutCoordinates? = null
+
+    fun tileBoundsInWindow(colIndex: Int, colCount: Int): Rect? {
+        val rowRect = coords?.takeIf { it.isAttached }?.boundsInWindow() ?: return null
+        val safeCols = colCount.coerceAtLeast(1)
+        val cellW = rowRect.width / safeCols
+        val left = rowRect.left + cellW * colIndex
+        return Rect(left.toInt(), rowRect.top.toInt(), (left + cellW).toInt(), rowRect.bottom.toInt())
+    }
+}
+
 private class DrawerTileHolder(
     var app: AppInfo,
     var isScrolling: () -> Boolean,
@@ -1474,15 +1514,16 @@ private class DrawerTileHolder(
     var onLongClick: (AppInfo) -> Unit,
     var onDragStartToHome: (AppInfo, Offset) -> Unit,
     var hapticsEnabled: Boolean,
-    var coords: LayoutCoordinates? = null,
+    var rowCoordsHolder: DrawerRowCoordsHolder,
+    var colIndex: Int,
+    var colCount: Int,
 )
 
 @Composable
 private fun PixelDrawerAppTile(
     app: AppInfo,
     displayName: String,
-    labelStyle: TextStyle,
-    labelColor: Color,
+    mergedLabelStyle: TextStyle,
     badgeColor: Color,
     badgeBorderColor: Color,
     clampedIconSize: Int,
@@ -1490,6 +1531,9 @@ private fun PixelDrawerAppTile(
     longPressTimeoutMillis: Long,
     touchSlop: Float,
     view: View,
+    rowCoordsHolder: DrawerRowCoordsHolder,
+    colIndex: Int,
+    colCount: Int,
     hasNotification: Boolean,
     hapticsEnabled: Boolean,
     isScrollingProvider: () -> Boolean,
@@ -1506,6 +1550,9 @@ private fun PixelDrawerAppTile(
             onLongClick = onLongClickApp,
             onDragStartToHome = onDragStartAppToHome,
             hapticsEnabled = hapticsEnabled,
+            rowCoordsHolder = rowCoordsHolder,
+            colIndex = colIndex,
+            colCount = colCount,
         )
     }
     holder.app = app
@@ -1514,6 +1561,9 @@ private fun PixelDrawerAppTile(
     holder.onLongClick = onLongClickApp
     holder.onDragStartToHome = onDragStartAppToHome
     holder.hapticsEnabled = hapticsEnabled
+    holder.rowCoordsHolder = rowCoordsHolder
+    holder.colIndex = colIndex
+    holder.colCount = colCount
 
     var isHolding by remember { mutableStateOf(false) }
 
@@ -1530,8 +1580,8 @@ private fun PixelDrawerAppTile(
                     Modifier
                 },
             )
-            .onPlaced { holder.coords = it }
-            .pointerInput(app.key) {
+            // Stable Unit key prevents destroying/rebuilding 5 pointerInput nodes on every recycled row during fling.
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (down.isConsumed || holder.isScrolling()) {
@@ -1548,10 +1598,7 @@ private fun PixelDrawerAppTile(
                     when (outcome) {
                         TileGestureOutcome.TAP -> {
                             if (!holder.isScrolling()) {
-                                val win = holder.coords?.takeIf { it.isAttached }?.boundsInWindow()
-                                val rect = win?.let {
-                                    Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
-                                }
+                                val rect = holder.rowCoordsHolder.tileBoundsInWindow(holder.colIndex, holder.colCount)
                                 holder.onClick(holder.app, rect)
                             }
                             return@awaitEachGesture
@@ -1574,9 +1621,9 @@ private fun PixelDrawerAppTile(
                             val dist = (change.position - down.position).getDistance()
                             if (dist >= dragThresholdPx) {
                                 isHolding = false
-                                val win = holder.coords?.takeIf { it.isAttached }?.boundsInWindow()
-                                val currentRoot = if (win != null) {
-                                    Offset(win.left + change.position.x, win.top + change.position.y)
+                                val rect = holder.rowCoordsHolder.tileBoundsInWindow(holder.colIndex, holder.colCount)
+                                val currentRoot = if (rect != null) {
+                                    Offset(rect.left + change.position.x, rect.top + change.position.y)
                                 } else {
                                     change.position
                                 }
@@ -1614,13 +1661,11 @@ private fun PixelDrawerAppTile(
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        BasicText(
             text = displayName,
-            style = labelStyle,
-            color = labelColor,
+            style = mergedLabelStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
     }

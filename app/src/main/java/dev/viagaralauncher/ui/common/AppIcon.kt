@@ -338,23 +338,28 @@ fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier) {
 
         val iconShape = config.iconShape
         val cacheKey = iconCacheKey(app, iconPackPackage, overrideValue, px, iconShape)
-        var bitmap by remember(cacheKey) { mutableStateOf(IconCache.get(cacheKey)) }
-
-        if (bitmap == null) {
-            LaunchedEffect(cacheKey) {
-                val loaded = withContext(Dispatchers.Default) {
-                    IconCache.get(cacheKey) ?: runCatching {
-                        val drawable = resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue)
-                        rasterizeShapedBitmap(drawable, px, iconShape).asImageBitmap().also { IconCache.put(cacheKey, it) }
-                    }.getOrNull()
-                }
-                if (loaded != null) {
-                    bitmap = loaded
+        // Fast synchronous path: pre-warmed icons skip mutableStateOf & LaunchedEffect completely during fling.
+        val cachedBitmap = IconCache.get(cacheKey)
+        val currentBitmap = if (cachedBitmap != null) {
+            cachedBitmap
+        } else {
+            var asyncBitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) }
+            if (asyncBitmap == null) {
+                LaunchedEffect(cacheKey) {
+                    val loaded = withContext(Dispatchers.Default) {
+                        IconCache.get(cacheKey) ?: runCatching {
+                            val drawable = resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue)
+                            rasterizeShapedBitmap(drawable, px, iconShape).asImageBitmap().also { IconCache.put(cacheKey, it) }
+                        }.getOrNull()
+                    }
+                    if (loaded != null) {
+                        asyncBitmap = loaded
+                    }
                 }
             }
+            asyncBitmap
         }
 
-        val currentBitmap = bitmap
         if (currentBitmap != null) {
             Image(
                 bitmap = currentBitmap,
@@ -400,85 +405,100 @@ fun ThemedAppIcon(
         remoteTheme.backgroundColorSource == "app_pastel" ||
             remoteTheme.backgroundEffect == "watercolor"
         )
-    var bitmap by remember(cacheKey) { mutableStateOf(IconCache.get(cacheKey)) }
-    var appAccentColorInt by remember(accentCacheKey, needsAccent, isPastelAccent) {
-        val initialAccent = if (needsAccent) {
-            getCachedAppAccentColor(accentCacheKey, pastel = isPastelAccent)
-        } else {
-            null
-        }
-        mutableStateOf(initialAccent)
+    // Fast synchronous path: skip state/coroutine allocations when all bitmaps/accent are already cached.
+    val cachedGlyph = IconCache.get(cacheKey)
+    val cachedAccent = if (needsAccent) getCachedAppAccentColor(accentCacheKey, pastel = isPastelAccent) else null
+    val cachedProcBg = if (hasProcBg && remoteTheme != null && (!needsAccent || cachedAccent != null)) {
+        IconCache.get(proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, cachedAccent ?: 0))
+    } else {
+        null
     }
-    var proceduralBgBitmap by remember(remoteTheme?.backgroundEffect, app.key, px, appAccentColorInt) {
-        val initialBg = if (hasProcBg && remoteTheme != null && (!needsAccent || appAccentColorInt != null)) {
-            IconCache.get(proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, appAccentColorInt ?: 0))
-        } else {
-            null
-        }
-        mutableStateOf(initialBg)
-    }
+    val allCached = cachedGlyph != null && (!needsAccent || cachedAccent != null) && (!hasProcBg || cachedProcBg != null)
 
-    if (bitmap == null || (needsAccent && appAccentColorInt == null) || (hasProcBg && proceduralBgBitmap == null)) {
-        LaunchedEffect(cacheKey, remoteTheme?.id, remoteTheme?.backgroundEffect, remoteTheme?.backgroundColorSource) {
-            withContext(Dispatchers.Default) {
-                var resolvedDrawable: Drawable? = null
-                fun getDrawable(): Drawable =
-                    resolvedDrawable ?: resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue).also {
-                        resolvedDrawable = it
+    val currentBitmap: ImageBitmap?
+    val resolvedAccentInt: Int?
+    val resolvedProcBg: ImageBitmap?
+
+    if (allCached) {
+        currentBitmap = cachedGlyph
+        resolvedAccentInt = cachedAccent
+        resolvedProcBg = cachedProcBg
+    } else {
+        var bitmap by remember(cacheKey) { mutableStateOf(cachedGlyph) }
+        var appAccentColorInt by remember(accentCacheKey, needsAccent, isPastelAccent) {
+            mutableStateOf(cachedAccent)
+        }
+        var proceduralBgBitmap by remember(remoteTheme?.backgroundEffect, app.key, px, appAccentColorInt) {
+            val initialBg = if (hasProcBg && remoteTheme != null && (!needsAccent || appAccentColorInt != null)) {
+                IconCache.get(proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, appAccentColorInt ?: 0))
+            } else {
+                null
+            }
+            mutableStateOf(initialBg)
+        }
+
+        if (bitmap == null || (needsAccent && appAccentColorInt == null) || (hasProcBg && proceduralBgBitmap == null)) {
+            LaunchedEffect(cacheKey, remoteTheme?.id, remoteTheme?.backgroundEffect, remoteTheme?.backgroundColorSource) {
+                withContext(Dispatchers.Default) {
+                    var resolvedDrawable: Drawable? = null
+                    fun getDrawable(): Drawable =
+                        resolvedDrawable ?: resolveDrawable(context, viagaraApp, app, iconPackPackage, overrideValue).also {
+                            resolvedDrawable = it
+                        }
+
+                    if (bitmap == null) {
+                        val loaded = IconCache.get(cacheKey) ?: runCatching {
+                            val drawable = getDrawable()
+                            val bmp = if (remoteTheme != null && variantTag != null) {
+                                generateThemedGlyphForRemoteTheme(
+                                    drawable = drawable,
+                                    px = px,
+                                    label = app.label,
+                                    theme = remoteTheme,
+                                    density = density,
+                                    seedKey = app.key,
+                                )
+                            } else {
+                                generateMonochromeBitmap(drawable, px, app.label)
+                            }
+                            bmp.asImageBitmap().also { IconCache.put(cacheKey, it) }
+                        }.getOrNull()
+                        if (loaded != null) bitmap = loaded
                     }
 
-                if (bitmap == null) {
-                    val loaded = IconCache.get(cacheKey) ?: runCatching {
-                        val drawable = getDrawable()
-                        val bmp = if (remoteTheme != null && variantTag != null) {
-                            generateThemedGlyphForRemoteTheme(
-                                drawable = drawable,
-                                px = px,
-                                label = app.label,
-                                theme = remoteTheme,
-                                density = density,
-                                seedKey = app.key,
-                            )
-                        } else {
-                            generateMonochromeBitmap(drawable, px, app.label)
-                        }
-                        bmp.asImageBitmap().also { IconCache.put(cacheKey, it) }
-                    }.getOrNull()
-                    if (loaded != null) bitmap = loaded
-                }
-
-                var accent = appAccentColorInt
-                if (needsAccent && accent == null && remoteTheme != null) {
-                    val isPastel = remoteTheme.backgroundColorSource == "app_pastel" ||
-                        remoteTheme.backgroundEffect == "watercolor"
-                    accent = getOrExtractAppAccentColor(
-                        cacheKey = "${app.key}|$iconPackPackage|$overrideValue",
-                        drawableProvider = ::getDrawable,
-                        seedKey = app.key,
-                        pastel = isPastel,
-                    )
-                    appAccentColorInt = accent
-                }
-
-                if (hasProcBg && proceduralBgBitmap == null && remoteTheme != null) {
-                    val bgKey = proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, accent ?: 0)
-                    val loadedBg = IconCache.get(bgKey) ?: runCatching {
-                        generateProceduralBackgroundBitmap(
-                            effect = remoteTheme.backgroundEffect,
-                            px = px,
+                    var accent = appAccentColorInt
+                    if (needsAccent && accent == null && remoteTheme != null) {
+                        accent = getOrExtractAppAccentColor(
+                            cacheKey = accentCacheKey,
+                            drawableProvider = ::getDrawable,
                             seedKey = app.key,
-                            accentColor = accent ?: 0,
-                        )?.asImageBitmap()?.also { IconCache.put(bgKey, it) }
-                    }.getOrNull()
-                    if (loadedBg != null) proceduralBgBitmap = loadedBg
+                            pastel = isPastelAccent,
+                        )
+                        appAccentColorInt = accent
+                    }
+
+                    if (hasProcBg && proceduralBgBitmap == null && remoteTheme != null) {
+                        val bgKey = proceduralBgCacheKey(remoteTheme.backgroundEffect, app.key, px, accent ?: 0)
+                        val loadedBg = IconCache.get(bgKey) ?: runCatching {
+                            generateProceduralBackgroundBitmap(
+                                effect = remoteTheme.backgroundEffect,
+                                px = px,
+                                seedKey = app.key,
+                                accentColor = accent ?: 0,
+                            )?.asImageBitmap()?.also { IconCache.put(bgKey, it) }
+                        }.getOrNull()
+                        if (loadedBg != null) proceduralBgBitmap = loadedBg
+                    }
                 }
             }
         }
+        currentBitmap = bitmap
+        resolvedAccentInt = appAccentColorInt
+        resolvedProcBg = proceduralBgBitmap
     }
 
     val effectiveTintColor = tintColor ?: MaterialTheme.colorScheme.primary
     val effectiveContainerColor = containerColor ?: MaterialTheme.colorScheme.secondaryContainer
-    val currentBitmap = bitmap
 
     if (remoteTheme != null) {
         RemoteThemedIconContainer(
@@ -488,8 +508,8 @@ fun ThemedAppIcon(
             contentDescription = app.label,
             shape = shape,
             tintColorOverride = tintColor,
-            proceduralBgBitmap = proceduralBgBitmap,
-            appAccentColor = appAccentColorInt?.let { Color(it) },
+            proceduralBgBitmap = resolvedProcBg,
+            appAccentColor = resolvedAccentInt?.let { Color(it) },
             modifier = modifier,
         )
         return

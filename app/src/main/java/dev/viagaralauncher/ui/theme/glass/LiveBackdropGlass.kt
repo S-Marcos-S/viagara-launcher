@@ -44,7 +44,7 @@ import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import kotlin.math.roundToInt
 
-private const val BACKDROP_BLUR_DOWNSCALE = 0.33f
+private const val BACKDROP_BLUR_DOWNSCALE = 0.25f
 
 /**
  * AGSL shader inspired by WaThemer's physical liquid-glass pipeline:
