@@ -244,8 +244,109 @@ object DailyWallpaperManager {
             val prefs = Prefs(context)
             prefs.setDailyWallpaperCurrentId(trimmed)
             prefs.setDailyWallpaperLastTimestamp(System.currentTimeMillis())
+            WallpaperTasteStore.recordShown(context, trimmed)
             recordCurrentWallpaperIds(context)
         }
+    }
+
+    /**
+     * Builds a deterministically ordered list of next wallpaper candidates.
+     *
+     * When [isUserDislike] is true on a known current item, enforces immediate thematic contrast
+     * (different category and zero thematic tag overlap) before ranking remaining candidates by
+     * [tasteProfile]. When [tasteProfile] is empty and all items share identical metadata,
+     * falls back cleanly to cyclical catalog order.
+     */
+    fun selectRankedCandidates(
+        allStatic: List<WallpaperItem>,
+        dislikedIds: Set<String>,
+        currentId: String,
+        savedIndex: Int = -1,
+        isUserDislike: Boolean = false,
+        tasteProfile: WallpaperTasteProfile = WallpaperTasteProfile.Empty,
+    ): List<WallpaperItem> {
+        if (allStatic.isEmpty()) return emptyList()
+
+        val eligibleSet = allStatic.filter { it.id !in dislikedIds }
+            .ifEmpty { allStatic }
+            .map { it.id }
+            .toSet()
+
+        val currentIdxInAll = allStatic.indexOfFirst { it.id == currentId }
+        val cyclicalOrder = buildList {
+            when {
+                currentIdxInAll >= 0 -> {
+                    for (step in 1..allStatic.size) {
+                        val candidate = allStatic[(currentIdxInAll + step) % allStatic.size]
+                        if (candidate.id in eligibleSet) add(candidate)
+                    }
+                }
+                savedIndex in allStatic.indices -> {
+                    val startOffset = if (isUserDislike) 1 else 0
+                    for (step in 0 until allStatic.size) {
+                        val candidate = allStatic[(savedIndex + startOffset + step) % allStatic.size]
+                        if (candidate.id in eligibleSet) add(candidate)
+                    }
+                }
+                else -> {
+                    val eligibleList = allStatic.filter { it.id in eligibleSet }
+                    if (isUserDislike && eligibleList.size > 1) {
+                        addAll(eligibleList.drop(1))
+                        add(eligibleList.first())
+                    } else {
+                        addAll(eligibleList)
+                    }
+                }
+            }
+        }
+
+        if (cyclicalOrder.size <= 1) return cyclicalOrder
+
+        val currentItem = if (currentIdxInAll >= 0) allStatic[currentIdxInAll] else null
+        val nonCurrentPool = cyclicalOrder.filter { it.id != currentId }.ifEmpty { cyclicalOrder }
+
+        val candidatePool = if (isUserDislike && currentItem != null) {
+            val dislikedCat = WallpaperTasteProfile.normalizeTerm(currentItem.category)
+            val dislikedTags = WallpaperTasteProfile.extractThematicTags(currentItem)
+            val hasMeaningfulCat = WallpaperTasteProfile.isMeaningfulCategory(dislikedCat)
+
+            // Tier 1: different category AND zero shared thematic tags
+            val strictContrast = nonCurrentPool.filter { cand ->
+                val candCat = WallpaperTasteProfile.normalizeTerm(cand.category)
+                val catDiffers = !hasMeaningfulCat || candCat != dislikedCat
+                val noTagOverlap = dislikedTags.isEmpty() ||
+                    WallpaperTasteProfile.extractThematicTags(cand).none { it in dislikedTags }
+                catDiffers && noTagOverlap
+            }
+            // Tier 2: different category only
+            val categoryContrast = if (strictContrast.isEmpty() && hasMeaningfulCat) {
+                nonCurrentPool.filter { WallpaperTasteProfile.normalizeTerm(it.category) != dislikedCat }
+            } else {
+                emptyList()
+            }
+
+            when {
+                strictContrast.isNotEmpty() -> strictContrast
+                categoryContrast.isNotEmpty() -> categoryContrast
+                else -> nonCurrentPool
+            }
+        } else {
+            nonCurrentPool
+        }
+
+        // Preserve exact cyclical order when no taste penalties/bonuses or variety signals apply
+        val rankedPrimary = candidatePool
+            .withIndex()
+            .sortedWith(
+                compareByDescending<IndexedValue<WallpaperItem>> {
+                    tasteProfile.scoreCandidate(it.value, currentItem)
+                }.thenBy { it.index },
+            )
+            .map { it.value }
+
+        val primaryIds = rankedPrimary.map { it.id }.toSet()
+        val remainder = cyclicalOrder.filter { it.id !in primaryIds }
+        return rankedPrimary + remainder
     }
 
     fun selectNextWallpaper(
@@ -254,33 +355,15 @@ object DailyWallpaperManager {
         currentId: String,
         savedIndex: Int = -1,
         isUserDislike: Boolean = false,
-    ): WallpaperItem? {
-        if (allStatic.isEmpty()) return null
-        val eligible = allStatic.filter { it.id !in dislikedIds }
-            .ifEmpty { allStatic }
-
-        val currentIdxInAll = allStatic.indexOfFirst { it.id == currentId }
-        if (currentIdxInAll >= 0) {
-            for (step in 1..allStatic.size) {
-                val candidate = allStatic[(currentIdxInAll + step) % allStatic.size]
-                if (candidate in eligible) {
-                    return candidate
-                }
-            }
-        }
-
-        if (savedIndex in allStatic.indices) {
-            val startOffset = if (isUserDislike) 1 else 0
-            for (step in 0 until allStatic.size) {
-                val candidate = allStatic[(savedIndex + startOffset + step) % allStatic.size]
-                if (candidate in eligible) {
-                    return candidate
-                }
-            }
-        }
-
-        return if (isUserDislike && eligible.size > 1) eligible[1] else eligible.firstOrNull()
-    }
+        tasteProfile: WallpaperTasteProfile = WallpaperTasteProfile.Empty,
+    ): WallpaperItem? = selectRankedCandidates(
+        allStatic = allStatic,
+        dislikedIds = dislikedIds,
+        currentId = currentId,
+        savedIndex = savedIndex,
+        isUserDislike = isUserDislike,
+        tasteProfile = tasteProfile,
+    ).firstOrNull()
 
     @SuppressLint("MissingPermission")
     suspend fun advanceToNextWallpaper(
@@ -303,10 +386,6 @@ object DailyWallpaperManager {
 
             var currentId = _currentWallpaperId.value.ifBlank { prefs.dailyWallpaperCurrentId.first() }.trim()
 
-            if (isUserDislike && currentId.isNotBlank()) {
-                WallpaperRepository.addDisliked(context, currentId)
-            }
-
             val catalog = WallpaperRepository.loadCatalog(context)
             val staticWallpapers = catalog.wallpapers.filter { !it.isLive && it.type != "video" }
                 .ifEmpty { catalog.wallpapers }
@@ -315,18 +394,27 @@ object DailyWallpaperManager {
                 return@withContext false
             }
 
-            val dislikedIds = WallpaperRepository.getDislikedIds(context)
-            val eligible = staticWallpapers.filter { it.id !in dislikedIds }
-                .ifEmpty { staticWallpapers }
+            if (isUserDislike && currentId.isNotBlank()) {
+                WallpaperRepository.addDisliked(context, currentId)
+                val dislikedItem = staticWallpapers.firstOrNull { it.id == currentId }
+                    ?: catalog.wallpapers.firstOrNull { it.id == currentId }
+                if (dislikedItem != null) {
+                    WallpaperTasteStore.recordDislike(context, dislikedItem)
+                }
+            }
 
+            val dislikedIds = WallpaperRepository.getDislikedIds(context)
+            val tasteProfile = WallpaperTasteStore.getProfile(context)
             val savedIndex = prefs.dailyWallpaperIndex.first()
-            val candidateItem = selectNextWallpaper(
+            val rankedCandidates = selectRankedCandidates(
                 allStatic = staticWallpapers,
                 dislikedIds = dislikedIds,
                 currentId = currentId,
                 savedIndex = savedIndex,
                 isUserDislike = isUserDislike,
-            ) ?: eligible.firstOrNull() ?: return@withContext false
+                tasteProfile = tasteProfile,
+            )
+            if (rankedCandidates.isEmpty()) return@withContext false
 
             val target = DailyWallpaperTarget.fromId(prefs.dailyWallpaperTarget.first())
             val flags = when (target) {
@@ -335,27 +423,22 @@ object DailyWallpaperManager {
                 DailyWallpaperTarget.LOCK -> WallpaperManager.FLAG_LOCK
             }
 
-            val startEligibleIndex = eligible.indexOfFirst { it.id == candidateItem.id }.coerceAtLeast(0)
-            var targetIndex = startEligibleIndex
             var applySuccess = false
-            var attempts = 0
-            val maxAttempts = minOf(3, eligible.size)
-
-            while (attempts < maxAttempts && !applySuccess) {
-                val candidate = eligible[targetIndex]
+            val maxAttempts = minOf(3, rankedCandidates.size)
+            for (attemptIdx in 0 until maxAttempts) {
+                val candidate = rankedCandidates[attemptIdx]
                 val applyResult = WallpaperRepository.applyWallpaper(context, candidate, flags)
                 if (applyResult.isSuccess) {
                     _currentWallpaperId.value = candidate.id
                     prefs.setDailyWallpaperCurrentId(candidate.id)
                     val staticIndex = staticWallpapers.indexOfFirst { it.id == candidate.id }
-                    prefs.setDailyWallpaperIndex(if (staticIndex >= 0) staticIndex else targetIndex)
+                    prefs.setDailyWallpaperIndex(if (staticIndex >= 0) staticIndex else 0)
                     prefs.setDailyWallpaperLastTimestamp(System.currentTimeMillis())
+                    WallpaperTasteStore.recordShown(context, candidate.id)
                     recordCurrentWallpaperIds(context)
                     applySuccess = true
                     prefetchNextWallpaper(context)
-                } else {
-                    targetIndex = (targetIndex + 1) % eligible.size
-                    attempts++
+                    break
                 }
             }
             applySuccess
@@ -381,6 +464,7 @@ object DailyWallpaperManager {
             if (staticWallpapers.isEmpty()) return@withContext false
 
             val dislikedIds = WallpaperRepository.getDislikedIds(context)
+            val tasteProfile = WallpaperTasteStore.getProfile(context)
             val currentId = _currentWallpaperId.value.ifBlank { prefs.dailyWallpaperCurrentId.first() }.trim()
             val savedIndex = prefs.dailyWallpaperIndex.first()
 
@@ -390,6 +474,7 @@ object DailyWallpaperManager {
                 currentId = currentId,
                 savedIndex = savedIndex,
                 isUserDislike = false,
+                tasteProfile = tasteProfile,
             ) ?: staticWallpapers.firstOrNull { it.id !in dislikedIds } ?: return@withContext false
 
             val file = WallpaperRepository.getCachedOrDownloadFile(context, candidateItem.fullUrl)
@@ -419,6 +504,10 @@ object DailyWallpaperManager {
         if (currentId.isNotBlank()) {
             _currentWallpaperId.value = currentId
             WallpaperRepository.addFavorite(context, currentId)
+            val catalog = WallpaperRepository.loadCatalog(context)
+            catalog.wallpapers.firstOrNull { it.id == currentId }?.let { likedItem ->
+                WallpaperTasteStore.recordLike(context, likedItem)
+            }
             true
         } else {
             false

@@ -232,6 +232,12 @@ object WallpaperRepository {
         return _dislikedIds.value
     }
 
+    fun clearDisliked(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_WALLPAPERS, Context.MODE_PRIVATE)
+        prefs.edit().remove(KEY_DISLIKED_WALLPAPER_IDS).commit()
+        _dislikedIds.value = emptySet()
+    }
+
     val DEFAULT_CATEGORIES = listOf(
         WallpaperCategory("all", "Todos"),
         WallpaperCategory("favorites", "Favoritos"),

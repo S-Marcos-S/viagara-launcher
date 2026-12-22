@@ -1382,6 +1382,10 @@
     <string name="daily_wallpaper_target_lock">Lock</string>
     <string name="daily_wallpaper_stop_external_title">Pause if changed externally</string>
     <string name="daily_wallpaper_stop_external_desc">Stops auto change on screens with an external wallpaper</string>
+    <string name="daily_wallpaper_avoided_title">Avoided styles &amp; tags</string>
+    <string name="daily_wallpaper_avoided_desc">Learned locally from disliked wallpapers. Tap a tag to allow it again.</string>
+    <string name="daily_wallpaper_avoided_reset">Reset</string>
+    <string name="daily_wallpaper_preferences_reset_feedback">Wallpaper preferences reset</string>
     <string name="wallpaper_download_multiple_starting">Starting download of %1$d wallpapers…</string>
     <string name="wallpaper_selected_count">%1$d selected</string>
     <string name="wallpaper_select_all">Select all</string>

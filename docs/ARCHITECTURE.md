@@ -270,7 +270,7 @@ dev.viagaralauncher
 │   │   └── AppLaunchTransitionManager.kt Coordinated shared-axis scale and alpha launch animations
 │   └── wallpaper/
 │       ├── WallpaperPickerScreen.kt      Wallpaper browser with swipeable tabs, multi-select, batch download, preview
-│       └── WallpaperSettingsScreen.kt    Daily wallpaper, sync, target screen, and cache management settings
+│       └── WallpaperSettingsScreen.kt    Daily wallpaper, avoided tags/categories, sync, target screen, and cache management settings
 ├── update/
 │   ├── MyPackageReplacedReceiver.kt      Post-update initialization and migration trigger
 │   ├── RootInstaller.kt                  Silent APK installation via `pm install -r` root command
@@ -283,7 +283,7 @@ dev.viagaralauncher
 │   ├── AudioVisualizerManager.kt         Visualizer state coordinator
 │   └── AudioVisualizerView.kt            Composable reactive audio waveform/bar visualizer
 ├── wallpaper/
-│   ├── DailyWallpaperManager.kt          Daily wallpaper rotation manager (alarm & WorkManager scheduling)
+│   ├── DailyWallpaperManager.kt          Daily wallpaper rotation manager with immediate contrast and taste-weighted ranking
 │   ├── VideoLiveWallpaperService.kt      Hardware-accelerated video live wallpaper service
 │   ├── WallpaperCheckAlarmReceiver.kt    Exact-time alarm and boot receiver for daily wallpaper rotation
 │   ├── WallpaperDownloadCancelReceiver.kt Notification action receiver to cancel ongoing wallpaper downloads
@@ -291,7 +291,8 @@ dev.viagaralauncher
 │   ├── WallpaperEvents.kt                Wallpaper browser and picker interaction events
 │   ├── WallpaperNotificationManager.kt   Daily wallpaper and download progress notification alerts
 │   ├── WallpaperRepository.kt            Multi-repository Wallpaper Foss client (`Wallpapers-` + `wallpapers-foss`) with per-source cache and catalog merging
-│   └── WallpaperSyncWorker.kt            WorkManager background worker pre-fetching and syncing wallpapers
+│   ├── WallpaperSyncWorker.kt            WorkManager background worker pre-fetching and syncing wallpapers
+│   └── WallpaperTasteProfile.kt          Local weighted tag/category preference profile, stop-tag attenuation, and recent-history store
 └── widget/
     ├── AgendaListRemoteViewsFactory.kt   RemoteViews adapter rendering agenda items inside the app widget
     ├── AgendaListWidgetProvider.kt       Home-screen AppWidgetProvider for the interactive agenda list

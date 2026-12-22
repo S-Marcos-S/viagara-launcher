@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -67,9 +71,13 @@ import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
 import dev.viagaralauncher.ui.theme.glass.GlassCard
 import dev.viagaralauncher.util.StorageStats
 import dev.viagaralauncher.util.StorageUtil
+import dev.viagaralauncher.wallpaper.AvoidedPreferenceChip
+import dev.viagaralauncher.wallpaper.AvoidedPreferenceKind
 import dev.viagaralauncher.wallpaper.DailyWallpaperManager
 import dev.viagaralauncher.wallpaper.DailyWallpaperTarget
+import dev.viagaralauncher.wallpaper.WallpaperRepository
 import dev.viagaralauncher.wallpaper.WallpaperSyncWorker
+import dev.viagaralauncher.wallpaper.WallpaperTasteStore
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +99,14 @@ fun WallpaperSettingsScreen(
         DailyWallpaperTarget.fromId(dailyWallpaperTargetId)
     }
     val stopOnExternalChange by prefs.dailyWallpaperStopOnExternalChange.collectAsState(initial = true)
+    remember {
+        WallpaperTasteStore.getProfile(context)
+        WallpaperRepository.initDisliked(context)
+        true
+    }
+    val tasteProfile by WallpaperTasteStore.profile.collectAsState()
+    val dislikedIds by WallpaperRepository.dislikedIds.collectAsState()
+    val avoidedChips = remember(tasteProfile) { tasteProfile.topAvoidedChips(limit = 12) }
     val wallpaperNotificationsFlow by prefs.wallpaperNotificationsEnabled.collectAsState(initial = true)
     var isWallpaperNotificationsEnabled by remember(wallpaperNotificationsFlow) {
         mutableStateOf(wallpaperNotificationsFlow)
@@ -166,6 +182,21 @@ fun WallpaperSettingsScreen(
                         scope.launch {
                             prefs.setDailyWallpaperStopOnExternalChange(stop)
                         }
+                    },
+                    avoidedChips = avoidedChips,
+                    dislikedCount = dislikedIds.size,
+                    onRemoveAvoidedChip = { chip ->
+                        HapticUtil.tick(view, hapticsEnabled)
+                        when (chip.kind) {
+                            AvoidedPreferenceKind.CATEGORY -> WallpaperTasteStore.removeAvoidedCategory(context, chip.key)
+                            AvoidedPreferenceKind.TAG -> WallpaperTasteStore.removeAvoidedTag(context, chip.key)
+                        }
+                    },
+                    onResetPreferences = {
+                        HapticUtil.tick(view, hapticsEnabled)
+                        WallpaperTasteStore.clearAll(context)
+                        WallpaperRepository.clearDisliked(context)
+                        Toast.makeText(context, R.string.daily_wallpaper_preferences_reset_feedback, Toast.LENGTH_SHORT).show()
                     },
                     hapticsEnabled = hapticsEnabled,
                 )
@@ -264,6 +295,7 @@ fun WallpaperSettingsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DailyWallpaperSettingsCard(
     isEnabled: Boolean,
@@ -272,6 +304,10 @@ private fun DailyWallpaperSettingsCard(
     onToggleEnabled: (Boolean) -> Unit,
     onSelectTarget: (DailyWallpaperTarget) -> Unit,
     onToggleStopOnExternalChange: (Boolean) -> Unit,
+    avoidedChips: List<AvoidedPreferenceChip>,
+    dislikedCount: Int,
+    onRemoveAvoidedChip: (AvoidedPreferenceChip) -> Unit,
+    onResetPreferences: () -> Unit,
     hapticsEnabled: Boolean,
 ) {
     val view = LocalView.current
@@ -450,6 +486,76 @@ private fun DailyWallpaperSettingsCard(
                                 onToggleStopOnExternalChange(checked)
                             },
                         )
+                    }
+
+                    if (avoidedChips.isNotEmpty() || dislikedCount > 0) {
+                        HorizontalDivider(
+                            color = colorScheme.outlineVariant.copy(alpha = 0.25f),
+                            thickness = 0.5.dp,
+                        )
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.daily_wallpaper_avoided_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.daily_wallpaper_avoided_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(onClick = onResetPreferences) {
+                                    Text(
+                                        text = stringResource(R.string.daily_wallpaper_avoided_reset),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+
+                            if (avoidedChips.isNotEmpty()) {
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    avoidedChips.forEach { chip ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(colorScheme.surfaceContainerHighest.copy(alpha = 0.55f))
+                                                .clickable { onRemoveAvoidedChip(chip) }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        ) {
+                                            Text(
+                                                text = chip.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colorScheme.onSurfaceVariant,
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Filled.Close,
+                                                contentDescription = null,
+                                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

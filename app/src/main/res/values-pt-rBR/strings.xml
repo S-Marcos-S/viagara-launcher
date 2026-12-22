@@ -1345,6 +1345,10 @@
     <string name="daily_wallpaper_target_lock">Bloqueio</string>
     <string name="daily_wallpaper_stop_external_title">Pausar se alterado externamente</string>
     <string name="daily_wallpaper_stop_external_desc">Para a troca na tela que receber outro wallpaper fora do app</string>
+    <string name="daily_wallpaper_avoided_title">Estilos e tags evitados</string>
+    <string name="daily_wallpaper_avoided_desc">Aprendido localmente pelos wallpapers rejeitados. Toque em uma tag para permitir novamente.</string>
+    <string name="daily_wallpaper_avoided_reset">Redefinir</string>
+    <string name="daily_wallpaper_preferences_reset_feedback">Preferências de wallpaper redefinidas</string>
     <string name="wallpaper_download_multiple_starting">Iniciando download de %1$d papéis de parede…</string>
     <string name="wallpaper_selected_count">%1$d selecionados</string>
     <string name="wallpaper_select_all">Selecionar todos</string>
