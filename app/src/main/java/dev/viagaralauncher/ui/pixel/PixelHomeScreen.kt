@@ -165,7 +165,7 @@ import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
 import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
-import dev.viagaralauncher.ui.transition.HomeReturnBottomExitOverlay
+import dev.viagaralauncher.ui.transition.HomeReturnTransitionOverlay
 import dev.viagaralauncher.ui.transition.TargetSurface
 import dev.viagaralauncher.ui.transition.rememberFolderReturnPulse
 import dev.viagaralauncher.ui.transition.rememberHomeReturnScale
@@ -2588,7 +2588,7 @@ fun PixelHomeScreen(
             modifier = Modifier.zIndex(30f),
         )
 
-        HomeReturnBottomExitOverlay(modifier = Modifier.zIndex(45f))
+        HomeReturnTransitionOverlay(modifier = Modifier.zIndex(45f))
 
         // Single-Window In-Root Folder Overlay (below floating drag ghost for continuous drag-in/drag-out)
         val activeFolder = activeFolderId?.let { foldersById[it] }

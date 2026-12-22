@@ -141,7 +141,7 @@ import dev.viagaralauncher.ui.common.FolderIconImage
 import dev.viagaralauncher.ui.common.recordTouchPosition
 import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
-import dev.viagaralauncher.ui.transition.HomeReturnBottomExitOverlay
+import dev.viagaralauncher.ui.transition.HomeReturnTransitionOverlay
 import dev.viagaralauncher.ui.transition.TargetSurface
 import dev.viagaralauncher.ui.transition.rememberFolderReturnPulse
 import dev.viagaralauncher.ui.transition.rememberHomeReturnScale
@@ -1256,7 +1256,7 @@ fun HomeScreen(
             },
         )
     }
-    HomeReturnBottomExitOverlay()
+    HomeReturnTransitionOverlay()
 }
 
 /** One favorite: icon, optional name, press highlight and its context menu. */

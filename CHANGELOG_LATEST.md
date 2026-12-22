@@ -1,5 +1,4 @@
-### 🚀 Novidades da Versão v0.63.3 (Beta)
+### 🚀 Novidades da Versão v0.63.4 (Beta)
 
-- **Fechamento Preciso para Apps em Pastas:** Ao sair de um aplicativo guardado em uma pasta compacta, do dock ou de uma pasta expandida, a animação agora fecha suavemente direto para o ícone exato dentro da pasta, com resposta elástica ao encaixar.
-- **Saída Natural a partir do Centro da Tela:** Ajustada a trajetória de fechamento de aplicativos que não estão na tela inicial atual para recolher a partir do centro da tela em direção à parte inferior, sem parecer vir do topo.
-- **Página Preservada ao Voltar de Apps:** Voltar de um aplicativo aberto em páginas secundárias agora mantém você na página correta durante a animação de fechamento.
+- **Trajetória Diagonal e Ascendente a partir do Centro:** Ao fechar um aplicativo, a animação agora parte sempre do centro exato da tela e desliza em diagonal (`/` ou `\`) até ícones nas laterais, reto para baixo no centro ou subindo suavemente quando o app estiver na parte superior da tela.
+- **Encaixe Fluido em Pastas e Saída Inferior:** Aplicativos em pastas compactas, do dock ou expandidas entram direto no seu espaço com resposta elástica suave, e apps fora da tela inicial recolhem do centro em direção à borda inferior.
