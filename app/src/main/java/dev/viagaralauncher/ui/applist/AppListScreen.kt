@@ -1305,7 +1305,6 @@ private fun AppRow(
                 b.right.toInt(),
                 b.bottom.toInt(),
             )
-            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(app.packageName, iconBounds)
             isBoundsRegistered = true
         }
     }

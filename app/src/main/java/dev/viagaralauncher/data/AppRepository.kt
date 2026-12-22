@@ -75,15 +75,24 @@ class AppRepository(private val context: Context) {
         val targetView = sourceView
             ?: ViagaraApp.currentActivity?.get()?.window?.decorView
 
+        val componentKey = componentName.flattenToShortString()
         val optionsBundle = if (targetView != null) {
             val startX = targetBounds.left.coerceAtLeast(0)
             val startY = targetBounds.top.coerceAtLeast(0)
             val width = targetBounds.width().coerceAtLeast(1)
             val height = targetBounds.height().coerceAtLeast(1)
-            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onAppLaunched(componentName.packageName, targetBounds)
+            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onAppLaunched(
+                packageName = componentName.packageName,
+                bounds = targetBounds,
+                componentKey = componentKey,
+            )
             ActivityOptions.makeClipRevealAnimation(targetView, startX, startY, width, height).toBundle()
         } else {
-            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onAppLaunched(componentName.packageName, targetBounds)
+            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onAppLaunched(
+                packageName = componentName.packageName,
+                bounds = targetBounds,
+                componentKey = componentKey,
+            )
             null
         }
 

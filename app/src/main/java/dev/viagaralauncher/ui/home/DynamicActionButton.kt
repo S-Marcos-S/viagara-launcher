@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -175,6 +176,12 @@ fun DynamicActionButton(
         currentGesture = DynamicGesture.NONE
     }
 
+    DisposableEffect(clickApp?.key, swipeUpApp?.key, swipeDownApp?.key) {
+        onDispose {
+            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.unregisterTargetsByPrefix("niagara_dynbtn_")
+        }
+    }
+
     // Outer container has fixed size to guarantee zero horizontal shift when drag starts/ends
     Box(
         modifier = modifier
@@ -189,9 +196,36 @@ fun DynamicActionButton(
                         b.bottom.toInt(),
                     )
                     buttonBounds = r
-                    clickApp?.let { dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(it.packageName, r) }
-                    swipeUpApp?.let { dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(it.packageName, r) }
-                    swipeDownApp?.let { dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(it.packageName, r) }
+                    clickApp?.let {
+                        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.registerTarget(
+                            targetId = "niagara_dynbtn_click_${it.key}",
+                            packageName = it.packageName,
+                            componentKey = it.key,
+                            surface = dev.viagaralauncher.ui.transition.TargetSurface.DOCK,
+                            page = 0,
+                            bounds = r,
+                        )
+                    }
+                    swipeUpApp?.let {
+                        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.registerTarget(
+                            targetId = "niagara_dynbtn_up_${it.key}",
+                            packageName = it.packageName,
+                            componentKey = it.key,
+                            surface = dev.viagaralauncher.ui.transition.TargetSurface.DOCK,
+                            page = 0,
+                            bounds = r,
+                        )
+                    }
+                    swipeDownApp?.let {
+                        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.registerTarget(
+                            targetId = "niagara_dynbtn_down_${it.key}",
+                            packageName = it.packageName,
+                            componentKey = it.key,
+                            surface = dev.viagaralauncher.ui.transition.TargetSurface.DOCK,
+                            page = 0,
+                            bounds = r,
+                        )
+                    }
                 }
             }
             .pointerInput(clickApp, swipeUpApp, swipeDownApp, hapticsEnabled) {

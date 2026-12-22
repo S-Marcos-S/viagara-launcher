@@ -164,6 +164,11 @@ import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
+import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
+import dev.viagaralauncher.ui.transition.HomeReturnBottomExitOverlay
+import dev.viagaralauncher.ui.transition.TargetSurface
+import dev.viagaralauncher.ui.transition.rememberHomeReturnScale
+import dev.viagaralauncher.ui.transition.rememberIconReturnVisuals
 import dev.viagaralauncher.util.AppUninstallManager
 import dev.viagaralauncher.widget.LongPressFrameLayout
 import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
@@ -472,6 +477,10 @@ fun PixelHomeScreen(
         initialPage = 0,
         pageCount = { effectivePageCount },
     )
+    LaunchedEffect(pagerState.currentPage) {
+        AppLaunchTransitionManager.setActiveHomePage(pagerState.currentPage)
+    }
+    val homeReturnScale = rememberHomeReturnScale()
     var autoFlipScrollJob by remember { mutableStateOf<Job?>(null) }
     var autoFlipTargetPage by remember { mutableStateOf<Int?>(null) }
 
@@ -1350,7 +1359,11 @@ fun PixelHomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = drawerClosedFraction.value.coerceIn(0f, 1f) }
+                .graphicsLayer {
+                    alpha = drawerClosedFraction.value.coerceIn(0f, 1f)
+                    scaleX = homeReturnScale
+                    scaleY = homeReturnScale
+                }
                 .then(
                     if (drawerVisible) {
                         Modifier.pointerInput(Unit) {
@@ -1648,6 +1661,9 @@ fun PixelHomeScreen(
                                                             !notificationsByPackage[appInfo.packageName].isNullOrEmpty(),
                                                         isDropTarget = isDropMergeTarget,
                                                         hapticsEnabled = hapticsEnabled,
+                                                        transitionTargetId = "pixel_home_${item.id}",
+                                                        transitionSurface = TargetSurface.HOME_ICON,
+                                                        transitionPage = pageIndex,
                                                         onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                         onLaunch = { bounds -> onLaunch(appInfo, bounds) },
                                                         onDragStarted = { rootPt ->
@@ -1682,6 +1698,12 @@ fun PixelHomeScreen(
                                                         springLoadProgress.value
                                                     } else {
                                                         0f
+                                                    }
+                                                    val folderTargetPrefix = "pixel_folder_${item.id}_"
+                                                    DisposableEffect(folderTargetPrefix, displayFolder.apps, pageIndex) {
+                                                        onDispose {
+                                                            AppLaunchTransitionManager.unregisterTargetsByPrefix(folderTargetPrefix)
+                                                        }
                                                     }
                                                     PixelFlexibleFolderTile(
                                                         item = item,
@@ -1771,7 +1793,27 @@ fun PixelHomeScreen(
                                                             directResizeBounds = null
                                                             directResizeBlocked = false
                                                         },
-                                                        onBoundsChanged = { bounds -> folderBoundsById[folder.id] = bounds },
+                                                        onBoundsChanged = { bounds ->
+                                                            folderBoundsById[folder.id] = bounds
+                                                            val androidRect = Rect(
+                                                                bounds.left.toInt(),
+                                                                bounds.top.toInt(),
+                                                                bounds.right.toInt(),
+                                                                bounds.bottom.toInt(),
+                                                            )
+                                                            displayFolder.apps.forEach { memberKey ->
+                                                                val memberApp = appsByKey[memberKey] ?: return@forEach
+                                                                AppLaunchTransitionManager.registerTarget(
+                                                                    targetId = "${folderTargetPrefix}${memberApp.key}",
+                                                                    packageName = memberApp.packageName,
+                                                                    componentKey = memberApp.key,
+                                                                    surface = TargetSurface.HOME_FOLDER,
+                                                                    page = pageIndex,
+                                                                    bounds = androidRect,
+                                                                    alwaysVisible = false,
+                                                                )
+                                                            }
+                                                        },
                                                         onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                         onOpenFolder = { bounds ->
                                                             activeFolderSourceBounds = bounds
@@ -2152,6 +2194,9 @@ fun PixelHomeScreen(
                                                                 !notificationsByPackage[appInfo.packageName].isNullOrEmpty(),
                                                             isDropTarget = isMerge,
                                                             hapticsEnabled = hapticsEnabled,
+                                                            transitionTargetId = "pixel_dock_${item.id}",
+                                                            transitionSurface = TargetSurface.DOCK,
+                                                            transitionPage = 0,
                                                             onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                             onLaunch = { bounds -> onLaunch(appInfo, bounds) },
                                                             onDragStarted = { rootPt ->
@@ -2191,6 +2236,12 @@ fun PixelHomeScreen(
                                                         } else {
                                                             0f
                                                         }
+                                                        val dockFolderPrefix = "pixel_dock_folder_${item.id}_"
+                                                        DisposableEffect(dockFolderPrefix, displayFolder.apps) {
+                                                            onDispose {
+                                                                AppLaunchTransitionManager.unregisterTargetsByPrefix(dockFolderPrefix)
+                                                            }
+                                                        }
                                                         PixelGridFolderTile(
                                                             item = item,
                                                             folder = displayFolder,
@@ -2202,7 +2253,27 @@ fun PixelHomeScreen(
                                                             isDropTarget = isMerge,
                                                             springLoadProgress = dockFolderSpringProgress,
                                                             hapticsEnabled = hapticsEnabled,
-                                                            onBoundsChanged = { bounds -> folderBoundsById[folder.id] = bounds },
+                                                            onBoundsChanged = { bounds ->
+                                                                folderBoundsById[folder.id] = bounds
+                                                                val androidRect = Rect(
+                                                                    bounds.left.toInt(),
+                                                                    bounds.top.toInt(),
+                                                                    bounds.right.toInt(),
+                                                                    bounds.bottom.toInt(),
+                                                                )
+                                                                displayFolder.apps.forEach { memberKey ->
+                                                                    val memberApp = appsByKey[memberKey] ?: return@forEach
+                                                                    AppLaunchTransitionManager.registerTarget(
+                                                                        targetId = "${dockFolderPrefix}${memberApp.key}",
+                                                                        packageName = memberApp.packageName,
+                                                                        componentKey = memberApp.key,
+                                                                        surface = TargetSurface.HOME_FOLDER,
+                                                                        page = 0,
+                                                                        bounds = androidRect,
+                                                                        alwaysVisible = true,
+                                                                    )
+                                                                }
+                                                            },
                                                             onHoldingAnyChanged = { isHoldingAnyTile = it },
                                                             onOpenFolder = { bounds ->
                                                                 activeFolderSourceBounds = bounds
@@ -2531,6 +2602,8 @@ fun PixelHomeScreen(
             },
             modifier = Modifier.zIndex(30f),
         )
+
+        HomeReturnBottomExitOverlay(modifier = Modifier.zIndex(45f))
 
         // Single-Window In-Root Folder Overlay (below floating drag ghost for continuous drag-in/drag-out)
         val activeFolder = activeFolderId?.let { foldersById[it] }
@@ -3184,6 +3257,9 @@ private fun PixelGridAppTile(
     hasNotification: Boolean,
     isDropTarget: Boolean = false,
     hapticsEnabled: Boolean,
+    transitionTargetId: String = "pixel_app_${item.id}",
+    transitionSurface: TargetSurface = TargetSurface.HOME_ICON,
+    transitionPage: Int = 0,
     onHoldingAnyChanged: (Boolean) -> Unit = {},
     onLaunch: (Rect?) -> Unit,
     onDragStarted: (Offset) -> Unit,
@@ -3195,9 +3271,15 @@ private fun PixelGridAppTile(
     val clampedIconSize = iconSizeDp.coerceIn(36, 96)
 
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
+    var iconWindowBounds by remember { mutableStateOf<Rect?>(null) }
     var rootBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var isHolding by remember { mutableStateOf(false) }
     val dragThresholdPx = with(density) { 10.dp.toPx() }
+    val (returnAlpha, returnScale) = rememberIconReturnVisuals(transitionTargetId)
+
+    DisposableEffect(transitionTargetId) {
+        onDispose { AppLaunchTransitionManager.unregisterTarget(transitionTargetId) }
+    }
 
     val tileScale by animateFloatAsState(
         targetValue = when {
@@ -3239,7 +3321,7 @@ private fun PixelGridAppTile(
                 rootBoundsProvider = { rootBounds },
                 onHoldingChanged = { isHolding = it },
                 onHoldingAnyChanged = onHoldingAnyChanged,
-                onTap = { onLaunch(itemBounds) },
+                onTap = { onLaunch(iconWindowBounds ?: itemBounds) },
                 onDragStarted = onDragStarted,
                 onDragEnded = onDragEnded,
                 onLongPressMenu = onLongPressMenu,
@@ -3250,10 +3332,28 @@ private fun PixelGridAppTile(
         val previewShape = remember(iconShape) { iconShape.toComposeShape() }
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.graphicsLayer {
-                scaleX = tileScale
-                scaleY = tileScale
-            },
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        val b = coords.boundsInWindow()
+                        val r = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                        iconWindowBounds = r
+                        AppLaunchTransitionManager.registerTarget(
+                            targetId = transitionTargetId,
+                            packageName = appInfo.packageName,
+                            componentKey = appInfo.key,
+                            surface = transitionSurface,
+                            page = transitionPage,
+                            bounds = r,
+                        )
+                    }
+                }
+                .graphicsLayer {
+                    val combinedScale = tileScale * returnScale
+                    scaleX = combinedScale
+                    scaleY = combinedScale
+                    alpha = returnAlpha
+                },
         ) {
             if (isDropTarget) {
                 Surface(

@@ -175,11 +175,11 @@ class MainActivity : ComponentActivity() {
             intent.action == "dev.viagaralauncher.action.OPEN_NETWORK_STATS" ||
             intent.getBooleanExtra("open_network_stats", false)
 
+        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.handleGestureContract(this, intent)
         if (!isExplicitAction) {
             // Pressing HOME re-delivers the intent to us; treat it as "go back to the home screen".
             homeIntentTick++
         }
-        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.handleGestureContract(this, intent)
         handleUpdateIntent(intent)
         handleBatteryStatsIntent(intent)
         handleNetworkStatsIntent(intent)
@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity() {
         if (latestHideStatusBar == true && !isStatusBarPeekActive) {
             StatusBarFader.applyImmediate(window, visible = false)
         }
-        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherResume()
+        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherResume(this)
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherResume(this)
         if (dev.viagaralauncher.wallpaper.DailyWallpaperManager.isLiveWallpaperPickerActive) {
             dev.viagaralauncher.wallpaper.DailyWallpaperManager.onLiveWallpaperReturned(this)
@@ -219,8 +219,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherPause()
         dev.viagaralauncher.visualizer.AudioVisualizerManager.onLauncherPause()
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onLauncherDestroy()
+        super.onDestroy()
     }
 
     private fun handleWallpaperIntent(intent: Intent?) {

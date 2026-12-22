@@ -267,7 +267,7 @@ dev.viagaralauncher
 │   │       ├── LiveBackdropGlass.kt      Live GPU GraphicsLayer + RenderEffect liquid glass search pill
 │   │       └── WallpaperGlassProvider.kt Screen-space coordinate sampler for wallpaper blur
 │   ├── transition/
-│   │   └── AppLaunchTransitionManager.kt Coordinated shared-axis scale and alpha launch animations
+│   │   └── AppLaunchTransitionManager.kt AOSP GestureNavContract + SurfaceControl return-to-icon / bottom-edge exit coordinator and Compose return choreography
 │   └── wallpaper/
 │       ├── WallpaperPickerScreen.kt      Wallpaper browser with swipeable tabs, multi-select, batch download, preview
 │       └── WallpaperSettingsScreen.kt    Daily wallpaper, avoided tags/categories, sync, target screen, and cache management settings

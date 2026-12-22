@@ -780,7 +780,6 @@ private fun SearchAppRow(
                         b.bottom.toInt(),
                     )
                     iconBounds = r
-                    dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(item.app.packageName, r)
                 }
             },
         )

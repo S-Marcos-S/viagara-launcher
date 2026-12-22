@@ -285,7 +285,6 @@ fun FolderFloatingDialog(
                                                     b.bottom.toInt(),
                                                 )
                                                 itemIconBounds = r
-                                                dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(app.packageName, r)
                                             }
                                         },
                                     )

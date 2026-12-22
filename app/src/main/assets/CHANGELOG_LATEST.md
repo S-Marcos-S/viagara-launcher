@@ -1,4 +1,4 @@
-### 🚀 Novidades da Versão v0.63.1 (Beta)
+### 🚀 Novidades da Versão v0.63.2 (Beta)
 
-- **Gaveta de Apps — Fling Sem Engasgos & Fechamento em 1 Puxada:** Corrigida a recriação de nós `pointerInput` por linha reciclada durante o fling, migrado `onPlaced` para 1× por linha (5× menos callbacks/frame), trocado rótulo para `BasicText` pré-mesclado, adicionado fast-path sem alocações no `IconCache` e reduzido o custo de blur do Liquid Glass (25%).
-- **Fechamento Instantâneo no Topo:** A puxada para baixo no início da lista agora é interceptada antes do overscroll elástico do Android 12+, fechando a gaveta na primeira puxada.
+- **Animação de Fechamento de Apps Aprimorada:** Ao voltar para a tela inicial, o aplicativo fecha suavemente direto para o seu ícone ou pasta visível na tela; caso o app não esteja na tela inicial atual, o fechamento recolhe naturalmente para a parte inferior da tela.
+- **Rolagem e Fechamento da Gaveta de Apps:** Rolagem mais fluida ao deslizar rápido e fechamento da gaveta com apenas uma puxada no topo da lista.

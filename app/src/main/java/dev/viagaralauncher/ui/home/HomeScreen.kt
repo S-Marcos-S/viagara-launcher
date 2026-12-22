@@ -140,6 +140,11 @@ import dev.viagaralauncher.ui.common.EditAppDialog
 import dev.viagaralauncher.ui.common.FolderIconImage
 import dev.viagaralauncher.ui.common.recordTouchPosition
 import dev.viagaralauncher.ui.theme.ScopedThemeOverride
+import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
+import dev.viagaralauncher.ui.transition.HomeReturnBottomExitOverlay
+import dev.viagaralauncher.ui.transition.TargetSurface
+import dev.viagaralauncher.ui.transition.rememberHomeReturnScale
+import dev.viagaralauncher.ui.transition.rememberIconReturnVisuals
 import dev.viagaralauncher.widget.WidgetSlot
 import dev.viagaralauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.launch
@@ -437,9 +442,18 @@ fun HomeScreen(
         }
     } else null
 
+    LaunchedEffect(Unit) {
+        AppLaunchTransitionManager.setActiveHomePage(0)
+    }
+    val homeReturnScale = rememberHomeReturnScale()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                scaleX = homeReturnScale
+                scaleY = homeReturnScale
+            }
             .onSizeChanged { viewportHeight = it.height }
             .recordTouchPosition(touchPosition)
             .draggable(
@@ -1241,6 +1255,7 @@ fun HomeScreen(
             },
         )
     }
+    HomeReturnBottomExitOverlay()
 }
 
 /** One favorite: icon, optional name, press highlight and its context menu. */
@@ -1284,20 +1299,38 @@ private fun FavoriteRow(
     )
     val density = LocalDensity.current
     var iconBounds by remember { mutableStateOf<Rect?>(null) }
-
-    val iconModifier = Modifier.onGloballyPositioned { coords ->
-        if (coords.isAttached) {
-            val b = coords.boundsInWindow()
-            val r = Rect(
-                b.left.toInt(),
-                b.top.toInt(),
-                b.right.toInt(),
-                b.bottom.toInt(),
-            )
-            iconBounds = r
-            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(app.packageName, r)
-        }
+    val targetId = "niagara_fav_${app.key}"
+    val (returnAlpha, returnScale) = rememberIconReturnVisuals(targetId)
+    DisposableEffect(targetId) {
+        onDispose { AppLaunchTransitionManager.unregisterTarget(targetId) }
     }
+
+    val iconModifier = Modifier
+        .graphicsLayer {
+            alpha = returnAlpha
+            scaleX = returnScale
+            scaleY = returnScale
+        }
+        .onGloballyPositioned { coords ->
+            if (coords.isAttached) {
+                val b = coords.boundsInWindow()
+                val r = Rect(
+                    b.left.toInt(),
+                    b.top.toInt(),
+                    b.right.toInt(),
+                    b.bottom.toInt(),
+                )
+                iconBounds = r
+                AppLaunchTransitionManager.registerTarget(
+                    targetId = targetId,
+                    packageName = app.packageName,
+                    componentKey = app.key,
+                    surface = TargetSurface.HOME_ICON,
+                    page = 0,
+                    bounds = r,
+                )
+            }
+        }
 
     Box {
         Row(
@@ -1478,6 +1511,26 @@ private fun FolderRow(
 
     Column {
         Box {
+            val folderTargetPrefix = "niagara_folder_${folder.id}_"
+            DisposableEffect(folderTargetPrefix, members) {
+                onDispose { AppLaunchTransitionManager.unregisterTargetsByPrefix(folderTargetPrefix) }
+            }
+            val folderIconModifier = Modifier.onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    val b = coords.boundsInWindow()
+                    val r = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                    members.forEach { member ->
+                        AppLaunchTransitionManager.registerTarget(
+                            targetId = "${folderTargetPrefix}${member.key}",
+                            packageName = member.packageName,
+                            componentKey = member.key,
+                            surface = TargetSurface.HOME_FOLDER,
+                            page = 0,
+                            bounds = r,
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1512,7 +1565,7 @@ private fun FolderRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!alignRight) FolderIcon(members, iconSizeDp, contentColor, folder.icon)
+                if (!alignRight) Box(modifier = folderIconModifier) { FolderIcon(members, iconSizeDp, contentColor, folder.icon) }
                 if (showLabels) {
                     if (!alignRight) Spacer(Modifier.width(16.dp))
                     Text(
@@ -1531,7 +1584,7 @@ private fun FolderRow(
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
-                if (alignRight) FolderIcon(members, iconSizeDp, contentColor, folder.icon)
+                if (alignRight) Box(modifier = folderIconModifier) { FolderIcon(members, iconSizeDp, contentColor, folder.icon) }
             }
 
             DropdownMenu(expanded = menuExpanded, onDismissRequest = onDismissMenu, offset = menuOffset) {
@@ -1593,22 +1646,40 @@ private fun FolderRow(
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val memberTargetId = "niagara_exp_folder_${folder.id}_${member.key}"
+                        val (memberRetAlpha, memberRetScale) = rememberIconReturnVisuals(memberTargetId)
+                        DisposableEffect(memberTargetId) {
+                            onDispose { AppLaunchTransitionManager.unregisterTarget(memberTargetId) }
+                        }
                         AppIcon(
                             app = member,
                             sizeDp = (iconSizeDp * 0.8f).toInt(),
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                if (coords.isAttached) {
-                                    val b = coords.boundsInWindow()
-                                    val r = Rect(
-                                        b.left.toInt(),
-                                        b.top.toInt(),
-                                        b.right.toInt(),
-                                        b.bottom.toInt(),
-                                    )
-                                    memberIconBounds = r
-                                    dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.updateIconBounds(member.packageName, r)
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    alpha = memberRetAlpha
+                                    scaleX = memberRetScale
+                                    scaleY = memberRetScale
                                 }
-                            },
+                                .onGloballyPositioned { coords ->
+                                    if (coords.isAttached) {
+                                        val b = coords.boundsInWindow()
+                                        val r = Rect(
+                                            b.left.toInt(),
+                                            b.top.toInt(),
+                                            b.right.toInt(),
+                                            b.bottom.toInt(),
+                                        )
+                                        memberIconBounds = r
+                                        AppLaunchTransitionManager.registerTarget(
+                                            targetId = memberTargetId,
+                                            packageName = member.packageName,
+                                            componentKey = member.key,
+                                            surface = TargetSurface.HOME_ICON,
+                                            page = 0,
+                                            bounds = r,
+                                        )
+                                    }
+                                },
                         )
                         if (showLabels) {
                             Spacer(Modifier.width(16.dp))

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,6 +113,7 @@ private object IconCache {
 
     fun get(key: String): ImageBitmap? = cache.get(key)
     fun put(key: String, value: ImageBitmap) = cache.put(key, value)
+    fun snapshot(): Map<String, ImageBitmap> = cache.snapshot()
 
     /**
      * Dropped wholesale when a package is added, removed or changed: an app that ships a new
@@ -122,6 +124,24 @@ private object IconCache {
 }
 
 fun clearIconCache() = IconCache.clear()
+
+/**
+ * Fast, non-blocking icon bitmap lookup used by [dev.viagaralauncher.ui.transition.AppLaunchTransitionManager]
+ * to render the exact user-configured icon inside the GestureNavContract floating SurfaceControl.
+ */
+fun findCachedIconBitmapForPackage(context: Context, packageName: String, px: Int): Bitmap? {
+    val safePx = px.coerceIn(48, 256)
+    val snapshot = IconCache.snapshot()
+    val match = snapshot.entries.firstOrNull { (key, _) ->
+        key.startsWith("$packageName/") || key.contains("|$packageName/")
+    }?.value
+    if (match != null) {
+        return runCatching { match.asAndroidBitmap() }.getOrNull()
+    }
+    return runCatching {
+        context.packageManager.getApplicationIcon(packageName).toBitmap(safePx, safePx, Bitmap.Config.ARGB_8888)
+    }.getOrNull()
+}
 
 private fun iconCacheKey(
     app: AppInfo,
