@@ -1090,9 +1090,10 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { pref ->
             pref[Keys.PIXEL_SHOW_AT_A_GLANCE] = enabled
             val current = PixelLayoutEngine.decode(pref[Keys.PIXEL_HOME_LAYOUT])
-            if (current.isNotEmpty()) {
+            if (current.isNotEmpty() || pref[Keys.PIXEL_LAYOUT_INITIALIZED] == true) {
                 val grid = PixelGridSize.fromName(pref[Keys.PIXEL_GRID_SIZE])
-                val reconciled = PixelLayoutEngine.reconcileLayout(current, grid.cols, grid.rows, enabled)
+                val withGlance = PixelLayoutEngine.ensureAtAGlanceItem(current, grid.cols, grid.rows, enabled)
+                val reconciled = PixelLayoutEngine.reconcileLayout(withGlance, grid.cols, grid.rows, enabled)
                 pref[Keys.PIXEL_HOME_LAYOUT] = PixelLayoutEngine.encode(reconciled)
             }
         }
@@ -1164,7 +1165,7 @@ class Prefs(private val context: Context) {
                 rows = grid.rows,
                 atAGlanceEnabled = atAGlance,
             )
-            val maxSpanY = (grid.rows - PixelLayoutEngine.reservedTopRows(placement.page, atAGlance)).coerceAtLeast(1)
+            val maxSpanY = (grid.rows - PixelLayoutEngine.effectiveReservedTopRows(current, placement.page, atAGlance)).coerceAtLeast(1)
             val updated = current + PixelGridItem(
                 type = PixelItemType.WIDGET,
                 page = placement.page,

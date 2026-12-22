@@ -310,6 +310,7 @@ fun PixelHomeScreen(
         onUpdateLayout(updated)
     },
     onRemoveWidget: (Int) -> Unit,
+    onDisableAtAGlance: () -> Unit = {},
     onOpenAgenda: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -659,6 +660,7 @@ fun PixelHomeScreen(
                     DragDropTarget.UninstallZone
 
                 state.item.type != PixelItemType.WIDGET &&
+                    state.item.type != PixelItemType.AT_A_GLANCE &&
                     state.item.spanX == 1 &&
                     state.item.spanY == 1 &&
                     dockBoundsInRoot != androidx.compose.ui.geometry.Rect.Zero &&
@@ -688,12 +690,15 @@ fun PixelHomeScreen(
 
                 workspaceBoundsInRoot != androidx.compose.ui.geometry.Rect.Zero &&
                     (pt.y in workspaceBoundsInRoot.top..workspaceBoundsInRoot.bottom ||
-                        ((state.item.type == PixelItemType.WIDGET || state.item.spanX > 1 || state.item.spanY > 1) &&
+                        ((state.item.type == PixelItemType.WIDGET ||
+                            state.item.type == PixelItemType.AT_A_GLANCE ||
+                            state.item.spanX > 1 ||
+                            state.item.spanY > 1) &&
                             pt.y >= workspaceBoundsInRoot.top)) -> {
                     val page = activeWorkspacePage
                     val cellW = (workspaceBoundsInRoot.width / gridSize.cols).coerceAtLeast(1f)
                     val cellH = (workspaceBoundsInRoot.height / gridSize.rows).coerceAtLeast(1f)
-                    val minRow = PixelLayoutEngine.reservedTopRows(page, showAtAGlance)
+                    val minRow = PixelLayoutEngine.effectiveReservedTopRows(layoutItems, page, showAtAGlance)
                     val maxSpanY = (gridSize.rows - minRow).coerceAtLeast(1)
                     val effSpanX = state.item.spanX.coerceIn(1, gridSize.cols)
                     val effSpanY = state.item.spanY.coerceIn(1, maxSpanY)
@@ -963,14 +968,19 @@ fun PixelHomeScreen(
                         onUpsertFolderAndLayout(updatedSource, updatedLayout)
                     }
                 } else if (!fromDrawer) {
-                    val removedWidgetIds = if (dragged.type == PixelItemType.WIDGET) dragged.allWidgetIds else emptyList()
-                    val updated = currentLayout.filterNot {
-                        it.id == dragged.id ||
-                            (dragged.type == PixelItemType.WIDGET && removedWidgetIds.isNotEmpty() &&
-                                it.allWidgetIds.any { wid -> wid in removedWidgetIds })
+                    if (dragged.type == PixelItemType.AT_A_GLANCE) {
+                        HapticUtil.tick(view, currentHapticsEnabled)
+                        onDisableAtAGlance()
+                    } else {
+                        val removedWidgetIds = if (dragged.type == PixelItemType.WIDGET) dragged.allWidgetIds else emptyList()
+                        val updated = currentLayout.filterNot {
+                            it.id == dragged.id ||
+                                (dragged.type == PixelItemType.WIDGET && removedWidgetIds.isNotEmpty() &&
+                                    it.allWidgetIds.any { wid -> wid in removedWidgetIds })
+                        }
+                        onUpdateLayout(updated)
+                        removedWidgetIds.forEach { wid -> onRemoveWidget(wid) }
                     }
-                    onUpdateLayout(updated)
-                    removedWidgetIds.forEach { wid -> onRemoveWidget(wid) }
                 }
             }
 
@@ -1099,7 +1109,9 @@ fun PixelHomeScreen(
                             onUpsertFolderAndLayout(updatedFolder, updatedLayout)
                         }
 
-                        PixelItemType.WIDGET -> Unit
+                        PixelItemType.WIDGET,
+                        PixelItemType.AT_A_GLANCE,
+                        -> Unit
                     }
                 } else if (target.canPlace) {
                     if (fromDrawer && dragged.appKey != null) {
@@ -1423,7 +1435,18 @@ fun PixelHomeScreen(
                                                                 .filter { it.page == pageIndex && it.type == PixelItemType.WIDGET }
                                                                 .flatMap { it.allWidgetIds }
                                                                 .forEach { onRemoveWidget(it) }
-                                                            onUpdateLayout(PixelLayoutEngine.removePage(layoutItems, pageIndex))
+                                                            val afterRemoval = PixelLayoutEngine.removePage(layoutItems, pageIndex)
+                                                            val finalLayout = if (showAtAGlance) {
+                                                                PixelLayoutEngine.ensureAtAGlanceItem(
+                                                                    items = afterRemoval,
+                                                                    cols = gridSize.cols,
+                                                                    rows = gridSize.rows,
+                                                                    enabled = true,
+                                                                )
+                                                            } else {
+                                                                afterRemoval
+                                                            }
+                                                            onUpdateLayout(finalLayout)
                                                             showTrailingBlankPage = false
                                                         }
                                                     }
@@ -1513,8 +1536,13 @@ fun PixelHomeScreen(
                                 }
                             }
 
-                            // Pixel At a Glance Header anchored on Page 0, Row 0
-                            if (pageIndex == 0 && showAtAGlance && pageWidthPx > 0f && pageHeightPx > 0f) {
+                            // Fallback header only during the single-frame migration before AT_A_GLANCE item is persisted
+                            if (pageIndex == 0 &&
+                                showAtAGlance &&
+                                !PixelLayoutEngine.hasExplicitAtAGlance(layoutItems) &&
+                                pageWidthPx > 0f &&
+                                pageHeightPx > 0f
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .offset { IntOffset(0, 0) }
@@ -1529,6 +1557,7 @@ fun PixelHomeScreen(
                                         contentColor = contentColor,
                                         nowPlayingEnabled = nowPlayingEnabled,
                                         onOpenAgenda = onOpenAgenda,
+                                        hapticsEnabled = hapticsEnabled,
                                     )
                                 }
                             }
@@ -1821,6 +1850,47 @@ fun PixelHomeScreen(
                                                     },
                                                 )
                                             }
+
+                                            PixelItemType.AT_A_GLANCE -> {
+                                                if (showAtAGlance) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .padding(horizontal = 6.dp),
+                                                        contentAlignment = Alignment.CenterStart,
+                                                    ) {
+                                                        PixelAtAGlance(
+                                                            contentColor = contentColor,
+                                                            nowPlayingEnabled = nowPlayingEnabled,
+                                                            onOpenAgenda = onOpenAgenda,
+                                                            hapticsEnabled = hapticsEnabled,
+                                                            isResizing = isBeingResized,
+                                                            onHoldingChanged = { isHoldingAnyTile = it },
+                                                            onLongPressMenu = {
+                                                                isHoldingAnyTile = false
+                                                                dragState = null
+                                                                menuForItem = item
+                                                            },
+                                                            onDragStarted = { rootPt, widthPx, heightPx, grabOffset ->
+                                                                isHoldingAnyTile = false
+                                                                resizingWidgetId = null
+                                                                directResizeItemId = null
+                                                                directResizeBounds = null
+                                                                dragState = PixelDragState(
+                                                                    item = item,
+                                                                    pointerInRoot = rootPt,
+                                                                    startPointerInRoot = rootPt,
+                                                                    isDraggingActive = true,
+                                                                    widgetWidthPx = widthPx,
+                                                                    widgetHeightPx = heightPx,
+                                                                    grabOffsetFromCenterPx = grabOffset,
+                                                                )
+                                                            },
+                                                            onDragEnded = { finishActiveDrag() },
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1874,7 +1944,7 @@ fun PixelHomeScreen(
                             if (movingWidgetId != null && pageWidthPx > 0f && pageHeightPx > 0f) {
                                 val movingItem = layoutItems.find { it.id == movingWidgetId }
                                 if (movingItem != null) {
-                                    val minRow = PixelLayoutEngine.reservedTopRows(pageIndex, showAtAGlance)
+                                    val minRow = PixelLayoutEngine.effectiveReservedTopRows(layoutItems, pageIndex, showAtAGlance)
                                     val maxSpanY = (gridSize.rows - minRow).coerceAtLeast(1)
                                     val effSpanX = movingItem.spanX.coerceIn(1, gridSize.cols)
                                     val effSpanY = movingItem.spanY.coerceIn(1, maxSpanY)
@@ -2148,7 +2218,9 @@ fun PixelHomeScreen(
                                                     }
                                                 }
 
-                                                PixelItemType.WIDGET -> Unit
+                                                PixelItemType.WIDGET,
+                                                PixelItemType.AT_A_GLANCE,
+                                                -> Unit
                                             }
                                         }
                                     }
@@ -2562,9 +2634,10 @@ fun PixelHomeScreen(
         )
         if (ghostDrag != null && ghostDrag.isDraggingActive) {
             val isWidget = ghostDrag.item.type == PixelItemType.WIDGET
+            val isAtAGlance = ghostDrag.item.type == PixelItemType.AT_A_GLANCE
             val isExpandedFolder = ghostDrag.item.type == PixelItemType.FOLDER &&
                 (ghostDrag.item.spanX > 1 || ghostDrag.item.spanY > 1)
-            val usesFullBounds = isWidget || isExpandedFolder
+            val usesFullBounds = isWidget || isExpandedFolder || isAtAGlance
             val fullW = if (ghostDrag.widgetWidthPx > 0f) ghostDrag.widgetWidthPx else with(density) { 180.dp.toPx() }
             val fullH = if (ghostDrag.widgetHeightPx > 0f) ghostDrag.widgetHeightPx else with(density) { 96.dp.toPx() }
             val halfW = if (usesFullBounds) fullW * 0.5f else with(density) { (iconSizeDp.dp * 0.65f).toPx() }
@@ -2677,6 +2750,29 @@ fun PixelHomeScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    PixelItemType.AT_A_GLANCE -> {
+                        val wDp = with(density) { fullW.toDp() }
+                        val hDp = with(density) { fullH.toDp() }
+                        val ghostShape = RoundedCornerShape(18.dp)
+                        Box(
+                            contentAlignment = Alignment.CenterStart,
+                            modifier = Modifier
+                                .size(wDp, hDp)
+                                .clip(ghostShape)
+                                .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
+                                .border(1.5.dp, colorScheme.primary.copy(alpha = 0.8f), ghostShape)
+                                .padding(horizontal = 6.dp),
+                        ) {
+                            PixelAtAGlance(
+                                contentColor = contentColor,
+                                nowPlayingEnabled = nowPlayingEnabled,
+                                onOpenAgenda = {},
+                                hapticsEnabled = false,
+                                isPreviewGhost = true,
+                            )
                         }
                     }
                 }
@@ -2820,6 +2916,31 @@ fun PixelHomeScreen(
 
                 PixelItemType.WIDGET -> {
                     menuForItem = null
+                }
+
+                PixelItemType.AT_A_GLANCE -> {
+                    ScopedThemeOverride(LauncherThemeObject.MENUS_DIALOGS.key) {
+                        PixelAtAGlanceMenuDialog(
+                            onResize = {
+                                menuForItem = null
+                                resizingWidgetId = item.id
+                                resizeActivityTick++
+                            },
+                            onMove = {
+                                menuForItem = null
+                                movingWidgetId = item.id
+                            },
+                            onOpenAgenda = {
+                                menuForItem = null
+                                onOpenAgenda()
+                            },
+                            onRemove = {
+                                menuForItem = null
+                                onDisableAtAGlance()
+                            },
+                            onDismiss = { menuForItem = null },
+                        )
+                    }
                 }
             }
         }
@@ -3381,6 +3502,51 @@ private fun PixelWidgetMenuDialog(
                 TextButtonRow(
                     icon = Icons.Filled.Delete,
                     label = stringResource(if (isStack) R.string.pixel_widget_stack_remove_all else R.string.pixel_drop_remove),
+                    onClick = onRemove,
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun PixelAtAGlanceMenuDialog(
+    onResize: () -> Unit,
+    onMove: () -> Unit,
+    onOpenAgenda: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.CalendarToday, contentDescription = null) },
+        title = { Text(stringResource(R.string.pixel_at_a_glance_options)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButtonRow(
+                    icon = Icons.Filled.OpenInFull,
+                    label = stringResource(R.string.pixel_at_a_glance_resize),
+                    onClick = onResize,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.OpenWith,
+                    label = stringResource(R.string.pixel_at_a_glance_move),
+                    onClick = onMove,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.CalendarToday,
+                    label = stringResource(R.string.pixel_at_a_glance_open_agenda),
+                    onClick = onOpenAgenda,
+                )
+                TextButtonRow(
+                    icon = Icons.Filled.Delete,
+                    label = stringResource(R.string.pixel_drop_remove),
                     onClick = onRemove,
                 )
             }

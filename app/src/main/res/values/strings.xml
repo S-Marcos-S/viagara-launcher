@@ -1413,7 +1413,7 @@
     <string name="pixel_settings_section_grid">Workspace grid &amp; header</string>
     <string name="pixel_settings_grid_size">Grid size</string>
     <string name="pixel_settings_at_a_glance">At a Glance</string>
-    <string name="pixel_settings_at_a_glance_detail">Show date, upcoming Agenda events, and active music at the top of the first page</string>
+    <string name="pixel_settings_at_a_glance_detail">Show a movable date widget with swipeable Agenda events and active music</string>
     <string name="pixel_settings_search_bar">Bottom search bar</string>
     <string name="pixel_settings_search_bar_detail">Show the floating search pill with quick Agenda access below the dock</string>
     <string name="pixel_settings_drawer_liquid_glass">Liquid glass search bar</string>
@@ -1435,6 +1435,10 @@
     <string name="pixel_settings_reset_confirm">This will rearrange the Pixel home grid and dock back to a fresh layout. Your installed apps and Viagara favorites will stay intact.</string>
     <string name="pixel_settings_reset_action">Reset layout</string>
     <string name="pixel_at_a_glance_empty">Tap to view your Agenda</string>
+    <string name="pixel_at_a_glance_options">At a Glance</string>
+    <string name="pixel_at_a_glance_resize">Resize</string>
+    <string name="pixel_at_a_glance_move">Move</string>
+    <string name="pixel_at_a_glance_open_agenda">Open Agenda</string>
     <string name="pixel_drawer_search_hint">Search apps…</string>
     <string name="pixel_clear_search">Clear search</string>
     <string name="pixel_no_apps_found">No apps matching “%1$s”</string>

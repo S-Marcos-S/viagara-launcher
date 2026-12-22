@@ -60,6 +60,7 @@ import androidx.compose.ui.zIndex
 import dev.viagaralauncher.R
 import dev.viagaralauncher.data.PixelGridItem
 import dev.viagaralauncher.data.PixelGridSize
+import dev.viagaralauncher.data.PixelItemType
 import dev.viagaralauncher.data.PixelLayoutEngine
 import dev.viagaralauncher.service.HapticUtil
 import dev.viagaralauncher.ui.theme.LocalGlassThemeActive
@@ -123,7 +124,7 @@ fun PixelFluxResizeOverlay(
     val isGlassActive = LocalGlassThemeActive.current
     val isDark = isSystemInDarkTheme()
 
-    val minRow = PixelLayoutEngine.reservedTopRows(pageIndex, showAtAGlance)
+    val minRow = PixelLayoutEngine.effectiveReservedTopRows(layoutItems, pageIndex, showAtAGlance)
     val minYBound = minRow * cellH
     val maxXBound = gridSize.cols * cellW
     val maxYBound = gridSize.rows * cellH
@@ -182,14 +183,20 @@ fun PixelFluxResizeOverlay(
     )
 
     fun evaluateLiveBounds(rawLeft: Float, rawTop: Float, rawRight: Float, rawBottom: Float) {
-        val snapCol = (rawLeft / cellW).roundToInt().coerceIn(0, gridSize.cols - 1)
-        val snapRow = (rawTop / cellH).roundToInt().coerceIn(minRow, gridSize.rows - 1)
-        val snapEndCol = (rawRight / cellW).roundToInt().coerceIn(snapCol + 1, gridSize.cols)
-        val snapEndRow = (rawBottom / cellH).roundToInt().coerceIn(snapRow + 1, gridSize.rows)
-        val snapSpanX = (snapEndCol - snapCol).coerceAtLeast(1)
-        val snapSpanY = (snapEndRow - snapRow).coerceAtLeast(1)
-
         val cur = currentItem
+        val minSpanX = if (cur.type == PixelItemType.AT_A_GLANCE) minOf(2, gridSize.cols).coerceAtLeast(1) else 1
+        val maxSpanY = if (cur.type == PixelItemType.AT_A_GLANCE) {
+            minOf(2, (gridSize.rows - minRow).coerceAtLeast(1))
+        } else {
+            (gridSize.rows - minRow).coerceAtLeast(1)
+        }
+        val snapCol = (rawLeft / cellW).roundToInt().coerceIn(0, (gridSize.cols - minSpanX).coerceAtLeast(0))
+        val snapRow = (rawTop / cellH).roundToInt().coerceIn(minRow, gridSize.rows - 1)
+        val snapEndCol = (rawRight / cellW).roundToInt().coerceIn(snapCol + minSpanX, gridSize.cols)
+        val snapEndRow = (rawBottom / cellH).roundToInt().coerceIn(snapRow + 1, minOf(snapRow + maxSpanY, gridSize.rows))
+        val snapSpanX = (snapEndCol - snapCol).coerceAtLeast(minSpanX)
+        val snapSpanY = (snapEndRow - snapRow).coerceIn(1, maxSpanY)
+
         if (snapCol == cur.col && snapRow == cur.row && snapSpanX == cur.spanX && snapSpanY == cur.spanY) {
             blockedPreview = false
             return

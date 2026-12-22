@@ -224,12 +224,22 @@ class NowPlayingListenerService : NotificationListenerService() {
             ?: controllers?.firstOrNull { it.playbackState != null }
             ?: controllers?.firstOrNull()
 
-        if (next?.sessionToken != watched?.sessionToken) {
+        val tokenChanged = next?.sessionToken != watched?.sessionToken
+        if (tokenChanged) {
             detach()
             watched = next
             next?.registerCallback(controllerCallback)
+            republish()
+            return
         }
-        republish()
+
+        // Avoid redundant republishing on unrelated notification updates when the watched session
+        // is unchanged and already synchronized with NowPlayingBus.
+        val hasBusState = NowPlayingBus.state.value != null
+        val isWatchedLive = watched != null && isLive(watched?.playbackState)
+        if (hasBusState != isWatchedLive) {
+            republish()
+        }
     }
 
     private fun detach() {

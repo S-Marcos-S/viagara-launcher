@@ -1388,7 +1388,7 @@
     <string name="pixel_settings_section_grid">Grade e cabeçalho</string>
     <string name="pixel_settings_grid_size">Tamanho da grade</string>
     <string name="pixel_settings_at_a_glance">At a Glance</string>
-    <string name="pixel_settings_at_a_glance_detail">Exibir data, próximos compromissos da Agenda e música ativa no topo da primeira página</string>
+    <string name="pixel_settings_at_a_glance_detail">Exibir widget móvel de data com compromissos da Agenda e música ativa deslizáveis</string>
     <string name="pixel_settings_search_bar">Barra de pesquisa inferior</string>
     <string name="pixel_settings_search_bar_detail">Exibir a barra flutuante de pesquisa com atalho rápido da Agenda abaixo da dock</string>
     <string name="pixel_settings_drawer_liquid_glass">Vidro líquido na barra de pesquisa</string>
@@ -1410,6 +1410,10 @@
     <string name="pixel_settings_reset_confirm">Isto irá reorganizar a grade Pixel e a dock para o padrão inicial. Os seus apps instalados e favoritos não serão apagados.</string>
     <string name="pixel_settings_reset_action">Redefinir layout</string>
     <string name="pixel_at_a_glance_empty">Toque para abrir a Agenda</string>
+    <string name="pixel_at_a_glance_options">At a Glance</string>
+    <string name="pixel_at_a_glance_resize">Redimensionar</string>
+    <string name="pixel_at_a_glance_move">Mover</string>
+    <string name="pixel_at_a_glance_open_agenda">Abrir Agenda</string>
     <string name="pixel_drawer_search_hint">Pesquisar apps…</string>
     <string name="pixel_clear_search">Limpar pesquisa</string>
     <string name="pixel_no_apps_found">Nenhum app encontrado para “%1$s”</string>

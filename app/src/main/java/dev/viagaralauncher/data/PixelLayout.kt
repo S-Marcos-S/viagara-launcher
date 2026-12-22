@@ -31,7 +31,8 @@ enum class PixelGridSize(val cols: Int, val rows: Int, val label: String) {
 enum class PixelItemType {
     APP,
     FOLDER,
-    WIDGET
+    WIDGET,
+    AT_A_GLANCE,
 }
 
 /**
@@ -84,9 +85,98 @@ data class GridPlacement(
 object PixelLayoutEngine {
 
     const val DOCK_PAGE = -1
+    const val AT_A_GLANCE_ID = "pixel_at_a_glance"
 
     fun reservedTopRows(page: Int, atAGlanceEnabled: Boolean): Int =
         if (page == 0 && atAGlanceEnabled) 1 else 0
+
+    fun hasExplicitAtAGlance(items: List<PixelGridItem>): Boolean =
+        items.any { it.type == PixelItemType.AT_A_GLANCE }
+
+    /**
+     * When an explicit [PixelItemType.AT_A_GLANCE] item exists in [items], its own grid bounds
+     * handle collision detection so Row 0 on Page 0 is free whenever At a Glance is moved away.
+     * Falls back to [reservedTopRows] for legacy layouts that have not migrated yet.
+     */
+    fun effectiveReservedTopRows(
+        items: List<PixelGridItem>,
+        page: Int,
+        atAGlanceEnabled: Boolean,
+    ): Int = if (hasExplicitAtAGlance(items)) 0 else reservedTopRows(page, atAGlanceEnabled)
+
+    /**
+     * Ensures [items] has a single movable [PixelItemType.AT_A_GLANCE] item when [enabled] is true,
+     * or strips all At a Glance items when [enabled] is false.
+     */
+    fun ensureAtAGlanceItem(
+        items: List<PixelGridItem>,
+        cols: Int,
+        rows: Int,
+        enabled: Boolean,
+    ): List<PixelGridItem> {
+        if (!enabled) {
+            return items.filterNot { it.type == PixelItemType.AT_A_GLANCE }
+        }
+        val minSpanX = minOf(2, cols).coerceAtLeast(1)
+        val maxSpanY = minOf(2, rows).coerceAtLeast(1)
+        val existing = items.firstOrNull { it.type == PixelItemType.AT_A_GLANCE }
+        if (existing != null) {
+            val cleaned = items.filterNot { it.type == PixelItemType.AT_A_GLANCE && it.id != existing.id }
+            val safePage = existing.page.coerceAtLeast(0)
+            val safeSpanX = existing.spanX.coerceIn(minSpanX, cols)
+            val safeSpanY = existing.spanY.coerceIn(1, maxSpanY)
+            val safeCol = existing.col.coerceIn(0, (cols - safeSpanX).coerceAtLeast(0))
+            val safeRow = existing.row.coerceIn(0, (rows - safeSpanY).coerceAtLeast(0))
+            return cleaned.map {
+                if (it.id == existing.id) {
+                    it.copy(
+                        page = safePage,
+                        row = safeRow,
+                        col = safeCol,
+                        spanX = safeSpanX,
+                        spanY = safeSpanY,
+                    )
+                } else {
+                    it
+                }
+            }
+        }
+        val defaultSpanX = cols.coerceAtLeast(1)
+        val canPlaceDefault = canPlaceItem(
+            items = items,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = defaultSpanX,
+            spanY = 1,
+            cols = cols,
+            rows = rows,
+            atAGlanceEnabled = false,
+        )
+        val placement = if (canPlaceDefault) {
+            GridPlacement(page = 0, row = 0, col = 0)
+        } else {
+            findFirstEmptyCell(
+                items = items,
+                startPage = 0,
+                spanX = defaultSpanX,
+                spanY = 1,
+                cols = cols,
+                rows = rows,
+                atAGlanceEnabled = false,
+            )
+        }
+        val atAGlanceItem = PixelGridItem(
+            id = AT_A_GLANCE_ID,
+            type = PixelItemType.AT_A_GLANCE,
+            page = placement.page,
+            row = placement.row,
+            col = placement.col,
+            spanX = defaultSpanX,
+            spanY = 1,
+        )
+        return listOf(atAGlanceItem) + items
+    }
 
     fun pageCount(items: List<PixelGridItem>): Int {
         val maxPage = items.filter { it.page >= 0 }.maxOfOrNull { it.page } ?: 0
@@ -113,7 +203,7 @@ object PixelLayoutEngine {
         }
 
         if (page < 0 || col !in 0 until cols || row !in 0 until rows) return true
-        if (row < reservedTopRows(page, atAGlanceEnabled)) return true
+        if (row < effectiveReservedTopRows(items, page, atAGlanceEnabled)) return true
 
         return items.any { item ->
             if (item.id == ignoreItemId || item.page != page) return@any false
@@ -142,7 +232,7 @@ object PixelLayoutEngine {
             return !isCellOccupied(items, DOCK_PAGE, 0, col, cols, rows, atAGlanceEnabled, ignoreItemId)
         }
 
-        if (page < 0 || col < 0 || row < reservedTopRows(page, atAGlanceEnabled)) return false
+        if (page < 0 || col < 0 || row < effectiveReservedTopRows(items, page, atAGlanceEnabled)) return false
         if (col + spanX > cols || row + spanY > rows) return false
 
         for (r in row until (row + spanY)) {
@@ -203,7 +293,7 @@ object PixelLayoutEngine {
         }
 
         for (p in searchOrder) {
-            val minRow = reservedTopRows(p, atAGlanceEnabled)
+            val minRow = effectiveReservedTopRows(items, p, atAGlanceEnabled)
             val maxValidSpanY = (rows - minRow).coerceAtLeast(1)
             val effectiveSpanY = spanY.coerceIn(1, maxValidSpanY)
             for (r in minRow..(rows - effectiveSpanY)) {
@@ -216,7 +306,7 @@ object PixelLayoutEngine {
         }
 
         val nextPage = totalPages
-        return GridPlacement(nextPage, reservedTopRows(nextPage, atAGlanceEnabled), 0)
+        return GridPlacement(nextPage, effectiveReservedTopRows(items, nextPage, atAGlanceEnabled), 0)
     }
 
     /** Appends an app shortcut to the first free workspace cell starting near [preferredPage]. */
@@ -283,8 +373,11 @@ object PixelLayoutEngine {
         atAGlanceEnabled: Boolean,
     ): List<PixelGridItem>? {
         val item = items.firstOrNull { it.id == itemId } ?: return null
+        if (targetPage == DOCK_PAGE && (item.type == PixelItemType.WIDGET || item.type == PixelItemType.AT_A_GLANCE)) {
+            return null
+        }
         val effectiveRow = if (targetPage == DOCK_PAGE) 0 else targetRow
-        val maxSpanY = if (targetPage == DOCK_PAGE) 1 else (rows - reservedTopRows(targetPage, atAGlanceEnabled)).coerceAtLeast(1)
+        val maxSpanY = if (targetPage == DOCK_PAGE) 1 else (rows - effectiveReservedTopRows(items, targetPage, atAGlanceEnabled)).coerceAtLeast(1)
         val clampedSpanX = item.spanX.coerceIn(1, cols)
         val clampedSpanY = item.spanY.coerceIn(1, maxSpanY)
         if (!canPlaceItem(
@@ -556,12 +649,22 @@ object PixelLayoutEngine {
         autoAnchorInward: Boolean = false,
     ): List<PixelGridItem>? {
         val item = items.firstOrNull {
-            it.id == itemId && (it.type == PixelItemType.WIDGET || it.type == PixelItemType.FOLDER)
+            it.id == itemId && (
+                it.type == PixelItemType.WIDGET ||
+                    it.type == PixelItemType.FOLDER ||
+                    it.type == PixelItemType.AT_A_GLANCE
+                )
         } ?: return null
         if (item.page < 0) return null
-        val minRow = reservedTopRows(item.page, atAGlanceEnabled)
-        val clampedSpanX = newSpanX.coerceIn(1, cols)
-        val clampedSpanY = newSpanY.coerceIn(1, (rows - minRow).coerceAtLeast(1))
+        val minRow = effectiveReservedTopRows(items, item.page, atAGlanceEnabled)
+        val minSpanX = if (item.type == PixelItemType.AT_A_GLANCE) minOf(2, cols).coerceAtLeast(1) else 1
+        val maxSpanYLimit = if (item.type == PixelItemType.AT_A_GLANCE) {
+            minOf(2, (rows - minRow).coerceAtLeast(1))
+        } else {
+            (rows - minRow).coerceAtLeast(1)
+        }
+        val clampedSpanX = newSpanX.coerceIn(minSpanX, cols)
+        val clampedSpanY = newSpanY.coerceIn(1, maxSpanYLimit)
         val targetCol = if (autoAnchorInward) {
             newCol.coerceIn(0, (cols - clampedSpanX).coerceAtLeast(0))
         } else {
@@ -757,7 +860,7 @@ object PixelLayoutEngine {
             rows = rows,
             atAGlanceEnabled = atAGlanceEnabled,
         )
-        val maxSpanY = (rows - reservedTopRows(placement.page, atAGlanceEnabled)).coerceAtLeast(1)
+        val maxSpanY = (rows - effectiveReservedTopRows(afterRemoval, placement.page, atAGlanceEnabled)).coerceAtLeast(1)
         return afterRemoval + PixelGridItem(
             type = PixelItemType.WIDGET,
             page = placement.page,
@@ -775,33 +878,47 @@ object PixelLayoutEngine {
         rows: Int,
         atAGlanceEnabled: Boolean,
     ): List<PixelGridItem> {
+        val hasExplicit = hasExplicitAtAGlance(items)
+        val effectiveAtAGlanceReserve = if (hasExplicit) false else atAGlanceEnabled
+        val orderedItems = if (hasExplicit) {
+            items.filter { it.type == PixelItemType.AT_A_GLANCE } +
+                items.filterNot { it.type == PixelItemType.AT_A_GLANCE }
+        } else {
+            items
+        }
         val valid = mutableListOf<PixelGridItem>()
         val overflow = mutableListOf<PixelGridItem>()
 
-        for (item in items) {
-            if (item.page == DOCK_PAGE) {
+        for (item in orderedItems) {
+            if (item.page == DOCK_PAGE && item.type != PixelItemType.AT_A_GLANCE && item.type != PixelItemType.WIDGET) {
                 if (item.col in 0 until cols &&
-                    canPlaceItem(valid, DOCK_PAGE, 0, item.col, 1, 1, cols, rows, atAGlanceEnabled)
+                    canPlaceItem(valid, DOCK_PAGE, 0, item.col, 1, 1, cols, rows, effectiveAtAGlanceReserve)
                 ) {
                     valid += item.copy(row = 0, spanX = 1, spanY = 1)
                 } else {
                     overflow += item
                 }
             } else {
-                val minRow = reservedTopRows(item.page, atAGlanceEnabled)
-                val maxSpanY = (rows - minRow).coerceAtLeast(1)
-                val clampedSpanX = item.spanX.coerceIn(1, cols)
-                val clampedSpanY = item.spanY.coerceIn(1, maxSpanY)
-                if (canPlaceItem(valid, item.page, item.row, item.col, clampedSpanX, clampedSpanY, cols, rows, atAGlanceEnabled)) {
-                    valid += item.copy(spanX = clampedSpanX, spanY = clampedSpanY)
+                val safePage = item.page.coerceAtLeast(0)
+                val minRow = reservedTopRows(safePage, effectiveAtAGlanceReserve)
+                val minSpanX = if (item.type == PixelItemType.AT_A_GLANCE) minOf(2, cols).coerceAtLeast(1) else 1
+                val maxSpanY = if (item.type == PixelItemType.AT_A_GLANCE) {
+                    minOf(2, (rows - minRow).coerceAtLeast(1))
                 } else {
-                    overflow += item.copy(spanX = clampedSpanX, spanY = clampedSpanY)
+                    (rows - minRow).coerceAtLeast(1)
+                }
+                val clampedSpanX = item.spanX.coerceIn(minSpanX, cols)
+                val clampedSpanY = item.spanY.coerceIn(1, maxSpanY)
+                if (canPlaceItem(valid, safePage, item.row, item.col, clampedSpanX, clampedSpanY, cols, rows, effectiveAtAGlanceReserve)) {
+                    valid += item.copy(page = safePage, spanX = clampedSpanX, spanY = clampedSpanY)
+                } else {
+                    overflow += item.copy(page = safePage, spanX = clampedSpanX, spanY = clampedSpanY)
                 }
             }
         }
 
         for (item in overflow) {
-            if (item.page == DOCK_PAGE) {
+            if (item.page == DOCK_PAGE && item.type != PixelItemType.AT_A_GLANCE && item.type != PixelItemType.WIDGET) {
                 val freeDock = findFirstEmptyDockSlot(valid, cols)
                 if (freeDock != null) {
                     valid += item.copy(row = 0, col = freeDock, spanX = 1, spanY = 1)
@@ -815,14 +932,20 @@ object PixelLayoutEngine {
                 spanY = item.spanY,
                 cols = cols,
                 rows = rows,
-                atAGlanceEnabled = atAGlanceEnabled,
+                atAGlanceEnabled = effectiveAtAGlanceReserve,
             )
-            val maxSpanY = (rows - reservedTopRows(placement.page, atAGlanceEnabled)).coerceAtLeast(1)
+            val minRow = reservedTopRows(placement.page, effectiveAtAGlanceReserve)
+            val minSpanX = if (item.type == PixelItemType.AT_A_GLANCE) minOf(2, cols).coerceAtLeast(1) else 1
+            val maxSpanY = if (item.type == PixelItemType.AT_A_GLANCE) {
+                minOf(2, (rows - minRow).coerceAtLeast(1))
+            } else {
+                (rows - minRow).coerceAtLeast(1)
+            }
             valid += item.copy(
                 page = placement.page,
                 row = placement.row,
                 col = placement.col,
-                spanX = item.spanX.coerceIn(1, cols),
+                spanX = item.spanX.coerceIn(minSpanX, cols),
                 spanY = item.spanY.coerceIn(1, maxSpanY),
             )
         }
@@ -839,6 +962,7 @@ object PixelLayoutEngine {
             when (item.type) {
                 PixelItemType.APP -> item.takeIf { it.appKey != null && it.appKey in validAppKeys }
                 PixelItemType.FOLDER -> item.takeIf { it.folderId != null && it.folderId in validFolderIds }
+                PixelItemType.AT_A_GLANCE -> item
                 PixelItemType.WIDGET -> {
                     val kept = item.allWidgetIds.filter { it > 0 && it in validWidgetIds }
                     when {
@@ -950,7 +1074,20 @@ object PixelLayoutEngine {
             }
         }
 
-        // 2. Place remaining favorites onto Page 0 (bottom-up or top-down below At a Glance)
+        // 2. Seed At a Glance at Page 0 Row 0 when enabled
+        if (atAGlanceEnabled) {
+            result += PixelGridItem(
+                id = AT_A_GLANCE_ID,
+                type = PixelItemType.AT_A_GLANCE,
+                page = 0,
+                row = 0,
+                col = 0,
+                spanX = cols.coerceAtLeast(1),
+                spanY = 1,
+            )
+        }
+
+        // 3. Place remaining favorites onto Page 0 (below At a Glance)
         val minRow = reservedTopRows(0, atAGlanceEnabled)
         for (token in remainingFavorites) {
             val placement = findFirstEmptyCell(result, 0, 1, 1, cols, rows, atAGlanceEnabled)
@@ -974,8 +1111,8 @@ object PixelLayoutEngine {
             }
         }
 
-        // 3. If workspace page 0 has no items yet, seed up to one neat bottom row of apps
-        if (result.none { it.page >= 0 }) {
+        // 4. If workspace page 0 has no apps/folders/widgets yet, seed up to one neat bottom row of apps
+        if (result.none { it.page >= 0 && it.type != PixelItemType.AT_A_GLANCE }) {
             val targetRow = (rows - 1).coerceAtLeast(minRow)
             val extraApps = appsByKey.values
                 .filter { it.key !in usedAppKeys }

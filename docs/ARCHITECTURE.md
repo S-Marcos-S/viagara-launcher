@@ -152,6 +152,7 @@ dev.viagaralauncher
 │   ├── IconPackRepository.kt             Icon-pack discovery, appfilter.xml parsing, drawable resolution
 │   ├── IconThemeModels.kt                Declarative schemas for remote themed icon styles and effects
 │   ├── IconThemeRepository.kt            GitHub-hosted icon theme catalog sync, cache, and version handling
+│   ├── PixelLayout.kt                    Conventional Pixel grid engine (apps, folders, widgets, stacks, movable At a Glance)
 │   └── Prefs.kt                          DataStore<Preferences> schema, atomic flows, per-object themes, reactive keys
 ├── history/
 │   └── DailyHistoryModels.kt             Daily telemetry models for hourly network, screen time, and battery history
@@ -229,6 +230,14 @@ dev.viagaralauncher
 │   │   └── NetworkStatsScreen.kt         Network speed configuration, live traffic graph, app usage cards
 │   ├── notification/
 │   │   └── NotificationDetailDialog.kt   Frosted-glass notification dialog with conversation thread history
+│   ├── pixel/
+│   │   ├── PixelAppDrawer.kt             Categorized & alphabetical app drawer with liquid-glass search pill
+│   │   ├── PixelAtAGlance.kt             Movable, resizable At a Glance widget with horizontal swipeable Agenda & Media cards
+│   │   ├── PixelFlexibleFolder.kt        Resizable multi-cell home screen folders with live corner drag handles
+│   │   ├── PixelFolderDialog.kt          Expanded Pixel folder popup with drag-out & reorder interactions
+│   │   ├── PixelHomeScreen.kt            Multi-page Pixel workspace grid, dock, drag-and-drop, and At a Glance placement
+│   │   ├── PixelResizeOverlay.kt         Live morphing resize overlay for widgets, folders, and At a Glance
+│   │   └── PixelWidgetStack.kt           Vertical 3D card-deck widget stack host and stack editor dialog
 │   ├── search/
 │   │   ├── SearchModels.kt               Search result categories (apps, contacts, web, shortcuts)
 │   │   ├── SearchRepository.kt           Multi-source async search provider

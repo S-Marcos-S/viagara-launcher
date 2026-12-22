@@ -403,6 +403,28 @@ fun HomeRoute(
             }
         }
     }
+    LaunchedEffect(launcherMode, pixelLayoutInitialized, pixelHomeLayout, pixelShowAtAGlance, pixelGridSize) {
+        if (launcherMode == LauncherMode.PIXEL && pixelLayoutInitialized) {
+            val hasAtAGlance = PixelLayoutEngine.hasExplicitAtAGlance(pixelHomeLayout)
+            if (pixelShowAtAGlance && !hasAtAGlance) {
+                val updated = PixelLayoutEngine.ensureAtAGlanceItem(
+                    items = pixelHomeLayout,
+                    cols = pixelGridSize.cols,
+                    rows = pixelGridSize.rows,
+                    enabled = true,
+                )
+                app.prefs.setPixelHomeLayout(updated, markInitialized = true)
+            } else if (!pixelShowAtAGlance && hasAtAGlance) {
+                val updated = PixelLayoutEngine.ensureAtAGlanceItem(
+                    items = pixelHomeLayout,
+                    cols = pixelGridSize.cols,
+                    rows = pixelGridSize.rows,
+                    enabled = false,
+                )
+                app.prefs.setPixelHomeLayout(updated, markInitialized = true)
+            }
+        }
+    }
 
     LaunchedEffect(launcherMode, settings.edgeSide, view, band) {
         if (launcherMode == LauncherMode.PIXEL) {
@@ -492,6 +514,7 @@ fun HomeRoute(
                     scope.launch { app.prefs.updateFoldersAndPixelHomeLayout(upserts, deleteIds, updated) }
                 },
                 onRemoveWidget = { wid -> widgetActions.onRemoveWidget(wid) },
+                onDisableAtAGlance = { scope.launch { app.prefs.setPixelShowAtAGlance(false) } },
                 onOpenAgenda = { showAgendaSheet = !showAgendaSheet },
                 onOpenSearch = { onNavigate("search") },
                 onOpenSettings = { onNavigate("settings") },

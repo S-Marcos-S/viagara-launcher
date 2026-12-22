@@ -598,4 +598,100 @@ class PixelLayoutTest {
         assertEquals(1, collapsedB.spanX)
         assertEquals(1, collapsedB.spanY)
     }
+
+    @Test
+    fun `movable At a Glance frees row 0 when moved, resizes cleanly, and blocks dock`() {
+        val initial = PixelLayoutEngine.ensureAtAGlanceItem(
+            items = emptyList(),
+            cols = 4,
+            rows = 5,
+            enabled = true,
+        )
+        val glance = initial.single()
+        assertEquals(PixelItemType.AT_A_GLANCE, glance.type)
+        assertEquals(0, glance.page)
+        assertEquals(0, glance.row)
+        assertEquals(0, glance.col)
+        assertEquals(4, glance.spanX)
+        assertEquals(1, glance.spanY)
+
+        // Cannot drop At a Glance into Hotseat dock
+        val dockMove = PixelLayoutEngine.moveItem(
+            items = initial,
+            itemId = glance.id,
+            targetPage = PixelLayoutEngine.DOCK_PAGE,
+            targetRow = 0,
+            targetCol = 0,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNull(dockMove)
+
+        // Move At a Glance to Page 0 Row 3
+        val movedDown = PixelLayoutEngine.moveItem(
+            items = initial,
+            itemId = glance.id,
+            targetPage = 0,
+            targetRow = 3,
+            targetCol = 0,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(movedDown)
+        assertEquals(3, movedDown!!.single().row)
+
+        // Now Row 0 on Page 0 is free for apps!
+        val canPlaceOnRow0 = PixelLayoutEngine.canPlaceItem(
+            items = movedDown,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 1,
+            spanY = 1,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertTrue(canPlaceOnRow0)
+
+        // Resize At a Glance to 2x2 (clamps min spanX to 2 and max spanY to 2)
+        val resized = PixelLayoutEngine.resizeItem(
+            items = movedDown,
+            itemId = glance.id,
+            newRow = 3,
+            newCol = 0,
+            newSpanX = 1,
+            newSpanY = 4,
+            cols = 4,
+            rows = 5,
+            atAGlanceEnabled = true,
+        )
+        assertNotNull(resized)
+        val resizedGlance = resized!!.single()
+        assertEquals(2, resizedGlance.spanX)
+        assertEquals(2, resizedGlance.spanY)
+
+        // Round-trip JSON encode/decode + prune preservation
+        val decoded = PixelLayoutEngine.decode(PixelLayoutEngine.encode(resized))
+        assertEquals(resized, decoded)
+        val pruned = PixelLayoutEngine.pruneInvalidItems(
+            items = decoded,
+            validAppKeys = emptySet(),
+            validFolderIds = emptySet(),
+            validWidgetIds = emptySet(),
+        )
+        assertEquals(1, pruned.size)
+        assertEquals(PixelItemType.AT_A_GLANCE, pruned.single().type)
+
+        // Disabling At a Glance strips it from layout
+        val disabled = PixelLayoutEngine.ensureAtAGlanceItem(
+            items = pruned,
+            cols = 4,
+            rows = 5,
+            enabled = false,
+        )
+        assertTrue(disabled.isEmpty())
+    }
 }
