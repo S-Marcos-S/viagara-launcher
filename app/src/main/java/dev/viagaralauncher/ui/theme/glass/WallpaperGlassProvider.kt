@@ -25,6 +25,7 @@ import android.util.DisplayMetrics
 import android.view.View
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.ColorUtils
 import dev.viagaralauncher.wallpaper.WallpaperRepository
@@ -52,10 +53,16 @@ object WallpaperGlassProvider {
     private const val FROSTED_SAMPLE_WIDTH = 180
 
     private val initialized = AtomicBoolean(false)
+    val isInitialized: Boolean
+        get() = initialized.get()
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private val _wallpaperTick = MutableStateFlow(0)
     val wallpaperTick: StateFlow<Int> = _wallpaperTick.asStateFlow()
+
+    /** Compose snapshot counter read directly in Canvas draw phase without per-item Flow collectors. */
+    val wallpaperTickState = mutableIntStateOf(0)
 
     @Volatile
     private var cachedSharp: Bitmap? = null
@@ -143,7 +150,9 @@ object WallpaperGlassProvider {
                 processWallpaper(fb)
             }
             withContext(Dispatchers.Main) {
-                _wallpaperTick.value++
+                val next = _wallpaperTick.value + 1
+                _wallpaperTick.value = next
+                wallpaperTickState.intValue = next
             }
         }
     }

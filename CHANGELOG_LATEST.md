@@ -1,5 +1,5 @@
-### 🚀 Novidades da Versão v0.62.13 (Beta)
+### 🚀 Novidades da Versão v0.62.14 (Beta)
 
-- **At a Glance — Ícone de Play para Mídia Pausada:** Substituído o símbolo de pausa (`||`) pelo ícone de Play (`▶`) antes do nome da música quando a reprodução está pausada.
-- **Preferências Locais no Wallpaper Diário:** Armazenamento local de tags e categorias rejeitadas com contraste imediato ao dar "Não gostei" e gerenciamento de tags evitadas nas configurações.
-- **Multi-Repositório (`Wallpapers-`) & Estilos do At a Glance:** Integração com `S-Marcos-S/Wallpapers-` e estilos minimalistas do At a Glance hospedados no GitHub.
+- **Rolagem Fluida na Gaveta de Apps (Versão Convencional):** Removidas camadas offscreen em tela cheia (`CompositingStrategy.Offscreen` e gravação de `GraphicsLayer` desnecessária), eliminados `graphicsLayer` por item durante rolagem normal e otimizados `GlassSurface` e cache síncrono de cores dos ícones temáticos.
+- **At a Glance — Ícone de Play para Mídia Pausada:** Ícone `▶` exibido antes da faixa quando a música está pausada.
+- **Preferências Locais no Wallpaper Diário & Multi-Repositório (`Wallpapers-`):** Aprendizado local ao dar "Não gostei" com contraste imediato e catálogo unificado com `S-Marcos-S/Wallpapers-`.

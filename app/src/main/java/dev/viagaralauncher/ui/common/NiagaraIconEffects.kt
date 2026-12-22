@@ -52,6 +52,11 @@ internal fun RemoteIconThemeDefinition.needsAppAccentColor(): Boolean =
 internal fun RemoteIconThemeDefinition.hasProceduralBackground(): Boolean =
     backgroundEffect in setOf("watercolor", "marble", "stellar", "dot_grid")
 
+internal fun getCachedAppAccentColor(
+    cacheKey: String,
+    pastel: Boolean,
+): Int? = appColorCache["$cacheKey|pastel=$pastel"]
+
 internal fun getOrExtractAppAccentColor(
     cacheKey: String,
     drawableProvider: () -> Drawable,

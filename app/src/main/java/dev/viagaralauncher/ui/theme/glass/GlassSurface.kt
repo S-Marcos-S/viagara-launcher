@@ -14,7 +14,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,10 +68,11 @@ fun GlassSurface(
     var positionInWindow by remember { mutableStateOf(Offset.Zero) }
     val elementBounds = remember { RectF() }
 
-    LaunchedEffect(Unit) {
-        WallpaperGlassProvider.init(context)
+    if (!WallpaperGlassProvider.isInitialized) {
+        LaunchedEffect(Unit) {
+            WallpaperGlassProvider.init(context)
+        }
     }
-    val wallpaperTick by WallpaperGlassProvider.wallpaperTick.collectAsState()
     val iconConfig = LocalIconConfig.current
     val effectiveCornerFraction = cornerFraction ?: iconConfig.iconShape.cornerFraction
 
@@ -80,7 +80,10 @@ fun GlassSurface(
         modifier = modifier.then(
             if (positionInWindowOverride == null) {
                 Modifier.onGloballyPositioned { coords ->
-                    positionInWindow = coords.positionInWindow()
+                    val nextPos = coords.positionInWindow()
+                    if (nextPos != positionInWindow) {
+                        positionInWindow = nextPos
+                    }
                 }
             } else {
                 Modifier
@@ -88,9 +91,9 @@ fun GlassSurface(
         ),
         contentAlignment = Alignment.Center,
     ) {
-        val tick = wallpaperTick
         Canvas(modifier = Modifier.matchParentSize()) {
-            val dummy = tick
+            @Suppress("UNUSED_VARIABLE")
+            val tick = WallpaperGlassProvider.wallpaperTickState.intValue
             val resolvedPosition = positionInWindowOverride?.invoke() ?: positionInWindow
             drawIntoCanvas { composeCanvas ->
                 val defaultCorner = cornerPx ?: (size.width * effectiveCornerFraction)

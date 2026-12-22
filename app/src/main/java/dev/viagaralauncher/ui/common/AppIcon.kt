@@ -353,9 +353,19 @@ fun ThemedAppIcon(
     val hasProcBg = remoteTheme?.hasProceduralBackground() == true
 
     val cacheKey = themedIconCacheKey(app, iconPackPackage, overrideValue, px, variantTag)
+    val accentCacheKey = "${app.key}|$iconPackPackage|$overrideValue"
+    val isPastelAccent = remoteTheme != null && (
+        remoteTheme.backgroundColorSource == "app_pastel" ||
+            remoteTheme.backgroundEffect == "watercolor"
+        )
     var bitmap by remember(cacheKey) { mutableStateOf(IconCache.get(cacheKey)) }
-    var appAccentColorInt by remember(app.key, iconPackPackage, overrideValue, needsAccent, remoteTheme?.backgroundColorSource, remoteTheme?.backgroundEffect) {
-        mutableStateOf<Int?>(null)
+    var appAccentColorInt by remember(accentCacheKey, needsAccent, isPastelAccent) {
+        val initialAccent = if (needsAccent) {
+            getCachedAppAccentColor(accentCacheKey, pastel = isPastelAccent)
+        } else {
+            null
+        }
+        mutableStateOf(initialAccent)
     }
     var proceduralBgBitmap by remember(remoteTheme?.backgroundEffect, app.key, px, appAccentColorInt) {
         val initialBg = if (hasProcBg && remoteTheme != null && (!needsAccent || appAccentColorInt != null)) {
