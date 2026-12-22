@@ -143,6 +143,7 @@ import dev.viagaralauncher.ui.theme.ScopedThemeOverride
 import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
 import dev.viagaralauncher.ui.transition.HomeReturnBottomExitOverlay
 import dev.viagaralauncher.ui.transition.TargetSurface
+import dev.viagaralauncher.ui.transition.rememberFolderReturnPulse
 import dev.viagaralauncher.ui.transition.rememberHomeReturnScale
 import dev.viagaralauncher.ui.transition.rememberIconReturnVisuals
 import dev.viagaralauncher.widget.WidgetSlot
@@ -1511,26 +1512,40 @@ private fun FolderRow(
 
     Column {
         Box {
-            val folderTargetPrefix = "niagara_folder_${folder.id}_"
-            DisposableEffect(folderTargetPrefix, members) {
+            val folderContainerId = "niagara_folder_${folder.id}"
+            val folderTargetPrefix = "${folderContainerId}_"
+            val folderReturnPulse = rememberFolderReturnPulse(folderContainerId)
+            DisposableEffect(folderTargetPrefix, members, folder.icon) {
                 onDispose { AppLaunchTransitionManager.unregisterTargetsByPrefix(folderTargetPrefix) }
             }
-            val folderIconModifier = Modifier.onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    val b = coords.boundsInWindow()
-                    val r = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
-                    members.forEach { member ->
-                        AppLaunchTransitionManager.registerTarget(
-                            targetId = "${folderTargetPrefix}${member.key}",
-                            packageName = member.packageName,
-                            componentKey = member.key,
-                            surface = TargetSurface.HOME_FOLDER,
-                            page = 0,
-                            bounds = r,
-                        )
+            val folderIconModifier = Modifier
+                .graphicsLayer {
+                    scaleX = folderReturnPulse
+                    scaleY = folderReturnPulse
+                }
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        val b = coords.boundsInWindow()
+                        val r = Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt())
+                        val hasCustom = !folder.icon.isNullOrBlank()
+                        members.forEachIndexed { idx, member ->
+                            val subRect = AppLaunchTransitionManager.computeFolderPreviewSubRect(
+                                folderIconRect = r,
+                                memberIndex = idx,
+                                hasCustomIcon = hasCustom,
+                            )
+                            AppLaunchTransitionManager.registerTarget(
+                                targetId = "${folderTargetPrefix}${member.key}",
+                                packageName = member.packageName,
+                                componentKey = member.key,
+                                surface = TargetSurface.HOME_FOLDER,
+                                page = 0,
+                                bounds = subRect,
+                                folderContainerId = folderContainerId,
+                            )
+                        }
                     }
                 }
-            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

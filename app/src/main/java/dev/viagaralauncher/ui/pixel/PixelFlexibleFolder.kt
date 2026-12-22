@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +91,10 @@ import dev.viagaralauncher.ui.theme.dynamicBorderColor
 import dev.viagaralauncher.ui.theme.dynamicSurfaceColor
 import dev.viagaralauncher.ui.theme.glass.GlassStyle
 import dev.viagaralauncher.ui.theme.glass.GlassSurface
+import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
+import dev.viagaralauncher.ui.transition.TargetSurface
+import dev.viagaralauncher.ui.transition.rememberFolderReturnPulse
+import dev.viagaralauncher.ui.transition.rememberIconReturnVisuals
 
 /**
  * Computes the inner direct-launch icon grid dimensions (cols x rows) for an enlarged
@@ -127,6 +132,8 @@ fun PixelFlexibleFolderTile(
     hapticsEnabled: Boolean,
     showPermanentResizeHandle: Boolean = false,
     isDirectResizing: Boolean = false,
+    pageIndex: Int = 0,
+    registerTransitionTargets: Boolean = true,
     onDirectResizeStart: () -> Unit = {},
     onDirectResizeDrag: (dx: Float, dy: Float) -> Unit = { _, _ -> },
     onDirectResizeEnd: () -> Unit = {},
@@ -236,6 +243,20 @@ fun PixelFlexibleFolderTile(
 
         if (!isExpanded) {
             // Compact 1x1 folder tile
+            val compactFolderContainerId = "pixel_folder_${item.id}"
+            val compactFolderPrefix = "${compactFolderContainerId}_"
+            val compactReturnPulse = if (registerTransitionTargets) {
+                rememberFolderReturnPulse(compactFolderContainerId)
+            } else {
+                1f
+            }
+            if (registerTransitionTargets) {
+                DisposableEffect(compactFolderPrefix, memberApps, folder.icon, pageIndex) {
+                    onDispose {
+                        AppLaunchTransitionManager.unregisterTargetsByPrefix(compactFolderPrefix)
+                    }
+                }
+            }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -307,10 +328,41 @@ fun PixelFlexibleFolderTile(
                     hasNotification = anyHasNotification,
                     isDropTarget = isDropTarget,
                     springLoadProgress = springLoadProgress,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = containerScale
-                        scaleY = containerScale
-                    },
+                    modifier = Modifier
+                        .onGloballyPositioned { coords ->
+                            if (registerTransitionTargets && coords.isAttached) {
+                                val win = coords.boundsInWindow()
+                                val iconRect = Rect(
+                                    win.left.toInt(),
+                                    win.top.toInt(),
+                                    win.right.toInt(),
+                                    win.bottom.toInt(),
+                                )
+                                val hasCustom = !folder.icon.isNullOrBlank()
+                                memberApps.forEachIndexed { idx, memberApp ->
+                                    val subRect = AppLaunchTransitionManager.computeFolderPreviewSubRect(
+                                        folderIconRect = iconRect,
+                                        memberIndex = idx,
+                                        hasCustomIcon = hasCustom,
+                                    )
+                                    AppLaunchTransitionManager.registerTarget(
+                                        targetId = "${compactFolderPrefix}${memberApp.key}",
+                                        packageName = memberApp.packageName,
+                                        componentKey = memberApp.key,
+                                        surface = TargetSurface.HOME_FOLDER,
+                                        page = pageIndex,
+                                        bounds = subRect,
+                                        alwaysVisible = false,
+                                        folderContainerId = compactFolderContainerId,
+                                    )
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            val totalScale = containerScale * compactReturnPulse
+                            scaleX = totalScale
+                            scaleY = totalScale
+                        },
                 )
                 if (showLabel) {
                     if (hasManualName) {
@@ -557,6 +609,9 @@ fun PixelFlexibleFolderTile(
                                                                     !notificationsByPackage[directApp.packageName].isNullOrEmpty()
                                                                 DirectFolderAppSlot(
                                                                     app = directApp,
+                                                                    targetId = "pixel_flex_direct_${item.id}_${directApp.key}",
+                                                                    pageIndex = pageIndex,
+                                                                    registerTransitionTarget = registerTransitionTargets,
                                                                     iconSizeDp = computedIconDp,
                                                                     hasNotification = hasNotif,
                                                                     compactPadding = isStrip,
@@ -568,7 +623,10 @@ fun PixelFlexibleFolderTile(
                                                                 val overflowHasNotif = showAppNotifications &&
                                                                     overflowApps.any { !notificationsByPackage[it.packageName].isNullOrEmpty() }
                                                                 OverflowMiniClusterSlot(
-                                                                    overflowApps = overflowApps.take(4),
+                                                                    itemId = item.id,
+                                                                    pageIndex = pageIndex,
+                                                                    registerTransitionTargets = registerTransitionTargets,
+                                                                    allOverflowApps = overflowApps,
                                                                     slotSizeDp = computedIconDp,
                                                                     hasNotification = overflowHasNotif,
                                                                     onOpenFolder = { currentOnOpenFolder(rootBounds) },
@@ -832,6 +890,9 @@ private fun PermanentFolderCornerHandle(
 @Composable
 private fun DirectFolderAppSlot(
     app: AppInfo,
+    targetId: String,
+    pageIndex: Int,
+    registerTransitionTarget: Boolean,
     iconSizeDp: Int,
     hasNotification: Boolean,
     compactPadding: Boolean = false,
@@ -847,17 +908,24 @@ private fun DirectFolderAppSlot(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "directAppPressScale",
     )
+    val (returnAlpha, returnScale) = if (registerTransitionTarget) {
+        rememberIconReturnVisuals(targetId)
+    } else {
+        1f to 1f
+    }
+    if (registerTransitionTarget) {
+        DisposableEffect(targetId, pageIndex) {
+            onDispose { AppLaunchTransitionManager.unregisterTarget(targetId) }
+        }
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .onGloballyPositioned { coords ->
-                val win = coords.boundsInWindow()
-                itemBounds = Rect(win.left.toInt(), win.top.toInt(), win.right.toInt(), win.bottom.toInt())
-            }
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                alpha = returnAlpha
+                scaleX = pressScale * returnScale
+                scaleY = pressScale * returnScale
             }
             .pointerInput(app.key) {
                 awaitEachGesture {
@@ -881,7 +949,28 @@ private fun DirectFolderAppSlot(
             }
             .padding(if (compactPadding) 0.dp else 2.dp),
     ) {
-        AppIcon(app = app, sizeDp = iconSizeDp)
+        AppIcon(
+            app = app,
+            sizeDp = iconSizeDp,
+            modifier = Modifier.onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    val win = coords.boundsInWindow()
+                    val r = Rect(win.left.toInt(), win.top.toInt(), win.right.toInt(), win.bottom.toInt())
+                    itemBounds = r
+                    if (registerTransitionTarget) {
+                        AppLaunchTransitionManager.registerTarget(
+                            targetId = targetId,
+                            packageName = app.packageName,
+                            componentKey = app.key,
+                            surface = TargetSurface.HOME_ICON,
+                            page = pageIndex,
+                            bounds = r,
+                            alwaysVisible = false,
+                        )
+                    }
+                }
+            },
+        )
         if (hasNotification) {
             Box(
                 modifier = Modifier
@@ -898,11 +987,15 @@ private fun DirectFolderAppSlot(
 
 @Composable
 private fun OverflowMiniClusterSlot(
-    overflowApps: List<AppInfo>,
+    itemId: String,
+    pageIndex: Int,
+    registerTransitionTargets: Boolean,
+    allOverflowApps: List<AppInfo>,
     slotSizeDp: Int,
     hasNotification: Boolean,
     onOpenFolder: () -> Unit,
 ) {
+    val overflowApps = remember(allOverflowApps) { allOverflowApps.take(4) }
     val colorScheme = MaterialTheme.colorScheme
     val viewConfig = LocalViewConfiguration.current
     var pressed by remember { mutableStateOf(false) }
@@ -912,6 +1005,18 @@ private fun OverflowMiniClusterSlot(
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
         label = "overflowClusterPressScale",
     )
+    val clusterContainerId = "pixel_flex_overflow_$itemId"
+    val clusterPrefix = "${clusterContainerId}_"
+    val clusterReturnPulse = if (registerTransitionTargets) {
+        rememberFolderReturnPulse(clusterContainerId)
+    } else {
+        1f
+    }
+    if (registerTransitionTargets) {
+        DisposableEffect(clusterPrefix, allOverflowApps, pageIndex) {
+            onDispose { AppLaunchTransitionManager.unregisterTargetsByPrefix(clusterPrefix) }
+        }
+    }
     val miniIconSize = ((slotSizeDp * 0.42f).toInt()).coerceIn(13, 24)
     val clusterShape = RoundedCornerShape((slotSizeDp * 0.28f).dp)
 
@@ -919,9 +1024,33 @@ private fun OverflowMiniClusterSlot(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(slotSizeDp.dp)
+            .onGloballyPositioned { coords ->
+                if (registerTransitionTargets && coords.isAttached) {
+                    val win = coords.boundsInWindow()
+                    val clusterRect = Rect(win.left.toInt(), win.top.toInt(), win.right.toInt(), win.bottom.toInt())
+                    allOverflowApps.forEachIndexed { idx, overflowApp ->
+                        val subRect = AppLaunchTransitionManager.computeFolderPreviewSubRect(
+                            folderIconRect = clusterRect,
+                            memberIndex = idx,
+                            hasCustomIcon = false,
+                        )
+                        AppLaunchTransitionManager.registerTarget(
+                            targetId = "${clusterPrefix}${overflowApp.key}",
+                            packageName = overflowApp.packageName,
+                            componentKey = overflowApp.key,
+                            surface = TargetSurface.HOME_FOLDER,
+                            page = pageIndex,
+                            bounds = subRect,
+                            alwaysVisible = false,
+                            folderContainerId = clusterContainerId,
+                        )
+                    }
+                }
+            }
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val totalScale = pressScale * clusterReturnPulse
+                scaleX = totalScale
+                scaleY = totalScale
             }
             .clip(clusterShape)
             .background(colorScheme.onSurface.copy(alpha = 0.10f))

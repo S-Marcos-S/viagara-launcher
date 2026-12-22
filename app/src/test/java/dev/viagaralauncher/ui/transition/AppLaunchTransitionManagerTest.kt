@@ -70,8 +70,8 @@ class AppLaunchTransitionManagerTest {
 
         assertEquals(ReturnAnimationKind.TO_BOTTOM, resolved.kind)
         assertNull(resolved.targetId)
-        assertTrue(resolved.bounds.top > screenH * 0.85f)
-        assertTrue(resolved.bounds.bottom <= screenH)
+        assertTrue(resolved.bounds.top > screenH * 0.72f)
+        assertTrue(resolved.bounds.bottom < screenH * 0.96f)
         assertEquals(screenW / 2, (resolved.bounds.left + resolved.bounds.right) / 2)
     }
 
@@ -117,6 +117,7 @@ class AppLaunchTransitionManagerTest {
                 page = 0,
                 bounds = folderBounds,
                 alwaysVisible = false,
+                folderContainerId = "pixel_folder_f1",
             ),
         )
 
@@ -133,6 +134,7 @@ class AppLaunchTransitionManagerTest {
 
         assertEquals(ReturnAnimationKind.TO_ICON, resolved.kind)
         assertEquals(TargetSurface.HOME_FOLDER, resolved.surface)
+        assertEquals("pixel_folder_f1", resolved.folderContainerId)
         assertEquals(folderBounds, resolved.bounds)
     }
 
@@ -189,7 +191,40 @@ class AppLaunchTransitionManagerTest {
         assertEquals(ReturnAnimationKind.TO_BOTTOM, resolved.kind)
         assertNull(resolved.targetId)
         assertTrue(resolved.bounds.intersectsScreen(screenW, screenH))
-        assertTrue(resolved.bounds.top > screenH * 0.85f)
+        assertTrue(resolved.bounds.top > screenH * 0.72f)
+        assertTrue(resolved.bounds.bottom < screenH * 0.96f)
         assertEquals(screenW / 2, (resolved.bounds.left + resolved.bounds.right) / 2)
+    }
+
+    @Test
+    fun `folder preview sub-bounds map first 4 apps to exact 2x2 quadrants`() {
+        val folderIcon = TransitionBounds(100, 200, 300, 400)
+        val q0 = AppLaunchTransitionManager.computeFolderPreviewSubBounds(folderIcon, memberIndex = 0)
+        val q1 = AppLaunchTransitionManager.computeFolderPreviewSubBounds(folderIcon, memberIndex = 1)
+        val q2 = AppLaunchTransitionManager.computeFolderPreviewSubBounds(folderIcon, memberIndex = 2)
+        val q3 = AppLaunchTransitionManager.computeFolderPreviewSubBounds(folderIcon, memberIndex = 3)
+
+        assertTrue(q0.right <= q1.left)
+        assertEquals(q0.top, q1.top)
+        assertTrue(q0.bottom <= q2.top)
+        assertEquals(q0.left, q2.left)
+        assertEquals(q1.left, q3.left)
+        assertEquals(q2.top, q3.top)
+        assertTrue(q0.left > folderIcon.left && q3.right < folderIcon.right)
+    }
+
+    @Test
+    fun `folder preview sub-bounds map overflow apps and custom icons to inner center`() {
+        val folderIcon = TransitionBounds(100, 200, 300, 400)
+        val overflow = AppLaunchTransitionManager.computeFolderPreviewSubBounds(folderIcon, memberIndex = 5)
+        val custom = AppLaunchTransitionManager.computeFolderPreviewSubBounds(
+            folderIcon,
+            memberIndex = 0,
+            hasCustomIcon = true,
+        )
+
+        assertEquals(overflow, custom)
+        assertEquals((folderIcon.left + folderIcon.right) / 2, (overflow.left + overflow.right) / 2)
+        assertEquals((folderIcon.top + folderIcon.bottom) / 2, (overflow.top + overflow.bottom) / 2)
     }
 }

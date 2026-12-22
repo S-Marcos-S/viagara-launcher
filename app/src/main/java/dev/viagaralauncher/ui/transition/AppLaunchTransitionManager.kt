@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.ui.common.findCachedIconBitmapForPackage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,6 +103,7 @@ data class RegisteredIconTarget(
     val page: Int = 0,
     val bounds: TransitionBounds,
     val alwaysVisible: Boolean = surface == TargetSurface.DOCK,
+    val folderContainerId: String? = null,
 )
 
 enum class ReturnAnimationKind {
@@ -116,6 +118,7 @@ data class ResolvedExitTarget(
     val targetId: String?,
     val bounds: TransitionBounds,
     val surface: TargetSurface? = null,
+    val folderContainerId: String? = null,
 )
 
 data class ReturnTransitionEvent(
@@ -125,6 +128,8 @@ data class ReturnTransitionEvent(
     val targetId: String?,
     val targetBounds: TransitionBounds,
     val fromGestureContract: Boolean,
+    val surface: TargetSurface? = null,
+    val folderContainerId: String? = null,
 )
 
 /**
@@ -180,6 +185,12 @@ object AppLaunchTransitionManager {
     @Volatile
     private var lastContractHandledAtMs: Long = 0L
 
+    @Volatile
+    private var isLauncherForeground: Boolean = false
+
+    @Volatile
+    private var pendingResetHomePage: Boolean = false
+
     private val _hiddenTargetId = MutableStateFlow<String?>(null)
     /** Target ID temporarily hidden under the SystemUI floating icon surface during crossfade. */
     val hiddenTargetId: StateFlow<String?> = _hiddenTargetId.asStateFlow()
@@ -217,6 +228,7 @@ object AppLaunchTransitionManager {
         page: Int = 0,
         bounds: Rect,
         alwaysVisible: Boolean = surface == TargetSurface.DOCK,
+        folderContainerId: String? = null,
     ) {
         val tb = TransitionBounds.fromAndroidRect(bounds)
         if (tb.isEmpty) return
@@ -228,8 +240,57 @@ object AppLaunchTransitionManager {
             page = page,
             bounds = tb,
             alwaysVisible = alwaysVisible,
+            folderContainerId = folderContainerId,
         )
     }
+
+    /**
+     * Computes the exact target rect for a member app inside a 2x2 preview folder icon.
+     * - Apps at indices 0..3 map directly to their visible quadrant mini-icon (matching PixelFolderIcon 14% inset).
+     * - Overflow apps (index >= 4) or folders with a custom single icon map cleanly to the folder's inner center.
+     */
+    fun computeFolderPreviewSubBounds(
+        folderIconBounds: TransitionBounds,
+        memberIndex: Int,
+        hasCustomIcon: Boolean = false,
+    ): TransitionBounds {
+        if (folderIconBounds.isEmpty) return folderIconBounds
+        val w = folderIconBounds.width
+        val h = folderIconBounds.height
+        if (!hasCustomIcon && memberIndex in 0..3) {
+            val padX = (w * 0.14f).toInt()
+            val padY = (h * 0.14f).toInt()
+            val innerW = (w - padX * 2).coerceAtLeast(2)
+            val innerH = (h - padY * 2).coerceAtLeast(2)
+            val col = memberIndex % 2
+            val row = memberIndex / 2
+            val halfW = innerW / 2
+            val halfH = innerH / 2
+            val qLeft = folderIconBounds.left + padX + col * halfW
+            val qTop = folderIconBounds.top + padY + row * halfH
+            val qRight = (qLeft + halfW).coerceAtMost(folderIconBounds.right)
+            val qBottom = (qTop + halfH).coerceAtMost(folderIconBounds.bottom)
+            return TransitionBounds(qLeft, qTop, qRight, qBottom)
+        }
+        val insetX = (w * 0.16f).toInt()
+        val insetY = (h * 0.16f).toInt()
+        return TransitionBounds(
+            left = folderIconBounds.left + insetX,
+            top = folderIconBounds.top + insetY,
+            right = (folderIconBounds.right - insetX).coerceAtLeast(folderIconBounds.left + insetX + 1),
+            bottom = (folderIconBounds.bottom - insetY).coerceAtLeast(folderIconBounds.top + insetY + 1),
+        )
+    }
+
+    fun computeFolderPreviewSubRect(
+        folderIconRect: Rect,
+        memberIndex: Int,
+        hasCustomIcon: Boolean = false,
+    ): Rect = computeFolderPreviewSubBounds(
+        folderIconBounds = TransitionBounds.fromAndroidRect(folderIconRect),
+        memberIndex = memberIndex,
+        hasCustomIcon = hasCustomIcon,
+    ).toAndroidRect()
 
     fun unregisterTarget(targetId: String) {
         registeredTargets.remove(targetId)
@@ -270,14 +331,28 @@ object AppLaunchTransitionManager {
         lastLaunchTimeMs = SystemClock.elapsedRealtime()
     }
 
+    fun onHomeIntentReceived() {
+        // Only jump back to workspace page 0 when HOME is pressed while already on the launcher.
+        // Returning from an external app keeps the user on the page where that app/folder lives.
+        pendingResetHomePage = isLauncherForeground
+    }
+
+    fun consumeShouldResetHomePage(): Boolean {
+        val reset = pendingResetHomePage
+        pendingResetHomePage = false
+        return reset
+    }
+
     fun onLauncherPause() {
+        isLauncherForeground = false
         lastPauseTimeMs = SystemClock.elapsedRealtime()
         clearActiveSurfaceSession()
     }
 
     /**
-     * Computes a clean bottom-center exit target anchored at the lower edge of the display
-     * for apps not present on the currently visible home screen.
+     * Computes a clean lower-center exit target matching AOSP SwipeUpAnimationLogic's hotseat-level
+     * anchor so SystemUI's RectFSpringAnim uses smooth center-tracked physics (closing from the
+     * center of the screen downward rather than arcing from the top).
      */
     internal fun computeBottomExitBounds(
         screenWidth: Int,
@@ -287,15 +362,21 @@ object AppLaunchTransitionManager {
     ): TransitionBounds {
         val safeW = screenWidth.coerceAtLeast(1)
         val safeH = screenHeight.coerceAtLeast(1)
-        val iconPx = (52f * density.coerceAtLeast(1f)).toInt().coerceIn(1, minOf(safeW, safeH))
+        val safeDensity = density.coerceAtLeast(1f)
+        val iconPx = (52f * safeDensity).toInt().coerceIn(1, minOf(safeW, safeH))
         val cx = safeW / 2
-        val bottomInset = (navBarHeightPx / 3).coerceIn(0, (safeH * 0.12f).toInt())
-        val bottomY = (safeH - bottomInset).coerceIn(iconPx, safeH)
+        val hotseatOffsetPx = (88f * safeDensity).toInt()
+        val maxCenterY = (safeH - iconPx / 2).coerceAtLeast(iconPx / 2)
+        val minCenterY = (safeH * 0.76f).toInt().coerceAtMost(maxCenterY)
+        val centerY = (safeH - navBarHeightPx.coerceAtLeast(0) - hotseatOffsetPx)
+            .coerceIn(minCenterY, maxCenterY)
+        val top = (centerY - iconPx / 2).coerceIn(0, (safeH - iconPx).coerceAtLeast(0))
+        val bottom = (top + iconPx).coerceAtMost(safeH)
         return TransitionBounds(
             left = (cx - iconPx / 2).coerceAtLeast(0),
-            top = (bottomY - iconPx).coerceAtLeast(0),
+            top = top,
             right = (cx + iconPx / 2).coerceAtMost(safeW),
-            bottom = bottomY,
+            bottom = bottom,
         )
     }
 
@@ -339,6 +420,7 @@ object AppLaunchTransitionManager {
                         targetId = exactDirect.targetId,
                         bounds = exactDirect.bounds,
                         surface = exactDirect.surface,
+                        folderContainerId = exactDirect.folderContainerId,
                     )
                 }
             }
@@ -357,6 +439,7 @@ object AppLaunchTransitionManager {
                         targetId = pkgDirect.targetId,
                         bounds = pkgDirect.bounds,
                         surface = pkgDirect.surface,
+                        folderContainerId = pkgDirect.folderContainerId,
                     )
                 }
             }
@@ -373,6 +456,7 @@ object AppLaunchTransitionManager {
                     targetId = folderMatch.targetId,
                     bounds = folderMatch.bounds,
                     surface = folderMatch.surface,
+                    folderContainerId = folderMatch.folderContainerId,
                 )
             }
         }
@@ -421,14 +505,15 @@ object AppLaunchTransitionManager {
         val pkg = componentName?.packageName ?: lastLaunchedPackage
         val compKey = componentName?.flattenToShortString() ?: lastLaunchedComponentKey
 
+        val (screenW, screenH) = getRealScreenSize(activity)
         val dm = activity.resources.displayMetrics
         val navBarPx = getNavigationBarHeightPx(activity)
         val resolved = resolveExitTarget(
             packageName = pkg,
             componentKey = compKey,
             activePage = activeHomePage,
-            screenWidth = dm.widthPixels,
-            screenHeight = dm.heightPixels,
+            screenWidth = screenW,
+            screenHeight = screenH,
             density = dm.density,
             navBarHeightPx = navBarPx,
         )
@@ -436,18 +521,31 @@ object AppLaunchTransitionManager {
         lastContractHandledAtMs = SystemClock.elapsedRealtime()
         clearActiveSurfaceSession()
 
+        val (winOffsetX, winOffsetY) = getWindowScreenOffset(activity)
+        val screenTargetRectF = if (resolved.kind == ReturnAnimationKind.TO_ICON) {
+            RectF(
+                (resolved.bounds.left + winOffsetX).toFloat(),
+                (resolved.bounds.top + winOffsetY).toFloat(),
+                (resolved.bounds.right + winOffsetX).toFloat(),
+                (resolved.bounds.bottom + winOffsetY).toFloat(),
+            )
+        } else {
+            resolved.bounds.toAndroidRectF()
+        }
+
         val sent = sendContractReply(
             replyMessenger = replyMessenger,
             originalCallback = callback,
-            targetRectF = resolved.bounds.toAndroidRectF(),
+            targetRectF = screenTargetRectF,
             surfaceControl = null,
         )
 
-        // For visible direct home/dock icons on Android 11+, attach a translucent SurfaceView
-        // so SystemUI can crossfade the shrinking app window seamlessly into the real icon.
+        // On Android 11+, attach a translucent SurfaceView with the app's cached icon so SystemUI
+        // crossfades the shrinking app window seamlessly into either the direct icon or the folder slot.
+        // For folders we keep the underlying folder tile visible (hideTargetId = null) while flying the
+        // app icon cleanly into its mini-icon quadrant.
         if (sent &&
             resolved.kind == ReturnAnimationKind.TO_ICON &&
-            resolved.surface != TargetSurface.HOME_FOLDER &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             !pkg.isNullOrBlank()
         ) {
@@ -459,8 +557,9 @@ object AppLaunchTransitionManager {
             if (iconBitmap != null) {
                 attachFloatingIconSurface(
                     activity = activity,
-                    targetId = resolved.targetId,
-                    bounds = resolved.bounds,
+                    hideTargetId = if (resolved.surface == TargetSurface.HOME_FOLDER) null else resolved.targetId,
+                    windowBounds = resolved.bounds,
+                    screenTargetRectF = screenTargetRectF,
                     iconBitmap = iconBitmap,
                     replyMessenger = replyMessenger,
                     originalCallback = callback,
@@ -481,11 +580,13 @@ object AppLaunchTransitionManager {
      * when returning from an external app on 3-button nav or OEMs that strip GestureNavContract.
      */
     fun onLauncherResume(activity: Activity) {
+        isLauncherForeground = true
         val now = SystemClock.elapsedRealtime()
         val pausedDuration = if (lastPauseTimeMs > 0L) now - lastPauseTimeMs else 0L
         val handledContractRecently = (now - lastContractHandledAtMs) < RECENT_CONTRACT_WINDOW_MS
 
         if (!handledContractRecently && pausedDuration >= MIN_EXTERNAL_PAUSE_MS) {
+            val (screenW, screenH) = getRealScreenSize(activity)
             val dm = activity.resources.displayMetrics
             val navBarPx = getNavigationBarHeightPx(activity)
             val recentLaunch = (now - lastLaunchTimeMs) < 10 * 60 * 1000L
@@ -496,8 +597,8 @@ object AppLaunchTransitionManager {
                 packageName = pkg,
                 componentKey = compKey,
                 activePage = activeHomePage,
-                screenWidth = dm.widthPixels,
-                screenHeight = dm.heightPixels,
+                screenWidth = screenW,
+                screenHeight = screenH,
                 density = dm.density,
                 navBarHeightPx = navBarPx,
             )
@@ -527,6 +628,8 @@ object AppLaunchTransitionManager {
             targetId = resolved.targetId,
             targetBounds = resolved.bounds,
             fromGestureContract = fromGestureContract,
+            surface = resolved.surface,
+            folderContainerId = resolved.folderContainerId,
         )
     }
 
@@ -566,8 +669,9 @@ object AppLaunchTransitionManager {
 
     private fun attachFloatingIconSurface(
         activity: Activity,
-        targetId: String?,
-        bounds: TransitionBounds,
+        hideTargetId: String?,
+        windowBounds: TransitionBounds,
+        screenTargetRectF: RectF,
         iconBitmap: Bitmap,
         replyMessenger: Messenger,
         originalCallback: Message,
@@ -579,22 +683,22 @@ object AppLaunchTransitionManager {
             setZOrderOnTop(true)
             holder.setFormat(PixelFormat.TRANSLUCENT)
         }
-        val lp = FrameLayout.LayoutParams(bounds.width, bounds.height).apply {
+        val lp = FrameLayout.LayoutParams(windowBounds.width, windowBounds.height).apply {
             gravity = Gravity.TOP or Gravity.START
-            leftMargin = bounds.left
-            topMargin = bounds.top
+            leftMargin = windowBounds.left
+            topMargin = windowBounds.top
         }
 
         val session = FloatingIconSurfaceSession(
             parentRef = WeakReference(decor),
             surfaceView = surfaceView,
             iconBitmap = iconBitmap,
-            targetRectF = bounds.toAndroidRectF(),
+            targetRectF = screenTargetRectF,
             replyMessenger = replyMessenger,
             originalCallback = Message.obtain().apply { copyFrom(originalCallback) },
         )
         activeSurfaceOverlay = session
-        _hiddenTargetId.value = targetId
+        _hiddenTargetId.value = hideTargetId
 
         surfaceView.holder.addCallback(session)
         decor.addView(surfaceView, lp)
@@ -608,6 +712,24 @@ object AppLaunchTransitionManager {
         _hiddenTargetId.value = null
         activeSurfaceOverlay?.detach()
         activeSurfaceOverlay = null
+    }
+
+    private fun getRealScreenSize(activity: Activity): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching { activity.windowManager.currentWindowMetrics.bounds }.getOrNull()
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                return bounds.width() to bounds.height()
+            }
+        }
+        val dm = activity.resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
+    }
+
+    private fun getWindowScreenOffset(activity: Activity): Pair<Int, Int> {
+        val decor = activity.window?.decorView ?: return 0 to 0
+        val loc = IntArray(2)
+        decor.getLocationOnScreen(loc)
+        return loc[0] to loc[1]
     }
 
     private fun getNavigationBarHeightPx(context: Context): Int {
@@ -730,8 +852,39 @@ fun rememberIconReturnVisuals(targetId: String): Pair<Float, Float> {
 }
 
 /**
+ * Shared Compose helper that plays a subtle tactile "receive & settle" spring pulse on a folder
+ * icon / mini-cluster whenever one of its member apps closes back into it.
+ */
+@Composable
+fun rememberFolderReturnPulse(folderContainerId: String): Float {
+    val event by AppLaunchTransitionManager.returnEvent.collectAsState()
+    val pulseScale = remember { Animatable(1f) }
+
+    LaunchedEffect(event?.id) {
+        val current = event ?: return@LaunchedEffect
+        if (current.kind == ReturnAnimationKind.TO_ICON && current.folderContainerId == folderContainerId) {
+            if (current.fromGestureContract) {
+                // Slight beat so the folder absorbs the impact as the closing app window arrives.
+                delay(45L)
+            }
+            pulseScale.snapTo(0.92f)
+            pulseScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = 500f,
+                ),
+            )
+        }
+    }
+
+    return pulseScale.value
+}
+
+/**
  * Lightweight fallback bottom-closing animation overlay for 3-button navigation or OEMs that
- * do not deliver GestureNavContract. When SystemUI already runs GestureNavContract, this stays idle.
+ * do not deliver GestureNavContract. Contracts cleanly from the true center of the screen toward
+ * the lower-center rather than dropping from the top edge.
  */
 @Composable
 fun HomeReturnBottomExitOverlay(modifier: Modifier = Modifier) {
@@ -752,28 +905,30 @@ fun HomeReturnBottomExitOverlay(modifier: Modifier = Modifier) {
         progress.snapTo(0f)
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         )
     }
 
     if (activeBottomFallback != null && progress.value < 0.995f) {
-        val cornerDp = (18f + 30f * progress.value).dp
+        val cornerDp = (24f + 16f * progress.value).dp
         val cardColor = if (isDark) {
-            surfaceColor.copy(alpha = 0.34f)
+            surfaceColor.copy(alpha = 0.24f)
         } else {
-            Color.White.copy(alpha = 0.42f)
+            Color.White.copy(alpha = 0.28f)
         }
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     val p = progress.value
-                    val s = 0.96f - (0.72f * p)
+                    // Start centered in the screen (scale 0.64 around TransformOrigin.Center) and
+                    // contract smoothly down toward the lower-center edge.
+                    val s = 0.64f - (0.40f * p)
                     scaleX = s
                     scaleY = s
-                    translationY = size.height * (0.42f * p)
-                    alpha = (1f - p) * (1f - p * 0.35f)
-                    transformOrigin = TransformOrigin(0.5f, 0.92f)
+                    translationY = size.height * (0.26f * p)
+                    alpha = (1f - p) * (1f - p)
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
                 }
                 .clip(RoundedCornerShape(cornerDp))
                 .background(cardColor),

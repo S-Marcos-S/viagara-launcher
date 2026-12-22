@@ -1,4 +1,5 @@
-### 🚀 Novidades da Versão v0.63.2 (Beta)
+### 🚀 Novidades da Versão v0.63.3 (Beta)
 
-- **Animação de Fechamento de Apps Aprimorada:** Ao voltar para a tela inicial, o aplicativo fecha suavemente direto para o seu ícone ou pasta visível na tela; caso o app não esteja na tela inicial atual, o fechamento recolhe naturalmente para a parte inferior da tela.
-- **Rolagem e Fechamento da Gaveta de Apps:** Rolagem mais fluida ao deslizar rápido e fechamento da gaveta com apenas uma puxada no topo da lista.
+- **Fechamento Preciso para Apps em Pastas:** Ao sair de um aplicativo guardado em uma pasta compacta, do dock ou de uma pasta expandida, a animação agora fecha suavemente direto para o ícone exato dentro da pasta, com resposta elástica ao encaixar.
+- **Saída Natural a partir do Centro da Tela:** Ajustada a trajetória de fechamento de aplicativos que não estão na tela inicial atual para recolher a partir do centro da tela em direção à parte inferior, sem parecer vir do topo.
+- **Página Preservada ao Voltar de Apps:** Voltar de um aplicativo aberto em páginas secundárias agora mantém você na página correta durante a animação de fechamento.

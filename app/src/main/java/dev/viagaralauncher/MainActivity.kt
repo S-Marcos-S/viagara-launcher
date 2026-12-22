@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
         dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.handleGestureContract(this, intent)
         if (!isExplicitAction) {
             // Pressing HOME re-delivers the intent to us; treat it as "go back to the home screen".
+            dev.viagaralauncher.ui.transition.AppLaunchTransitionManager.onHomeIntentReceived()
             homeIntentTick++
         }
         handleUpdateIntent(intent)
