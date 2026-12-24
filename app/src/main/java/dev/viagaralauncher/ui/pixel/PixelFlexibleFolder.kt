@@ -3,6 +3,7 @@ package dev.viagaralauncher.ui.pixel
 
 import android.graphics.Rect
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -44,9 +45,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +98,7 @@ import dev.viagaralauncher.ui.transition.AppLaunchTransitionManager
 import dev.viagaralauncher.ui.transition.TargetSurface
 import dev.viagaralauncher.ui.transition.rememberFolderReturnPulse
 import dev.viagaralauncher.ui.transition.rememberIconReturnVisuals
+import kotlinx.coroutines.launch
 
 /**
  * Computes the inner direct-launch icon grid dimensions (cols x rows) for an enlarged
@@ -903,11 +907,17 @@ private fun DirectFolderAppSlot(
     var itemBounds by remember { mutableStateOf<Rect?>(null) }
     var pressed by remember { mutableStateOf(false) }
     val currentOnLaunch by rememberUpdatedState(onLaunch)
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-        label = "directAppPressScale",
-    )
+    val pressScope = rememberCoroutineScope()
+    val pressScale = remember { Animatable(1f) }
+    LaunchedEffect(pressed) {
+        pressScale.animateTo(
+            targetValue = if (pressed) 0.88f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        )
+    }
     val (returnAlpha, returnScale) = if (registerTransitionTarget) {
         rememberIconReturnVisuals(targetId)
     } else {
@@ -924,8 +934,8 @@ private fun DirectFolderAppSlot(
         modifier = Modifier
             .graphicsLayer {
                 alpha = returnAlpha
-                scaleX = pressScale * returnScale
-                scaleY = pressScale * returnScale
+                scaleX = pressScale.value * returnScale
+                scaleY = pressScale.value * returnScale
             }
             .pointerInput(app.key) {
                 awaitEachGesture {
@@ -940,6 +950,8 @@ private fun DirectFolderAppSlot(
                         )
                         if (outcome == TileGestureOutcome.TAP) {
                             down.consume()
+                            pressed = false
+                            pressScope.launch { pressScale.snapTo(1f) }
                             currentOnLaunch(app, itemBounds)
                         }
                     } finally {

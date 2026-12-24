@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
@@ -67,6 +68,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +83,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -128,6 +131,7 @@ import kotlin.math.roundToInt
 
 private enum class AgendaFilter(val label: String) {
     ALL("Todos"),
+    PAST("Anteriores"),
     TASK("Tarefas"),
     EVENT("Eventos"),
     NOTE("Notas"),
@@ -135,10 +139,133 @@ private enum class AgendaFilter(val label: String) {
     COMPLETED("Concluídas")
 }
 
+private const val DEFAULT_PAST_LOOKBACK_DAYS = 30
+private const val PAST_LOOKBACK_STEP_DAYS = 30
+
 private fun parseLocalDateSafe(dateStr: String): LocalDate? {
     val clean = dateStr.trim()
     if (clean.length < 10) return null
     return runCatching { LocalDate.parse(clean.substring(0, 10)) }.getOrNull()
+}
+
+/**
+ * Collects all agenda occurrences strictly before [today]:
+ * - All non-recurring active activities in the past (no age limit).
+ * - All past completed activities when [showCompletedInline] is enabled (no age limit).
+ * - Recurring occurrences and annual birthdays within `[today - lookbackDays, today - 1]`.
+ */
+internal fun collectPastAgendaOccurrences(
+    rawActivities: List<AgendaActivity>,
+    completedActivities: List<AgendaActivity>,
+    today: LocalDate,
+    lookbackDays: Int = DEFAULT_PAST_LOOKBACK_DAYS,
+    hideRecurring: Boolean = false,
+    showCompletedInline: Boolean = true,
+    recurrenceService: AgendaRecurrenceService = AgendaRecurrenceService()
+): List<AgendaActivity> {
+    val yesterday = today.minusDays(1)
+    val pastStart = today.minusDays(lookbackDays.coerceAtLeast(1).toLong())
+    val list = mutableListOf<AgendaActivity>()
+
+    rawActivities.forEach { baseAct ->
+        if (!baseAct.showInCalendar) return@forEach
+        if (baseAct.location?.startsWith("JSON_IMPORTED_") == true) return@forEach
+
+        if (baseAct.activityType == AgendaActivityType.BIRTHDAY) {
+            val baseDate = parseLocalDateSafe(baseAct.date) ?: return@forEach
+            for (candidateYear in pastStart.year..yesterday.year) {
+                val targetDay = minOf(
+                    baseDate.dayOfMonth,
+                    LocalDate.of(candidateYear, baseDate.month, 1).lengthOfMonth()
+                )
+                val occDate = LocalDate.of(candidateYear, baseDate.month, targetDay)
+                if (!occDate.isBefore(pastStart) && !occDate.isAfter(yesterday) &&
+                    !baseAct.excludedDates.contains(occDate.toString())
+                ) {
+                    list.add(
+                        if (occDate.isEqual(baseDate)) baseAct
+                        else baseAct.copy(id = "${baseAct.id}_$occDate", date = occDate.toString())
+                    )
+                }
+            }
+            return@forEach
+        }
+
+        val isRecurring = recurrenceService.isRecurring(baseAct)
+        if (isRecurring) {
+            if (!hideRecurring) {
+                list.addAll(recurrenceService.generateRecurringInstances(baseAct, pastStart, yesterday))
+            }
+        } else {
+            val actDate = parseLocalDateSafe(baseAct.date)
+            if (actDate != null && actDate.isBefore(today)) {
+                list.add(if (baseAct.date == actDate.toString()) baseAct else baseAct.copy(date = actDate.toString()))
+            }
+        }
+    }
+
+    if (showCompletedInline) {
+        completedActivities.forEach { comp ->
+            if (comp.location?.startsWith("JSON_IMPORTED_") == true) return@forEach
+            val d = parseLocalDateSafe(comp.date)
+            if (d != null && d.isBefore(today)) {
+                list.add(if (comp.date == d.toString()) comp else comp.copy(date = d.toString()))
+            }
+        }
+    }
+
+    return list
+}
+
+/**
+ * Groups past agenda activities strictly before [today], ordered newest date first
+ * (yesterday at the top) with deduplicated and prioritized items within each day.
+ */
+internal fun groupPastAgendaActivitiesByDate(
+    activities: List<AgendaActivity>,
+    today: LocalDate
+): Map<LocalDate, List<AgendaActivity>> {
+    return activities
+        .mapNotNull { act ->
+            val d = parseLocalDateSafe(act.date) ?: return@mapNotNull null
+            if (!d.isBefore(today)) return@mapNotNull null
+            d to act
+        }
+        .groupBy({ it.first }, { it.second })
+        .toSortedMap(compareByDescending { it })
+        .mapValues { (_, items) ->
+            items.distinctBy { it.id }.sortedWith(
+                compareBy<AgendaActivity> { it.isCompleted }
+                    .thenBy { if (it.isCompleted) it.lastModified else 0L }
+                    .thenByDescending { it.categoryColor.toIntOrNull() ?: 0 }
+                    .thenBy { it.startTime ?: LocalTime.MAX }
+                    .thenBy { it.title }
+            )
+        }
+}
+
+/**
+ * Collects holidays and commemorative dates in `[today - lookbackDays, today - 1]`,
+ * ordered newest date first.
+ */
+internal fun collectPastCalendarInfoByDate(
+    today: LocalDate,
+    lookbackDays: Int = DEFAULT_PAST_LOOKBACK_DAYS
+): Map<LocalDate, List<AgendaHolidayInfo>> {
+    val map = sortedMapOf<LocalDate, List<AgendaHolidayInfo>>(compareByDescending { it })
+    val pastStart = today.minusDays(lookbackDays.coerceAtLeast(1).toLong())
+    var d = today.minusDays(1)
+    while (!d.isBefore(pastStart)) {
+        val infos = AgendaCalendarInfoRepository.getAllInfoForDate(
+            date = d,
+            includeHolidays = true
+        )
+        if (infos.isNotEmpty()) {
+            map[d] = infos
+        }
+        d = d.minusDays(1)
+    }
+    return map
 }
 
 @Composable
@@ -164,6 +291,8 @@ fun AgendaBottomSheet(
     val showCompletedInline by repository.showCompletedInline.collectAsState(initial = true)
 
     var selectedFilter by remember { mutableStateOf(AgendaFilter.ALL) }
+    var showPastDays by remember { mutableStateOf(false) }
+    var pastLookbackDays by remember { mutableIntStateOf(DEFAULT_PAST_LOOKBACK_DAYS) }
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var editingActivity by remember { mutableStateOf<AgendaActivity?>(null) }
@@ -224,6 +353,8 @@ fun AgendaBottomSheet(
             dragOffsetY = 0f
             isSearchOpen = false
             searchQuery = ""
+            showPastDays = false
+            pastLookbackDays = DEFAULT_PAST_LOOKBACK_DAYS
             refreshSyncAndRollover(showToast = false)
         }
     }
@@ -334,15 +465,15 @@ fun AgendaBottomSheet(
             emptyList()
         }
 
-        val combined = when (selectedFilter) {
+        when (selectedFilter) {
             AgendaFilter.ALL -> allOccurrences + inlineCompleted
+            AgendaFilter.PAST -> emptyList()
             AgendaFilter.TASK -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.TASK }
             AgendaFilter.EVENT -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.EVENT }
             AgendaFilter.NOTE -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.NOTE }
             AgendaFilter.BIRTHDAY -> (allOccurrences + inlineCompleted).filter { it.activityType == AgendaActivityType.BIRTHDAY }
             AgendaFilter.COMPLETED -> completedActivities
         }
-        combined
     }
 
     val calendarInfoByDate = remember(today, selectedFilter) {
@@ -394,6 +525,58 @@ fun AgendaBottomSheet(
         } else {
             (groupedActivitiesByDate.keys + calendarInfoByDate.keys).toSortedSet().toList()
         }
+    }
+
+    val pastOccurrences = remember(
+        rawActivities,
+        completedActivities,
+        today,
+        pastLookbackDays,
+        hideRecurring,
+        showCompletedInline
+    ) {
+        collectPastAgendaOccurrences(
+            rawActivities = rawActivities,
+            completedActivities = completedActivities,
+            today = today,
+            lookbackDays = pastLookbackDays,
+            hideRecurring = hideRecurring,
+            showCompletedInline = showCompletedInline,
+            recurrenceService = recurrenceService
+        )
+    }
+
+    val filteredPastActivities = remember(pastOccurrences, selectedFilter) {
+        when (selectedFilter) {
+            AgendaFilter.ALL, AgendaFilter.PAST -> pastOccurrences
+            AgendaFilter.TASK -> pastOccurrences.filter { it.activityType == AgendaActivityType.TASK }
+            AgendaFilter.EVENT -> pastOccurrences.filter { it.activityType == AgendaActivityType.EVENT }
+            AgendaFilter.NOTE -> pastOccurrences.filter { it.activityType == AgendaActivityType.NOTE }
+            AgendaFilter.BIRTHDAY -> pastOccurrences.filter { it.activityType == AgendaActivityType.BIRTHDAY }
+            AgendaFilter.COMPLETED -> emptyList()
+        }
+    }
+
+    val pastCalendarInfoByDate = remember(today, pastLookbackDays, selectedFilter) {
+        if (selectedFilter == AgendaFilter.ALL || selectedFilter == AgendaFilter.PAST) {
+            collectPastCalendarInfoByDate(today = today, lookbackDays = pastLookbackDays)
+        } else {
+            emptyMap()
+        }
+    }
+
+    val groupedPastActivitiesByDate = remember(filteredPastActivities, today) {
+        groupPastAgendaActivitiesByDate(filteredPastActivities, today)
+    }
+
+    val allPastDisplayDates = remember(groupedPastActivitiesByDate, pastCalendarInfoByDate) {
+        (groupedPastActivitiesByDate.keys + pastCalendarInfoByDate.keys)
+            .toSortedSet(compareByDescending { it })
+            .toList()
+    }
+
+    val pastActivitiesCount = remember(groupedPastActivitiesByDate) {
+        groupedPastActivitiesByDate.values.sumOf { it.size }
     }
 
     val colorScheme = MaterialTheme.colorScheme
@@ -874,8 +1057,13 @@ fun AgendaBottomSheet(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     items(AgendaFilter.entries) { filter ->
+                                        val chipLabel = if (filter == AgendaFilter.PAST) {
+                                            stringResource(R.string.agenda_filter_past)
+                                        } else {
+                                            filter.label
+                                        }
                                         FilterChip(
-                                            label = filter.label,
+                                            label = chipLabel,
                                             selected = selectedFilter == filter,
                                             onClick = { selectedFilter = filter }
                                         )
@@ -883,7 +1071,46 @@ fun AgendaBottomSheet(
                                 }
 
                                 // Content
-                                if (allDisplayDates.isEmpty()) {
+                                val isPastOnlyFilter = selectedFilter == AgendaFilter.PAST
+                                val hasPastContent = allPastDisplayDates.isNotEmpty()
+                                val showInlinePastToggle =
+                                    selectedFilter != AgendaFilter.COMPLETED && !isPastOnlyFilter && (hasPastContent || showPastDays)
+
+                                if (isPastOnlyFilter && !hasPastContent) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .weight(1f)
+                                            .padding(horizontal = 32.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.History,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(56.dp),
+                                            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        )
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Text(
+                                            text = stringResource(R.string.agenda_past_days_empty),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.agenda_past_days_empty_hint),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                            textAlign = TextAlign.Center
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        TextButton(onClick = { pastLookbackDays += PAST_LOOKBACK_STEP_DAYS }) {
+                                            Text(text = stringResource(R.string.agenda_past_load_more))
+                                        }
+                                    }
+                                } else if (!isPastOnlyFilter && allDisplayDates.isEmpty() && !showInlinePastToggle) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -925,7 +1152,7 @@ fun AgendaBottomSheet(
                                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 88.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        if (selectedFilter != AgendaFilter.COMPLETED) {
+                                        if (selectedFilter != AgendaFilter.COMPLETED && !isPastOnlyFilter) {
                                             item(key = "new_event_row") {
                                                 NewAgendaEventRow(
                                                     onClick = {
@@ -941,68 +1168,173 @@ fun AgendaBottomSheet(
                                             }
                                         }
 
-                                        allDisplayDates.forEach { date ->
-                                            val infosForDate = calendarInfoByDate[date].orEmpty()
-                                            val itemsForDate = groupedActivitiesByDate[date].orEmpty()
-                                            if (infosForDate.isEmpty() && itemsForDate.isEmpty()) return@forEach
-
-                                            item(key = "header_$date") {
-                                                AgendaDateHeader(date = date, today = today)
-                                            }
-
-                                            items(
-                                                items = infosForDate,
-                                                key = { info -> "info_${date}_${info.type}_${info.name}" }
-                                            ) { info ->
-                                                CalendarInfoRow(
-                                                    info = info,
-                                                    onClick = { selectedHolidayInfo = info }
+                                        if (showInlinePastToggle) {
+                                            item(key = "past_days_toggle") {
+                                                PastDaysToggleRow(
+                                                    expanded = showPastDays,
+                                                    count = pastActivitiesCount,
+                                                    onToggle = { showPastDays = !showPastDays }
                                                 )
                                             }
+                                        }
 
-                                            items(
-                                                items = itemsForDate,
-                                                key = { "${selectedFilter.name}_${date}_${it.id}_${it.isCompleted}" }
-                                            ) { activity ->
-                                                val isExpanded = expandedItemId == activity.id
-                                                AgendaItemRow(
-                                                    activity = activity,
-                                                    isExpanded = isExpanded,
-                                                    onToggleExpand = {
-                                                        expandedItemId = if (isExpanded) null else activity.id
-                                                    },
-                                                    onEdit = {
-                                                        expandedItemId = null
-                                                        editingActivity = activity
-                                                    },
-                                                    onToggleChecklistLine = { lineIdx ->
-                                                        val currentDesc = activity.description ?: return@AgendaItemRow
-                                                        val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
-                                                        scope.launch {
-                                                            repository.updateActivityDescription(activity, updatedDesc)
-                                                        }
-                                                    },
-                                                    onComplete = {
-                                                        expandedItemId = null
-                                                        if (AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)) {
-                                                            pendingCompleteActivity = activity
-                                                        } else {
+                                        if (isPastOnlyFilter || (showInlinePastToggle && showPastDays)) {
+                                            allPastDisplayDates.forEach { date ->
+                                                val infosForDate = pastCalendarInfoByDate[date].orEmpty()
+                                                val itemsForDate = groupedPastActivitiesByDate[date].orEmpty()
+                                                if (infosForDate.isEmpty() && itemsForDate.isEmpty()) return@forEach
+
+                                                item(key = "past_header_$date") {
+                                                    AgendaDateHeader(date = date, today = today)
+                                                }
+
+                                                items(
+                                                    items = infosForDate,
+                                                    key = { info -> "past_info_${date}_${info.type}_${info.name}" }
+                                                ) { info ->
+                                                    CalendarInfoRow(
+                                                        info = info,
+                                                        onClick = { selectedHolidayInfo = info }
+                                                    )
+                                                }
+
+                                                items(
+                                                    items = itemsForDate,
+                                                    key = { "past_${selectedFilter.name}_${date}_${it.id}_${it.isCompleted}" }
+                                                ) { activity ->
+                                                    val isExpanded = expandedItemId == activity.id
+                                                    AgendaItemRow(
+                                                        activity = activity,
+                                                        isExpanded = isExpanded,
+                                                        onToggleExpand = {
+                                                            expandedItemId = if (isExpanded) null else activity.id
+                                                        },
+                                                        onEdit = {
+                                                            expandedItemId = null
+                                                            editingActivity = activity
+                                                        },
+                                                        onToggleChecklistLine = { lineIdx ->
+                                                            val currentDesc = activity.description ?: return@AgendaItemRow
+                                                            val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
                                                             scope.launch {
-                                                                repository.markAsCompleted(activity.id)
+                                                                repository.updateActivityDescription(activity, updatedDesc)
                                                             }
+                                                        },
+                                                        onComplete = {
+                                                            expandedItemId = null
+                                                            if (AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)) {
+                                                                pendingCompleteActivity = activity
+                                                            } else {
+                                                                scope.launch {
+                                                                    repository.markAsCompleted(activity.id)
+                                                                }
+                                                            }
+                                                        },
+                                                        onRevert = {
+                                                            expandedItemId = null
+                                                            scope.launch {
+                                                                repository.markAsIncomplete(activity)
+                                                            }
+                                                        },
+                                                        onRequestDelete = {
+                                                            expandedItemId = null
+                                                            pendingDeleteActivity = activity
                                                         }
-                                                    },
-                                                    onRevert = {
-                                                        expandedItemId = null
-                                                        scope.launch {
-                                                            repository.markAsIncomplete(activity)
-                                                        }
-                                                    },
-                                                    onRequestDelete = {
-                                                        expandedItemId = null
-                                                        pendingDeleteActivity = activity
-                                                    }
+                                                    )
+                                                }
+                                            }
+
+                                            item(key = "past_load_more") {
+                                                PastLoadMoreRow(
+                                                    onClick = { pastLookbackDays += PAST_LOOKBACK_STEP_DAYS }
                                                 )
+                                            }
+
+                                            if (!isPastOnlyFilter && allDisplayDates.isNotEmpty()) {
+                                                item(key = "upcoming_section_divider") {
+                                                    UpcomingSectionDivider()
+                                                }
+                                            }
+                                        }
+
+                                        if (!isPastOnlyFilter) {
+                                            if (allDisplayDates.isEmpty()) {
+                                                item(key = "empty_upcoming_hint") {
+                                                    Text(
+                                                        text = "Nenhum compromisso agendado",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(vertical = 28.dp)
+                                                    )
+                                                }
+                                            } else {
+                                                allDisplayDates.forEach { date ->
+                                                    val infosForDate = calendarInfoByDate[date].orEmpty()
+                                                    val itemsForDate = groupedActivitiesByDate[date].orEmpty()
+                                                    if (infosForDate.isEmpty() && itemsForDate.isEmpty()) return@forEach
+
+                                                    item(key = "header_$date") {
+                                                        AgendaDateHeader(date = date, today = today)
+                                                    }
+
+                                                    items(
+                                                        items = infosForDate,
+                                                        key = { info -> "info_${date}_${info.type}_${info.name}" }
+                                                    ) { info ->
+                                                        CalendarInfoRow(
+                                                            info = info,
+                                                            onClick = { selectedHolidayInfo = info }
+                                                        )
+                                                    }
+
+                                                    items(
+                                                        items = itemsForDate,
+                                                        key = { "${selectedFilter.name}_${date}_${it.id}_${it.isCompleted}" }
+                                                    ) { activity ->
+                                                        val isExpanded = expandedItemId == activity.id
+                                                        AgendaItemRow(
+                                                            activity = activity,
+                                                            isExpanded = isExpanded,
+                                                            onToggleExpand = {
+                                                                expandedItemId = if (isExpanded) null else activity.id
+                                                            },
+                                                            onEdit = {
+                                                                expandedItemId = null
+                                                                editingActivity = activity
+                                                            },
+                                                            onToggleChecklistLine = { lineIdx ->
+                                                                val currentDesc = activity.description ?: return@AgendaItemRow
+                                                                val updatedDesc = AgendaChecklistHelper.toggleLine(currentDesc, lineIdx)
+                                                                scope.launch {
+                                                                    repository.updateActivityDescription(activity, updatedDesc)
+                                                                }
+                                                            },
+                                                            onComplete = {
+                                                                expandedItemId = null
+                                                                if (AgendaChecklistHelper.hasUncheckedChecklistItems(activity.description)) {
+                                                                    pendingCompleteActivity = activity
+                                                                } else {
+                                                                    scope.launch {
+                                                                        repository.markAsCompleted(activity.id)
+                                                                    }
+                                                                }
+                                                            },
+                                                            onRevert = {
+                                                                expandedItemId = null
+                                                                scope.launch {
+                                                                    repository.markAsIncomplete(activity)
+                                                                }
+                                                            },
+                                                            onRequestDelete = {
+                                                                expandedItemId = null
+                                                                pendingDeleteActivity = activity
+                                                            }
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1265,8 +1597,9 @@ private fun AgendaDateHeader(date: LocalDate, today: LocalDate) {
     }
 
     val locale = Locale("pt", "BR")
+    val pattern = if (date.year != today.year) "EEE, d 'de' MMM 'de' yyyy" else "EEE, d 'de' MMM"
     val formattedDate = try {
-        date.format(DateTimeFormatter.ofPattern("EEE, d 'de' MMM", locale))
+        date.format(DateTimeFormatter.ofPattern(pattern, locale))
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
     } catch (_: Exception) {
         date.toString()
@@ -1292,6 +1625,115 @@ private fun AgendaDateHeader(date: LocalDate, today: LocalDate) {
             fontSize = 13.sp,
             color = if (difference == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PastDaysToggleRow(
+    expanded: Boolean,
+    count: Int,
+    onToggle: () -> Unit
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val label = if (count > 0) {
+        stringResource(R.string.agenda_past_days_count, count)
+    } else {
+        stringResource(R.string.agenda_past_days_title)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (expanded) {
+            colorScheme.primaryContainer.copy(alpha = 0.45f)
+        } else {
+            dynamicSurfaceColor(alpha = 0.36f)
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (expanded) {
+                colorScheme.primary.copy(alpha = 0.35f)
+            } else {
+                dynamicBorderColor(alpha = 0.22f)
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onToggle)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.History,
+                contentDescription = null,
+                tint = if (expanded) colorScheme.primary else colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (expanded) colorScheme.primary else colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = if (expanded) colorScheme.primary else colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PastLoadMoreRow(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        TextButton(onClick = onClick) {
+            Text(
+                text = stringResource(R.string.agenda_past_load_more),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpcomingSectionDivider() {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = dynamicBorderColor(alpha = 0.35f)
+        )
+        Text(
+            text = stringResource(R.string.agenda_upcoming_section),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colorScheme.primary
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = dynamicBorderColor(alpha = 0.35f)
         )
     }
 }

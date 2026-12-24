@@ -28,7 +28,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -49,7 +48,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.viagaralauncher.ui.common.findCachedIconBitmapForPackage
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -140,7 +138,7 @@ data class ReturnTransitionEvent(
  *   transient App Drawer or Search coordinates).
  * - Resolves targets strictly in priority order: visible Home/Dock icon -> visible Home/Dock folder
  *   containing the app -> bottom-center edge of the screen.
- * - Emits reactive return events for Compose workspace depth settle, icon spring landing, and
+ * - Emits reactive return events for Compose workspace depth settle and
  *   fallback bottom-closing choreography on 3-button navigation or OEMs without GestureNavContract.
  */
 object AppLaunchTransitionManager {
@@ -825,61 +823,21 @@ fun rememberHomeReturnScale(): Float {
 /**
  * Shared Compose helper returning `(alpha, scale)` for a specific home/dock icon target:
  * - Hides the icon (`alpha = 0f`) while SystemUI crossfades the floating SurfaceControl over it.
- * - Plays a crisp spring landing settle (`0.84f -> 1.0f`) when the app closes into this icon.
+ * - Keeps scale strictly at `1f` so the icon stays calm with no post-landing jump/bounce.
  */
 @Composable
 fun rememberIconReturnVisuals(targetId: String): Pair<Float, Float> {
     val hiddenId by AppLaunchTransitionManager.hiddenTargetId.collectAsState()
-    val event by AppLaunchTransitionManager.returnEvent.collectAsState()
-    val landingScale = remember { Animatable(1f) }
     val isHidden = hiddenId == targetId
-
-    LaunchedEffect(event?.id, isHidden) {
-        val current = event ?: return@LaunchedEffect
-        if (current.kind == ReturnAnimationKind.TO_ICON && current.targetId == targetId && !isHidden) {
-            landingScale.snapTo(0.86f)
-            landingScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = 560f,
-                ),
-            )
-        }
-    }
-
-    return (if (isHidden) 0f else 1f) to landingScale.value
+    return (if (isHidden) 0f else 1f) to 1f
 }
 
 /**
- * Shared Compose helper that plays a subtle tactile "receive & settle" spring pulse on a folder
- * icon / mini-cluster whenever one of its member apps closes back into it.
+ * Shared Compose helper for folder return scale. Kept at `1f` so folders remain calm
+ * without a click-like jump/pulse when a member app closes back into them.
  */
 @Composable
-fun rememberFolderReturnPulse(folderContainerId: String): Float {
-    val event by AppLaunchTransitionManager.returnEvent.collectAsState()
-    val pulseScale = remember { Animatable(1f) }
-
-    LaunchedEffect(event?.id) {
-        val current = event ?: return@LaunchedEffect
-        if (current.kind == ReturnAnimationKind.TO_ICON && current.folderContainerId == folderContainerId) {
-            if (current.fromGestureContract) {
-                // Slight beat so the folder absorbs the impact as the closing app window arrives.
-                delay(45L)
-            }
-            pulseScale.snapTo(0.92f)
-            pulseScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = 500f,
-                ),
-            )
-        }
-    }
-
-    return pulseScale.value
-}
+fun rememberFolderReturnPulse(folderContainerId: String): Float = 1f
 
 /**
  * Lightweight fallback bottom-closing animation overlay for 3-button navigation or OEMs that

@@ -1319,6 +1319,13 @@
     <string name="agenda_search_no_results">Nenhum resultado encontrado para "%1$s"</string>
     <string name="agenda_search_type_prompt">Digite para pesquisar</string>
     <string name="agenda_search_hints">Pesquise em todos os agendamentos, concluídos, feriados ou datas (dd/MM).</string>
+    <string name="agenda_filter_past">Anteriores</string>
+    <string name="agenda_past_days_title">Dias anteriores</string>
+    <string name="agenda_past_days_count">Dias anteriores (%1$d)</string>
+    <string name="agenda_past_days_empty">Nenhum agendamento anterior</string>
+    <string name="agenda_past_days_empty_hint">Os agendamentos de dias anteriores aparecerão aqui.</string>
+    <string name="agenda_past_load_more">Carregar mais 30 dias</string>
+    <string name="agenda_upcoming_section">Hoje e próximos</string>
     <string name="app_list_menu_more">Mais opções</string>
     <string name="app_list_menu_processes">Processos</string>
     <string name="app_list_menu_search">Pesquisar apps</string>

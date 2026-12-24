@@ -1344,6 +1344,13 @@
     <string name="agenda_search_no_results">No results found for "%1$s"</string>
     <string name="agenda_search_type_prompt">Type to search</string>
     <string name="agenda_search_hints">Search across all appointments, completed items, holidays or dates (dd/MM).</string>
+    <string name="agenda_filter_past">Previous</string>
+    <string name="agenda_past_days_title">Previous days</string>
+    <string name="agenda_past_days_count">Previous days (%1$d)</string>
+    <string name="agenda_past_days_empty">No previous appointments</string>
+    <string name="agenda_past_days_empty_hint">Appointments from previous days will appear here.</string>
+    <string name="agenda_past_load_more">Load 30 more days</string>
+    <string name="agenda_upcoming_section">Today and upcoming</string>
     <string name="app_list_menu_more">More options</string>
     <string name="app_list_menu_processes">Processes</string>
     <string name="app_list_menu_search">Search apps</string>

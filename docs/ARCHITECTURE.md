@@ -99,7 +99,7 @@ dev.viagaralauncher
 ├── MainActivity.kt                        Single activity, window insets, status-bar peek, navigation host
 ├── ViagaraApp.kt                         Application singleton; initializes repositories, Prefs, widget host, alarms
 ├── agenda/
-│   ├── AgendaBottomSheet.kt              Agenda sheet UI with task timeline, filters, check-offs, and date selectors
+│   ├── AgendaBottomSheet.kt              Agenda sheet UI with upcoming & past-days timeline, filters, check-offs, and date selectors
 │   ├── AgendaCalendarInfoRepository.kt   Brazilian national holidays and commemorative dates provider
 │   ├── AgendaEvents.kt                   StateFlow event bridge for launching agenda sheet / task creation
 │   ├── AgendaHighVisibilityActivity.kt   Full-screen high-visibility agenda alarm activity
@@ -267,7 +267,7 @@ dev.viagaralauncher
 │   │       ├── LiveBackdropGlass.kt      Live GPU GraphicsLayer + RenderEffect liquid glass search pill
 │   │       └── WallpaperGlassProvider.kt Screen-space coordinate sampler for wallpaper blur
 │   ├── transition/
-│   │   └── AppLaunchTransitionManager.kt AOSP GestureNavContract + SurfaceControl return-to-icon, 2x2 folder sub-slot / receive-pulse, and center-to-bottom exit coordinator
+│   │   └── AppLaunchTransitionManager.kt AOSP GestureNavContract + SurfaceControl return-to-icon, 2x2 folder sub-slot, and center-to-bottom exit coordinator
 │   └── wallpaper/
 │       ├── WallpaperPickerScreen.kt      Wallpaper browser with swipeable tabs, multi-select, batch download, preview
 │       └── WallpaperSettingsScreen.kt    Daily wallpaper, avoided tags/categories, sync, target screen, and cache management settings

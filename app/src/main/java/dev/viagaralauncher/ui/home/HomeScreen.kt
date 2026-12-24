@@ -15,7 +15,6 @@ import dev.viagaralauncher.data.DailyQuote
 import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
@@ -1290,14 +1289,17 @@ private fun FavoriteRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
-        label = "favoriteRowPressScale",
-    )
+    val pressScope = rememberCoroutineScope()
+    val pressScale = remember { Animatable(1f) }
+    LaunchedEffect(pressed) {
+        pressScale.animateTo(
+            targetValue = if (pressed) 0.95f else 1.0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        )
+    }
     val density = LocalDensity.current
     var iconBounds by remember { mutableStateOf<Rect?>(null) }
     val targetId = "niagara_fav_${app.key}"
@@ -1338,8 +1340,8 @@ private fun FavoriteRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
+                    scaleX = pressScale.value
+                    scaleY = pressScale.value
                 }
                 .padding(
                     start = (contentStart - 8.dp).coerceAtLeast(0.dp),
@@ -1360,7 +1362,10 @@ private fun FavoriteRow(
                             .combinedClickable(
                                 interactionSource = interaction,
                                 indication = null,
-                                onClick = { onLaunch(iconBounds) },
+                                onClick = {
+                                    pressScope.launch { pressScale.snapTo(1f) }
+                                    onLaunch(iconBounds)
+                                },
                                 onLongClick = {
                                     onOpenMenu(
                                         with(density) {
@@ -1636,26 +1641,32 @@ private fun FolderRow(
                     var memberIconBounds by remember { mutableStateOf<Rect?>(null) }
                     val memberInteraction = remember { MutableInteractionSource() }
                     val memberPressed by memberInteraction.collectIsPressedAsState()
-                    val memberPressScale by animateFloatAsState(
-                        targetValue = if (memberPressed) 0.95f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow,
-                        ),
-                        label = "memberPressScale",
-                    )
+                    val memberPressScope = rememberCoroutineScope()
+                    val memberPressScale = remember { Animatable(1f) }
+                    LaunchedEffect(memberPressed) {
+                        memberPressScale.animateTo(
+                            targetValue = if (memberPressed) 0.95f else 1.0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                        )
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .graphicsLayer {
-                                scaleX = memberPressScale
-                                scaleY = memberPressScale
+                                scaleX = memberPressScale.value
+                                scaleY = memberPressScale.value
                             }
                             .padding(start = folderSubStart, end = folderSubEnd)
                             .combinedClickable(
                                 interactionSource = memberInteraction,
                                 indication = null,
-                                onClick = { onOpenApp(member, memberIconBounds) },
+                                onClick = {
+                                    memberPressScope.launch { memberPressScale.snapTo(1f) }
+                                    onOpenApp(member, memberIconBounds)
+                                },
                                 onLongClick = { onRemoveApp(member) },
                             )
                             .padding(vertical = 4.dp),

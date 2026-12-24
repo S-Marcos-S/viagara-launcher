@@ -147,13 +147,25 @@ fun DynamicActionButton(
     fun releaseRubber(fireAction: Boolean) {
         val gesture = currentGesture
         val crossed = thresholdCrossed
+        val launchingApp = fireAction && crossed && !isInteractiveDemo && when (gesture) {
+            DynamicGesture.SWIPE_UP -> swipeUpApp != null
+            DynamicGesture.SWIPE_DOWN -> swipeDownApp != null
+            else -> false
+        }
 
         scope.launch {
-            // Coordinate rubber bounce return
-            launch { dragOffsetY.animateTo(0f, rubberSpring) }
-            launch { stretchScaleX.animateTo(1f, rubberSpring) }
-            launch { stretchScaleY.animateTo(1f, rubberSpring) }
-            launch { pressScale.animateTo(1f, pressSpring) }
+            if (launchingApp) {
+                dragOffsetY.snapTo(0f)
+                stretchScaleX.snapTo(1f)
+                stretchScaleY.snapTo(1f)
+                pressScale.snapTo(1f)
+            } else {
+                // Coordinate rubber bounce return
+                launch { dragOffsetY.animateTo(0f, rubberSpring) }
+                launch { stretchScaleX.animateTo(1f, rubberSpring) }
+                launch { stretchScaleY.animateTo(1f, rubberSpring) }
+                launch { pressScale.animateTo(1f, pressSpring) }
+            }
         }
 
         if (fireAction && crossed) {
@@ -307,16 +319,21 @@ fun DynamicActionButton(
                     longPressJob = null
 
                     if (!dragged && !longPressTriggered) {
-                        // Tap / Click rápido
+                        // Quick tap action
                         HapticUtil.tick(view, hapticsEnabled)
-                        scope.launch {
-                            pressScale.animateTo(1.08f, pressSpring)
-                            pressScale.animateTo(1.0f, pressSpring)
-                        }
-                        if (clickApp != null) {
+                        if (clickApp != null && !isInteractiveDemo) {
+                            scope.launch { pressScale.snapTo(1.0f) }
                             onLaunch(clickApp, buttonBounds)
-                        } else if (!isInteractiveDemo) {
-                            onOpenSettings()
+                        } else {
+                            scope.launch {
+                                pressScale.animateTo(1.08f, pressSpring)
+                                pressScale.animateTo(1.0f, pressSpring)
+                            }
+                            if (clickApp != null) {
+                                onLaunch(clickApp, buttonBounds)
+                            } else if (!isInteractiveDemo) {
+                                onOpenSettings()
+                            }
                         }
                         isDragging = false
                         thresholdCrossed = false
