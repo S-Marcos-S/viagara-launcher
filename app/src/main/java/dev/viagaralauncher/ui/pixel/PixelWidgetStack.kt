@@ -79,6 +79,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -107,6 +109,7 @@ import dev.viagaralauncher.ui.theme.glass.GlassDialogContainer
 import dev.viagaralauncher.widget.AgendaListWidgetProvider
 import dev.viagaralauncher.widget.LongPressFrameLayout
 import dev.viagaralauncher.widget.NowPlayingAppWidgetProvider
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -119,6 +122,61 @@ private fun captureWidgetHostBitmap(view: android.view.View): ImageBitmap? {
         view.draw(canvas)
         bmp.asImageBitmap()
     }.getOrNull()
+}
+
+private const val STACK_FLING_VELOCITY_PX_S = 450f
+private const val STACK_SNAP_FRACTION_THRESHOLD = 0.22f
+
+/**
+ * Computes the destination stacked-widget page after a vertical swipe ends.
+ * Limits each swipe to at most one adjacent page and respects mid-drag direction reversals.
+ */
+internal fun computeWidgetStackTargetPage(
+    startPage: Int,
+    pageCount: Int,
+    currentOffset: Float,
+    velocityY: Float,
+): Int {
+    if (pageCount <= 1) return 0
+    val lastIndex = pageCount - 1
+    val safeStart = startPage.coerceIn(0, lastIndex)
+    return when {
+        velocityY < -STACK_FLING_VELOCITY_PX_S -> {
+            if (currentOffset < -0.15f) safeStart else (safeStart + 1).coerceAtMost(lastIndex)
+        }
+        velocityY > STACK_FLING_VELOCITY_PX_S -> {
+            if (currentOffset > 0.15f) safeStart else (safeStart - 1).coerceAtLeast(0)
+        }
+        currentOffset >= STACK_SNAP_FRACTION_THRESHOLD -> (safeStart + 1).coerceAtMost(lastIndex)
+        currentOffset <= -STACK_SNAP_FRACTION_THRESHOLD -> (safeStart - 1).coerceAtLeast(0)
+        else -> safeStart
+    }
+}
+
+/**
+ * Filters asynchronous DataStore echoes of our own stack-index writes so rapid consecutive
+ * swipes are never yanked backwards, while genuine external updates (stack editor, dropping
+ * a new widget onto the stack, or reordering) still animate smoothly to the new index.
+ */
+internal fun resolveExternalStackSync(
+    externalIndex: Int,
+    currentPage: Int,
+    pageCount: Int,
+    pendingLocalUpdates: List<Int>,
+    widgetIdsChanged: Boolean,
+): Pair<Int?, List<Int>> {
+    if (pageCount <= 1) return null to emptyList()
+    val safeExternal = externalIndex.coerceIn(0, pageCount - 1)
+    if (widgetIdsChanged) {
+        val target = if (currentPage != safeExternal) safeExternal else null
+        return target to emptyList()
+    }
+    val echoIdx = pendingLocalUpdates.indexOf(safeExternal)
+    if (echoIdx >= 0) {
+        return null to pendingLocalUpdates.drop(echoIdx + 1)
+    }
+    val target = if (currentPage != safeExternal) safeExternal else null
+    return target to emptyList()
 }
 
 /**
@@ -150,6 +208,7 @@ fun PixelWidgetStackCell(
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
+    val viewConfig = LocalViewConfiguration.current
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
 
@@ -218,6 +277,7 @@ fun PixelWidgetStackCell(
                     appWidgetManager = appWidgetManager,
                     hapticsEnabled = hapticsEnabled,
                     isResizing = isResizing,
+                    isInStack = false,
                     iconSizeDp = iconSizeDp,
                     contentColor = contentColor,
                     targetWidthDp = targetWidthDp,
@@ -241,98 +301,238 @@ fun PixelWidgetStackCell(
                 )
                 var indicatorActiveTick by remember { mutableIntStateOf(0) }
                 var indicatorBright by remember { mutableStateOf(true) }
+                var isUserDraggingStack by remember { mutableStateOf(false) }
+                var snapAnimJob by remember(item.id) { mutableStateOf<Job?>(null) }
+                var lastSettled by remember(item.id) { mutableIntStateOf(safeInitial) }
+                var pendingLocalUpdates by remember(item.id) { mutableStateOf(emptyList<Int>()) }
+                var lastObservedWidgetIds by remember(item.id) { mutableStateOf(widgetIds) }
 
-                // Sync external active index updates (e.g., new widget dropped onto stack or reordered)
+                val currentIsHolding by rememberUpdatedState(isHoldingWidget)
+                val currentOnStackIndexChanged by rememberUpdatedState(onStackIndexChanged)
+                val currentHaptics by rememberUpdatedState(hapticsEnabled)
+
+                val stackSnapSpec = remember {
+                    spring<Float>(
+                        dampingRatio = 0.84f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    )
+                }
+
+                // Sync external active index updates (e.g., stack editor or new widget dropped onto stack)
+                // while ignoring async DataStore echoes from our own swipes.
                 LaunchedEffect(item.activeStackIndex, widgetIds) {
-                    val target = item.activeStackIndex.coerceIn(0, widgetIds.lastIndex)
-                    if (pagerState.currentPage != target && !pagerState.isScrollInProgress) {
+                    val idsChanged = widgetIds != lastObservedWidgetIds
+                    lastObservedWidgetIds = widgetIds
+                    val (targetPage, nextPending) = resolveExternalStackSync(
+                        externalIndex = item.activeStackIndex,
+                        currentPage = pagerState.currentPage,
+                        pageCount = widgetIds.size,
+                        pendingLocalUpdates = pendingLocalUpdates,
+                        widgetIdsChanged = idsChanged,
+                    )
+                    pendingLocalUpdates = nextPending
+                    if (targetPage != null && !isUserDraggingStack && !pagerState.isScrollInProgress) {
+                        lastSettled = targetPage
                         indicatorActiveTick++
-                        pagerState.animateScrollToPage(
-                            page = target,
-                            animationSpec = spring(
-                                dampingRatio = 0.82f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        )
+                        snapAnimJob?.cancel()
+                        snapAnimJob = scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = targetPage,
+                                animationSpec = stackSnapSpec,
+                            )
+                        }
                     }
                 }
 
                 // Persist active page + trigger crisp haptic tick when user flips to another stacked widget
-                var lastSettled by remember(item.id) { mutableIntStateOf(safeInitial) }
                 LaunchedEffect(pagerState.settledPage, widgetIds.size) {
                     val settled = pagerState.settledPage.coerceIn(0, widgetIds.lastIndex)
                     if (settled != lastSettled) {
                         lastSettled = settled
+                        pendingLocalUpdates = (pendingLocalUpdates + settled).takeLast(6)
                         indicatorActiveTick++
-                        HapticUtil.tick(view, hapticsEnabled)
-                        onStackIndexChanged(settled)
+                        HapticUtil.tick(view, currentHaptics)
+                        currentOnStackIndexChanged(settled)
                     }
                 }
 
                 // Auto-fade side indicator pill after inactivity (ColorOS / HyperOS / iOS style)
-                LaunchedEffect(pagerState.isScrollInProgress, indicatorActiveTick) {
+                LaunchedEffect(pagerState.isScrollInProgress, isUserDraggingStack, indicatorActiveTick) {
                     indicatorBright = true
-                    if (!pagerState.isScrollInProgress) {
+                    if (!pagerState.isScrollInProgress && !isUserDraggingStack) {
                         delay(1800L)
                         indicatorBright = false
                     }
                 }
                 val indicatorAlpha by animateFloatAsState(
-                    targetValue = if (indicatorBright || isResizing || isHoldingWidget) 0.96f else 0.24f,
+                    targetValue = if (indicatorBright || isResizing || isHoldingWidget || isUserDraggingStack) 0.96f else 0.24f,
                     animationSpec = tween(durationMillis = if (indicatorBright) 140 else 360),
                     label = "stackIndicatorAlpha",
                 )
 
-                VerticalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 1,
-                    userScrollEnabled = !isResizing && !isHoldingWidget,
-                    key = { idx -> widgetIds.getOrNull(idx) ?: idx },
+                // Intercept vertical swipes in Initial pass above AndroidView so native widgets
+                // never block stack scrolling and boundary swipes never leak to App Drawer / Shade.
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(20.dp)),
-                ) { pageIdx ->
-                    val wid = widgetIds.getOrNull(pageIdx) ?: return@VerticalPager
-                    val pageOffset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
-                    val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+                        .pointerInput(item.id, widgetIds.size, isResizing) {
+                            if (isResizing || widgetIds.size <= 1) return@pointerInput
+                            val touchSlop = viewConfig.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    pass = PointerEventPass.Initial,
+                                    requireUnconsumed = false,
+                                )
+                                if (currentIsHolding) return@awaitEachGesture
 
-                    Box(
+                                val startPage = pagerState.currentPage
+                                var isVerticalDrag = false
+                                var releasedCleanly = false
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                val velocityTracker = VelocityTracker().apply {
+                                    addPointerInputChange(down)
+                                }
+
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        velocityTracker.addPointerInputChange(change)
+
+                                        if (currentIsHolding) {
+                                            isVerticalDrag = false
+                                            isUserDraggingStack = false
+                                            break
+                                        }
+
+                                        if (!change.pressed) {
+                                            releasedCleanly = true
+                                            if (isVerticalDrag) {
+                                                change.consume()
+                                                isUserDraggingStack = false
+                                                val velocityY = velocityTracker.calculateVelocity().y
+                                                val currentOffset =
+                                                    (pagerState.currentPage - startPage) + pagerState.currentPageOffsetFraction
+                                                val targetPage = computeWidgetStackTargetPage(
+                                                    startPage = startPage,
+                                                    pageCount = widgetIds.size,
+                                                    currentOffset = currentOffset,
+                                                    velocityY = velocityY,
+                                                )
+                                                indicatorActiveTick++
+                                                snapAnimJob?.cancel()
+                                                snapAnimJob = scope.launch {
+                                                    pagerState.animateScrollToPage(
+                                                        page = targetPage,
+                                                        animationSpec = stackSnapSpec,
+                                                    )
+                                                }
+                                            }
+                                            break
+                                        }
+
+                                        val dx = change.position.x - change.previousPosition.x
+                                        val dy = change.position.y - change.previousPosition.y
+                                        totalDx += dx
+                                        totalDy += dy
+
+                                        if (!isVerticalDrag) {
+                                            val absDx = abs(totalDx)
+                                            val absDy = abs(totalDy)
+                                            if (absDy > touchSlop && absDy > absDx * 1.15f) {
+                                                isVerticalDrag = true
+                                                isUserDraggingStack = true
+                                                indicatorActiveTick++
+                                                snapAnimJob?.cancel()
+                                                snapAnimJob = null
+                                            } else if (absDx > touchSlop && absDx > absDy * 1.15f) {
+                                                // Yield cleanly to workspace HorizontalPager
+                                                break
+                                            }
+                                        }
+
+                                        if (isVerticalDrag) {
+                                            change.consume()
+                                            pagerState.dispatchRawDelta(-dy)
+                                        }
+                                    }
+                                } finally {
+                                    isUserDraggingStack = false
+                                    if (isVerticalDrag && !releasedCleanly) {
+                                        val frac = pagerState.currentPageOffsetFraction
+                                        val snapTarget = (
+                                            pagerState.currentPage + when {
+                                                frac >= 0.5f -> 1
+                                                frac <= -0.5f -> -1
+                                                else -> 0
+                                            }
+                                        ).coerceIn(0, widgetIds.lastIndex)
+                                        snapAnimJob?.cancel()
+                                        snapAnimJob = scope.launch {
+                                            pagerState.animateScrollToPage(
+                                                page = snapTarget,
+                                                animationSpec = stackSnapSpec,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                ) {
+                    VerticalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 1,
+                        userScrollEnabled = false,
+                        key = { idx -> widgetIds.getOrNull(idx) ?: idx },
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer {
-                                val cardDepthScale = 1f - 0.11f * absOffset
-                                scaleX = cardDepthScale
-                                scaleY = cardDepthScale
-                                alpha = (1f - 0.42f * absOffset).coerceIn(0.30f, 1f)
-                                rotationX = (-pageOffset * 13f).coerceIn(-16f, 16f)
-                                cameraDistance = 16f * density.density
-                                clip = true
-                                shape = RoundedCornerShape(20.dp)
-                            },
-                    ) {
-                        key(wid) {
-                            PixelSingleWidgetHost(
-                                itemId = "${item.id}_$wid",
-                                widgetId = wid,
-                                app = app,
-                                appWidgetManager = appWidgetManager,
-                                hapticsEnabled = hapticsEnabled,
-                                isResizing = isResizing,
-                                iconSizeDp = iconSizeDp,
-                                contentColor = contentColor,
-                                targetWidthDp = targetWidthDp,
-                                targetHeightDp = targetHeightDp,
-                                containerBoundsProvider = { containerBounds },
-                                onHoldingWidgetChanged = {
-                                    isHoldingWidget = it
-                                    onHoldingChanged(it)
+                            .clip(RoundedCornerShape(20.dp)),
+                    ) { pageIdx ->
+                        val wid = widgetIds.getOrNull(pageIdx) ?: return@VerticalPager
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val pageOffset =
+                                        (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+                                    val absOffset = abs(pageOffset).coerceIn(0f, 1f)
+                                    val cardDepthScale = 1f - 0.11f * absOffset
+                                    scaleX = cardDepthScale
+                                    scaleY = cardDepthScale
+                                    alpha = (1f - 0.42f * absOffset).coerceIn(0.30f, 1f)
+                                    rotationX = (-pageOffset * 13f).coerceIn(-16f, 16f)
+                                    cameraDistance = 16f * density.density
+                                    clip = true
+                                    shape = RoundedCornerShape(20.dp)
                                 },
-                                onLongPressMenu = onLongPressMenu,
-                                onDragStarted = onDragStarted,
-                                onDragMoved = onDragMoved,
-                                onDragEnded = onDragEnded,
-                                onWidgetDragCancelHandOff = onWidgetDragCancelHandOff,
-                            )
+                        ) {
+                            key(wid) {
+                                PixelSingleWidgetHost(
+                                    itemId = "${item.id}_$wid",
+                                    widgetId = wid,
+                                    app = app,
+                                    appWidgetManager = appWidgetManager,
+                                    hapticsEnabled = hapticsEnabled,
+                                    isResizing = isResizing,
+                                    isInStack = true,
+                                    iconSizeDp = iconSizeDp,
+                                    contentColor = contentColor,
+                                    targetWidthDp = targetWidthDp,
+                                    targetHeightDp = targetHeightDp,
+                                    containerBoundsProvider = { containerBounds },
+                                    onHoldingWidgetChanged = {
+                                        isHoldingWidget = it
+                                        onHoldingChanged(it)
+                                    },
+                                    onLongPressMenu = onLongPressMenu,
+                                    onDragStarted = onDragStarted,
+                                    onDragMoved = onDragMoved,
+                                    onDragEnded = onDragEnded,
+                                    onWidgetDragCancelHandOff = onWidgetDragCancelHandOff,
+                                )
+                            }
                         }
                     }
                 }
@@ -352,13 +552,11 @@ fun PixelWidgetStackCell(
                         ) {
                             val next = (pagerState.currentPage + 1) % widgetIds.size
                             indicatorActiveTick++
-                            scope.launch {
+                            snapAnimJob?.cancel()
+                            snapAnimJob = scope.launch {
                                 pagerState.animateScrollToPage(
                                     page = next,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.80f,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
+                                    animationSpec = stackSnapSpec,
                                 )
                             }
                         },
@@ -455,6 +653,7 @@ private fun PixelSingleWidgetHost(
     appWidgetManager: AppWidgetManager,
     hapticsEnabled: Boolean,
     isResizing: Boolean,
+    isInStack: Boolean = false,
     iconSizeDp: Int,
     contentColor: Color,
     targetWidthDp: Int,
@@ -609,8 +808,9 @@ private fun PixelSingleWidgetHost(
                 val winLoc = IntArray(2)
 
                 LongPressFrameLayout(ctx).apply {
-                    clipChildren = false
-                    clipToPadding = false
+                    clipChildren = isInStack
+                    clipToPadding = isInStack
+                    insideVerticalStack = isInStack
                     if (hostView != null) {
                         addView(
                             hostView,
@@ -676,6 +876,9 @@ private fun PixelSingleWidgetHost(
                 }
             },
             update = { container ->
+                container.insideVerticalStack = isInStack
+                container.clipChildren = isInStack
+                container.clipToPadding = isInStack
                 val hostView = container.getChildAt(0) as? AppWidgetHostView
                 val desiredSize = targetWidthDp to targetHeightDp
                 if (hostView != null && targetWidthDp > 0 && targetHeightDp > 0 && lastReportedSizeDp != desiredSize) {

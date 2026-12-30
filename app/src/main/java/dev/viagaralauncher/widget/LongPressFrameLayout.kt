@@ -29,6 +29,13 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     var onLongPressDragEnd: (() -> Unit)? = null
     var onLongPressDragCancel: (() -> Unit)? = null
 
+    /**
+     * When true, this widget is hosted inside a vertical Widget Stack pager. Vertical swipes
+     * belong to the stack pager, so inner views must not lock parent interception until a
+     * long-press drag actually fires.
+     */
+    var insideVerticalStack: Boolean = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val touchSlop: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val touchSlopSq: Float = touchSlop * touchSlop
@@ -69,6 +76,13 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
         touchInScrollableHorizontal = false
         disallowInterceptActive = false
         scrollAxisLocked = false
+    }
+
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (insideVerticalStack && disallowIntercept && !longPressFired) {
+            return
+        }
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     private fun hasScrollableTarget(
@@ -133,13 +147,15 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                 downY = ev.y
                 lastX = ev.x
                 lastY = ev.y
-                // Claim parent interception up front when touching a scrollable child (e.g. ListView)
-                // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
-                touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
-                touchInScrollableHorizontal = hasScrollableTarget(this, ev.x, ev.y, vertical = false)
-                disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
-                if (disallowInterceptActive) {
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                if (!insideVerticalStack) {
+                    // Claim parent interception up front when touching a scrollable child (e.g. ListView)
+                    // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
+                    touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
+                    touchInScrollableHorizontal = hasScrollableTarget(this, ev.x, ev.y, vertical = false)
+                    disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
+                    if (disallowInterceptActive) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
                 }
                 longPressPending = true
                 mainHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
