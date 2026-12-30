@@ -36,6 +36,13 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
      */
     var insideVerticalStack: Boolean = false
 
+    /**
+     * When true, this widget is hosted inside a horizontal Widget Stack pager (Minimalist home).
+     * Horizontal swipes belong to the stack pager, while vertically scrollable widgets (such as
+     * the agenda list) may still claim vertical scrolling until a horizontal swipe is detected.
+     */
+    var insideHorizontalStack: Boolean = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val touchSlop: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val touchSlopSq: Float = touchSlop * touchSlop
@@ -54,6 +61,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     private var touchInScrollableHorizontal = false
     private var disallowInterceptActive = false
     private var scrollAxisLocked = false
+    private var horizontalAxisLocked = false
 
     private val longPressRunnable = Runnable {
         if (!longPressPending) return@Runnable
@@ -76,11 +84,15 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
         touchInScrollableHorizontal = false
         disallowInterceptActive = false
         scrollAxisLocked = false
+        horizontalAxisLocked = false
     }
 
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-        if (insideVerticalStack && disallowIntercept && !longPressFired) {
-            return
+        if (disallowIntercept && !longPressFired) {
+            if (insideVerticalStack) return
+            if (insideHorizontalStack && (horizontalAxisLocked || !touchInScrollableVertical)) {
+                return
+            }
         }
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
@@ -151,7 +163,11 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                     // Claim parent interception up front when touching a scrollable child (e.g. ListView)
                     // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
                     touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
-                    touchInScrollableHorizontal = hasScrollableTarget(this, ev.x, ev.y, vertical = false)
+                    touchInScrollableHorizontal = if (insideHorizontalStack) {
+                        false
+                    } else {
+                        hasScrollableTarget(this, ev.x, ev.y, vertical = false)
+                    }
                     disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
                     if (disallowInterceptActive) {
                         parent?.requestDisallowInterceptTouchEvent(true)
@@ -188,17 +204,29 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                 if (!scrollAxisLocked) {
                     val absDx = abs(dx)
                     val absDy = abs(dy)
-                    if (absDx > touchSlop && absDx > absDy * 1.15f) {
+                    val isHorizontalSwipe = if (insideHorizontalStack) {
+                        absDx > touchSlop && absDx >= absDy
+                    } else {
+                        absDx > touchSlop && absDx > absDy * 1.15f
+                    }
+                    if (isHorizontalSwipe) {
                         scrollAxisLocked = true
+                        horizontalAxisLocked = true
                         // Release parent interception for horizontal swipes over vertically-only scrollable
-                        // widgets so workspace/widget pagers can still flip pages.
-                        if (!touchInScrollableHorizontal && disallowInterceptActive) {
+                        // widgets (and all widgets inside a horizontal stack) so pagers can flip pages cleanly.
+                        if ((insideHorizontalStack || !touchInScrollableHorizontal) && disallowInterceptActive) {
                             disallowInterceptActive = false
                             parent?.requestDisallowInterceptTouchEvent(false)
+                        }
+                        if (insideHorizontalStack) {
+                            dispatchCancelToChildren()
+                            return false
                         }
                     } else if (absDy > touchSlop && absDy > absDx * 1.15f) {
                         scrollAxisLocked = true
                     }
+                } else if (insideHorizontalStack && horizontalAxisLocked) {
+                    return false
                 }
                 return super.dispatchTouchEvent(ev)
             }
@@ -218,6 +246,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
             }
 
             MotionEvent.ACTION_UP -> {
+                val wasHorizontalStackSwipe = insideHorizontalStack && horizontalAxisLocked
                 cancelPendingLongPress()
                 resetScrollTracking()
                 val idx = ev.findPointerIndex(activePointerId).let { if (it >= 0) it else 0 }
@@ -228,6 +257,9 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                     longPressFired = false
                     onLongPressDragEnd?.invoke()
                     return true
+                }
+                if (wasHorizontalStackSwipe) {
+                    return false
                 }
                 return super.dispatchTouchEvent(ev)
             }

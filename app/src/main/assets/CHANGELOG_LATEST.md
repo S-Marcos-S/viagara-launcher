@@ -1,3 +1,3 @@
-### 🚀 Novidades da Versão v0.63.7 (Beta)
+### 🚀 Novidades da Versão v0.63.8 (Beta)
 
-- **Rolagem em Widgets Empilhados:** Corrigida a rolagem vertical entre widgets empilhados na tela inicial, evitando travamentos, conflitos com a gaveta de apps ou barra de notificações e retornos acidentais ao alternar rapidamente entre widgets.
+- **Widgets Empilhados no Modo Minimalista:** Corrigida a rolagem horizontal entre widgets empilhados na tela inicial minimalista, garantindo transições suaves, indicador de páginas responsivo e preservação da rolagem interna de widgets como a agenda.
