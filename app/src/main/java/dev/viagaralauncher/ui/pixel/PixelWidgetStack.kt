@@ -310,6 +310,7 @@ fun PixelWidgetStackCell(
                 val currentIsHolding by rememberUpdatedState(isHoldingWidget)
                 val currentOnStackIndexChanged by rememberUpdatedState(onStackIndexChanged)
                 val currentHaptics by rememberUpdatedState(hapticsEnabled)
+                val hostContainers = remember(item.id) { mutableMapOf<Int, LongPressFrameLayout>() }
 
                 val stackSnapSpec = remember {
                     spring<Float>(
@@ -375,7 +376,7 @@ fun PixelWidgetStackCell(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(item.id, widgetIds.size, isResizing) {
+                        .pointerInput(item.id, widgetIds, isResizing) {
                             if (isResizing || widgetIds.size <= 1) return@pointerInput
                             val touchSlop = viewConfig.touchSlop
                             awaitEachGesture {
@@ -441,6 +442,18 @@ fun PixelWidgetStackCell(
                                             val absDx = abs(totalDx)
                                             val absDy = abs(totalDy)
                                             if (absDy > touchSlop && absDy > absDx * 1.15f) {
+                                                val activeWid = widgetIds.getOrNull(startPage)
+                                                val hostContainer = activeWid?.let { hostContainers[it] }
+                                                if (hostContainer != null &&
+                                                    hostContainer.canChildScrollVerticallyAt(
+                                                        down.position.x,
+                                                        down.position.y,
+                                                        totalDy,
+                                                    )
+                                                ) {
+                                                    // Let the inner scrollable widget (e.g. agenda list) scroll its content
+                                                    break
+                                                }
                                                 isVerticalDrag = true
                                                 isUserDraggingStack = true
                                                 indicatorActiveTick++
@@ -531,6 +544,7 @@ fun PixelWidgetStackCell(
                                     onDragMoved = onDragMoved,
                                     onDragEnded = onDragEnded,
                                     onWidgetDragCancelHandOff = onWidgetDragCancelHandOff,
+                                    onContainerReady = { container -> hostContainers[wid] = container },
                                 )
                             }
                         }
@@ -665,6 +679,7 @@ private fun PixelSingleWidgetHost(
     onDragMoved: (Offset) -> Unit,
     onDragEnded: () -> Unit,
     onWidgetDragCancelHandOff: () -> Unit,
+    onContainerReady: (LongPressFrameLayout) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val view = LocalView.current
@@ -873,9 +888,10 @@ private fun PixelSingleWidgetHost(
                             currentOnWidgetDragCancelHandOff()
                         }
                     }
-                }
+                }.also { onContainerReady(it) }
             },
             update = { container ->
+                onContainerReady(container)
                 container.insideVerticalStack = isInStack
                 container.clipChildren = isInStack
                 container.clipToPadding = isInStack

@@ -495,7 +495,6 @@ private fun MultiWidgetContainer(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = false,
-                beyondViewportPageCount = 1,
                 pageSpacing = 12.dp,
                 key = { pageIndex -> validWidgetIds.getOrNull(pageIndex) ?: pageIndex },
             ) { pageIndex ->

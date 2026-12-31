@@ -1,3 +1,3 @@
-### 🚀 Novidades da Versão v0.63.9 (Beta)
+### 🚀 Novidades da Versão v0.63.10 (Beta)
 
-- **Widgets Empilhados e Listas:** Restaurada a rolagem vertical interna em widgets de lista (como agenda e notas) dentro de pilhas de widgets no modo minimalista, mantendo a troca horizontal entre widgets fluida.
+- **Widgets de Lista em Pilhas:** Corrigida a rolagem interna de widgets com listas (como agenda e notas) quando estão empilhados tanto no modo Pixel quanto no modo minimalista, priorizando o scroll do conteúdo antes de alternar entre widgets.

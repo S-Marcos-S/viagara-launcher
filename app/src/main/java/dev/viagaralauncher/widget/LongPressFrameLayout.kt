@@ -89,10 +89,50 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
 
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         if (disallowIntercept && !longPressFired) {
-            if (insideVerticalStack) return
+            if (insideVerticalStack && !touchInScrollableVertical) return
             if (insideHorizontalStack && horizontalAxisLocked) return
         }
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
+    /**
+     * Returns true if a visible child at local coordinates ([x], [y]) can currently scroll
+     * vertically in the drag direction implied by [deltaY].
+     */
+    fun canChildScrollVerticallyAt(x: Float, y: Float, deltaY: Float): Boolean {
+        val direction = when {
+            deltaY < 0f -> 1   // Finger moving up -> scroll content down
+            deltaY > 0f -> -1  // Finger moving down -> scroll content up
+            else -> return false
+        }
+        return hasScrollableTargetInDirection(this, x, y, direction)
+    }
+
+    private fun hasScrollableTargetInDirection(
+        view: View,
+        x: Float,
+        y: Float,
+        direction: Int,
+    ): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        if (view is ViewGroup) {
+            val localX = x + view.scrollX
+            val localY = y + view.scrollY
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                if (child.visibility != View.VISIBLE) continue
+                if (localX >= child.left && localX < child.right &&
+                    localY >= child.top && localY < child.bottom
+                ) {
+                    if (hasScrollableTargetInDirection(child, localX - child.left, localY - child.top, direction)) {
+                        return true
+                    }
+                }
+            }
+        }
+        if (view.canScrollVertically(direction)) return true
+        if (view is AbsListView && view.canScrollList(direction)) return true
+        return false
     }
 
     private fun hasScrollableTarget(
@@ -120,6 +160,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
         if (vertical) {
             if (view.canScrollVertically(1) || view.canScrollVertically(-1)) return true
             if (view is AbsListView) {
+                if (view.canScrollList(1) || view.canScrollList(-1)) return true
                 val count = view.adapter?.count ?: 0
                 if (count > 0 && count > view.childCount) return true
                 if (view.childCount > 0) {
@@ -167,19 +208,17 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                 downY = ev.y
                 lastX = ev.x
                 lastY = ev.y
-                if (!insideVerticalStack) {
-                    // Claim parent interception up front when touching a scrollable child (e.g. ListView)
-                    // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
-                    touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
-                    touchInScrollableHorizontal = if (insideHorizontalStack) {
-                        false
-                    } else {
-                        hasScrollableTarget(this, ev.x, ev.y, vertical = false)
-                    }
-                    disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
-                    if (disallowInterceptActive) {
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                    }
+                // Claim parent interception up front when touching a scrollable child (e.g. ListView)
+                // so Compose vertical drag/drawer handlers do not steal ACTION_MOVE before the child scrolls.
+                touchInScrollableVertical = hasScrollableTarget(this, ev.x, ev.y, vertical = true)
+                touchInScrollableHorizontal = if (insideHorizontalStack || insideVerticalStack) {
+                    false
+                } else {
+                    hasScrollableTarget(this, ev.x, ev.y, vertical = false)
+                }
+                disallowInterceptActive = touchInScrollableVertical || touchInScrollableHorizontal
+                if (disallowInterceptActive) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 longPressPending = true
                 mainHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
