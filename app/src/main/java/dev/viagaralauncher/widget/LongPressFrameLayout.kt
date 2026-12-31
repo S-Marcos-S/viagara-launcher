@@ -90,9 +90,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
     override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
         if (disallowIntercept && !longPressFired) {
             if (insideVerticalStack) return
-            if (insideHorizontalStack && (horizontalAxisLocked || !touchInScrollableVertical)) {
-                return
-            }
+            if (insideHorizontalStack && horizontalAxisLocked) return
         }
         super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
@@ -124,6 +122,16 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
             if (view is AbsListView) {
                 val count = view.adapter?.count ?: 0
                 if (count > 0 && count > view.childCount) return true
+                if (view.childCount > 0) {
+                    val firstChild = view.getChildAt(0)
+                    val lastChild = view.getChildAt(view.childCount - 1)
+                    if (view.firstVisiblePosition > 0 ||
+                        firstChild.top < view.paddingTop ||
+                        lastChild.bottom > view.height - view.paddingBottom
+                    ) {
+                        return true
+                    }
+                }
             }
         } else if (view.canScrollHorizontally(1) || view.canScrollHorizontally(-1)) {
             return true
@@ -204,11 +212,7 @@ class LongPressFrameLayout(context: Context) : FrameLayout(context) {
                 if (!scrollAxisLocked) {
                     val absDx = abs(dx)
                     val absDy = abs(dy)
-                    val isHorizontalSwipe = if (insideHorizontalStack) {
-                        absDx > touchSlop && absDx >= absDy
-                    } else {
-                        absDx > touchSlop && absDx > absDy * 1.15f
-                    }
+                    val isHorizontalSwipe = absDx > touchSlop && absDx > absDy * 1.15f
                     if (isHorizontalSwipe) {
                         scrollAxisLocked = true
                         horizontalAxisLocked = true

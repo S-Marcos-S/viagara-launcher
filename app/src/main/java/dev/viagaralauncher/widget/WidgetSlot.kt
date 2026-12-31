@@ -457,7 +457,7 @@ private fun MultiWidgetContainer(
                                 if (!isHorizontalDrag) {
                                     val absDx = abs(totalDx)
                                     val absDy = abs(totalDy)
-                                    if (absDx > touchSlop && absDx >= absDy) {
+                                    if (absDx > touchSlop && absDx > absDy * 1.15f) {
                                         isHorizontalDrag = true
                                         isSwiping = true
                                         snapAnimJob?.cancel()
